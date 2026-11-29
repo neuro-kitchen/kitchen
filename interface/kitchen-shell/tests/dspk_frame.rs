@@ -49,7 +49,7 @@ fn current(cx: &mut TestAppContext, d: &dspk::Dspk) -> (String, Option<String>) 
     })
 }
 
-/// Left to right: File Edit View Help, the views; at the right search, Pipeline, Code, theme.
+/// Left to right: File Edit View Help, search, the views; at the right Pipeline, Code, theme.
 /// (The harness finds elements with an accessible role: buttons, not the boxes around them.)
 #[gpui_kit::test]
 fn the_title_bar_holds_the_menus_the_views_and_the_shared_workspaces(cx: &mut TestAppContext) {
@@ -71,7 +71,7 @@ fn the_title_bar_holds_the_menus_the_views_and_the_shared_workspaces(cx: &mut Te
         assert!(has(cx, window, id), "{id} in the title bar at 1280 px");
     }
     let x = |cx: &mut TestAppContext, id: &str| cx.update_window(window, |_, window, _| window.try_find(id.to_string()).map(|b| b.bounds().origin.x.as_f32())).unwrap().unwrap();
-    let order = ["menu-file", "menu-help", "workspace-explore", "workspace-analysis", "title-search", "workspace-pipeline", "workspace-code", "title-theme"];
+    let order = ["menu-file", "menu-help", "title-search", "workspace-explore", "workspace-analysis", "workspace-pipeline", "workspace-code", "title-theme"];
     let xs: Vec<f32> = order.iter().map(|id| x(cx, id)).collect();
     assert!(xs.windows(2).all(|w| w[0] < w[1]), "left to right: {order:?} at {xs:?}");
     assert!(!has(cx, window, "title-menu"), "not folded");

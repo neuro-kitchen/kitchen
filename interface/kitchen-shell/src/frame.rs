@@ -3,10 +3,10 @@
 //! every app (Design System, "The frame"):
 //!
 //! - **Title bar**, left to right: the app's mark, the general menus (File · Edit · View · Help),
-//!   a divider, then the app's views in one switcher (Explore, Sorting, Curation, Analysis…).
-//!   At the right: search, the project, who works, where the app runs, the shared workspaces as
-//!   icons (Pipeline, Code: the same in every app, [`Placement::Shared`]), the layout toggles and
-//!   the theme. While a shared workspace is open the switcher shows no view as current.
+//!   search, a divider, then the app's views in one switcher (Explore, Sorting, Curation,
+//!   Analysis…). At the right: the project, who works, where the app runs, the shared workspaces
+//!   as icons in a switcher of their own (Pipeline, Code: the same in every app,
+//!   [`Placement::Shared`]), the layout toggles and the theme. While a shared workspace is open the switcher shows no view as current.
 //! - **File** keeps its usual items: Open… (the file picker, [`crate::picker_view`], only when the
 //!   app says what it opens: [`OpenSpec`]), the app's own (Open recent, Save, Export…), Settings
 //!   and Quit.
@@ -763,10 +763,12 @@ impl Shell {
         };
         // The app's views, one detented switcher; full width: with their names
         let views: Vec<_> = self.workspaces.iter().enumerate().filter(|(_, w)| w.placement == Placement::View).map(|(i, w)| workspace_button(i, w, fit.labels(), cx)).collect();
-        let switcher = (!views.is_empty()).then(|| h_flex().id("title-views").min_w_0().gap(px(2.)).p(px(2.)).rounded(px(theme::RADIUS)).bg(color::control().opacity(0.6)).children(views));
-        // The shared workspaces: icons in the right corner
+        // A switcher's detent: a recessed band behind its buttons, so they read as one control
+        let detent = |id: &'static str| h_flex().id(id).gap(px(2.)).p(px(2.)).rounded(px(theme::RADIUS)).bg(color::control().opacity(0.6));
+        let switcher = (!views.is_empty()).then(|| detent("title-views").min_w_0().children(views));
+        // The shared workspaces: icons in the right corner, detented like the views
         let shared: Vec<_> = self.workspaces.iter().enumerate().filter(|(_, w)| w.placement == Placement::Shared).map(|(i, w)| workspace_button(i, w, false, cx)).collect();
-        let shared = (!shared.is_empty()).then(|| h_flex().gap(px(2.)).children(shared));
+        let shared = (!shared.is_empty()).then(|| detent("title-shared").flex_none().children(shared));
         let toggles = self.layout_toggles.iter().filter(|_| !fit.folded()).filter_map(|id| self.registry.get(id)).map(|c| {
             let (registry, id) = (self.registry.clone(), c.id.clone());
             let tip = match c.key_label() {
@@ -826,10 +828,10 @@ impl Shell {
                 .children(panels)
                 .child(mark)
                 .child(general)
+                .child(search)
                 .when(switcher.is_some(), |d| d.child(divider))
                 .children(switcher)
                 .child(div().flex_1())
-                .child(search)
                 .children(project)
                 .children(person)
                 .children(remote)
