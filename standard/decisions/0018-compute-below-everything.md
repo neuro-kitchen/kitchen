@@ -37,6 +37,14 @@ word "runtime" named two things: CubeCL's backends (CUDA, wgpu, the CPU) and kit
   each app describes its ops to kitchen in its own domain layer. A library is usable from a
   notebook with no kitchen at all.
 
+**Amendment (2026-11-29): a layer may be a folder.** A layer is a dependency rule, not a
+repository. An app's own libraries and families may live as folders of the app's repository
+(lucem: `lib/`, `models/`, `histology/`, `domain/`, `app/`, `plugins/`), with the same rules checked
+in its CI by `cargo xtask check-layers` (libraries and models never reach kitchen, the domain or the
+app; families never reach the app). A folder becomes its own repository when a second app uses
+it. One maintainer changing an app's ops and its screens together every day pays more in
+cross-repository releases than the separation gives; the layer check keeps the split possible.
+
 **Consequences.** Kitchen holds the contract, the runtime and the interface: what makes an app an
 app. Compute changes rarely and is small, so the extra repository costs little; drift between
 repositories is caught by each repository's CI listing the repositories it may depend on. The
