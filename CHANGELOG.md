@@ -6,6 +6,16 @@ All notable changes to kitchen are written here. The format follows
 
 ## [Unreleased]
 
+## [0.0.10] - 2026-11-29
+
+Kitchen follows the standard (phase 2): the contract, the runtime and the interface, in layers.
+
+### Published
+
+- On crates.io from this version: `kitchen-contract`, `kitchen-downloads`, `kitchen-services` and
+  `kitchen-tools` (kitchen-shell depends on them), with `kitchen-ui`, `kitchen-views` and
+  `kitchen-shell`. The other crates come from the git tag.
+
 ### Changed
 
 - **Compute is its own repository** (decision 0018):
