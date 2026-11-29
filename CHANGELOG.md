@@ -11,9 +11,9 @@ All notable changes to kitchen are written here. The format follows
 - **Compute is its own repository** (decision 0018):
   [kitchen-compute](https://github.com/neuro-kitchen/kitchen-compute), with its history.
   `compute/` leaves kitchen, and the workspace takes `kitchen-compute` from its `v0.0.1` tag;
-  CubeCL is no longer a dependency of kitchen. Compute's tests (the CPU backend, the GPU, and the
-  Colab notebook) and the GPU porting spec (#51) are there; `scripts/check-all.sh` keeps stages A
-  and B.
+  CubeCL is no longer a dependency of kitchen. Compute's tests (the CPU backend, the GPU) and the
+  GPU porting spec (#51) are there; `scripts/check-all.sh` keeps stages A and B. The Colab
+  notebook is removed: GPU tests run on a machine with a GPU.
 - **Compute is a layer of its own** (decision 0018): `kitchen-compute` moves to `compute/`, below
   the contract, ahead of its own repository. CUDA, wgpu and the CPU are called *backends* there
   (`configure_backend`; `<PREFIX>_BACKEND` and `<PREFIX>_TEST_BACKENDS`, the older `_RUNTIME`
