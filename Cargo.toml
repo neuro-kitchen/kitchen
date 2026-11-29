@@ -136,7 +136,7 @@ hyper = { version = "1.13.0", features = ["http1", "http2", "server"] }
 hyper-util = { version = "0.1.21", features = ["tokio", "server-auto", "http1", "http2"] }
 http-body = "1.1.0"
 http-body-util = "0.1.5"
-bytes = "1.11.0"
+bytes = "1.12.2"
 tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring"] }
 prost-reflect = "0.16.5"
 kitchen-tools = { path = "runtime/kitchen-tools", version = "0.0.9" }
