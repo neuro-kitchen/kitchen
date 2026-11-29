@@ -37,7 +37,9 @@ pub trait Runtime: Send + Sync {
     /// Runs `target` once with `filling`; the run's id.
     fn run(&self, caller: &Caller, target: Target, filling: BTreeMap<String, Source>) -> Reply<String> {
         match self.call(caller, Request::Run { target, fillings: vec![filling], options: BTreeMap::new() })? {
-            Answer::Started { runs, .. } => runs.into_iter().next().ok_or_else(|| RuntimeError::Invalid("no run started".into())),
+            Answer::Started { runs, .. } => {
+                runs.into_iter().next().ok_or_else(|| RuntimeError::Invalid("no run started".into()))
+            }
             other => Err(unexpected("run", &other)),
         }
     }
@@ -90,8 +92,21 @@ pub trait Runtime: Send + Sync {
     }
 
     /// A region of such an array: (element type, its elements little-endian in C order).
-    fn range(&self, caller: &Caller, id: &ContentId, array: &str, start: &[u64], size: &[u64]) -> Reply<(String, Vec<u8>)> {
-        let request = Request::ResultRange { id: id.clone(), array: array.into(), start: start.to_vec(), size: size.to_vec(), compression: String::new() };
+    fn range(
+        &self,
+        caller: &Caller,
+        id: &ContentId,
+        array: &str,
+        start: &[u64],
+        size: &[u64],
+    ) -> Reply<(String, Vec<u8>)> {
+        let request = Request::ResultRange {
+            id: id.clone(),
+            array: array.into(),
+            start: start.to_vec(),
+            size: size.to_vec(),
+            compression: String::new(),
+        };
         match self.call(caller, request)? {
             Answer::Region { dtype, data, .. } => Ok((dtype, data)),
             other => Err(unexpected("result.range", &other)),

@@ -19,7 +19,11 @@ fn open(cx: &mut TestAppContext, width: f32) -> (AnyWindowHandle, dspk::Dspk) {
         gpui_kit::init(cx);
         theme::use_look(Look::new(Palette::LIME), cx);
         let bounds = Bounds { origin: Point::default(), size: size(px(width), px(800.)) };
-        dspk::open(WindowOptions { window_bounds: Some(WindowBounds::Windowed(bounds)), ..Default::default() }, false, cx)
+        dspk::open(
+            WindowOptions { window_bounds: Some(WindowBounds::Windowed(bounds)), ..Default::default() },
+            false,
+            cx,
+        )
     });
     frame(cx, window);
     (window, d)
@@ -70,8 +74,21 @@ fn the_title_bar_holds_the_menus_the_views_and_the_shared_workspaces(cx: &mut Te
     ] {
         assert!(has(cx, window, id), "{id} in the title bar at 1280 px");
     }
-    let x = |cx: &mut TestAppContext, id: &str| cx.update_window(window, |_, window, _| window.try_find(id.to_string()).map(|b| b.bounds().origin.x.as_f32())).unwrap().unwrap();
-    let order = ["menu-file", "menu-help", "title-search", "workspace-explore", "workspace-analysis", "workspace-pipeline", "workspace-code", "title-theme"];
+    let x = |cx: &mut TestAppContext, id: &str| {
+        cx.update_window(window, |_, window, _| window.try_find(id.to_string()).map(|b| b.bounds().origin.x.as_f32()))
+            .unwrap()
+            .unwrap()
+    };
+    let order = [
+        "menu-file",
+        "menu-help",
+        "title-search",
+        "workspace-explore",
+        "workspace-analysis",
+        "workspace-pipeline",
+        "workspace-code",
+        "title-theme",
+    ];
     let xs: Vec<f32> = order.iter().map(|id| x(cx, id)).collect();
     assert!(xs.windows(2).all(|w| w[0] < w[1]), "left to right: {order:?} at {xs:?}");
     assert!(!has(cx, window, "title-menu"), "not folded");
@@ -114,12 +131,15 @@ fn file_open_brings_up_the_picker_and_opens_what_is_picked(cx: &mut TestAppConte
     press(cx, window, "ctrl-o");
     let picker = cx.update(|cx| d.shell.read(cx).picker()).expect("the picker is open");
     assert!(has(cx, window, "picker-close"), "the picker is drawn");
-    cx.update(|cx| picker.update(cx, |p, cx| {
-        p.picker_mut().enter(&dir).unwrap();
-        cx.notify();
-    }));
+    cx.update(|cx| {
+        picker.update(cx, |p, cx| {
+            p.picker_mut().enter(&dir).unwrap();
+            cx.notify();
+        })
+    });
     frame(cx, window);
-    let names: Vec<String> = cx.update(|cx| picker.read(cx).picker().entries().iter().map(|e| e.name.clone()).collect());
+    let names: Vec<String> =
+        cx.update(|cx| picker.read(cx).picker().entries().iter().map(|e| e.name.clone()).collect());
     assert_eq!(names, ["probe.zarr", "rec.bin"], "what dsp-kitchen opens; notes.txt hidden");
     // Select rec.bin, then Open
     click(cx, window, "picker-entry-1");
@@ -165,7 +185,14 @@ fn a_phone_width_folds_the_menus_and_keeps_everything_in_reach(cx: &mut TestAppC
     for id in ["menu-file", "menu-edit", "menu-view", "menu-help", "title-theme"] {
         assert!(!has(cx, window, id), "{id} folded away");
     }
-    for id in ["title-more", "workspace-explore", "workspace-analysis", "workspace-pipeline", "workspace-code", "title-search"] {
+    for id in [
+        "title-more",
+        "workspace-explore",
+        "workspace-analysis",
+        "workspace-pipeline",
+        "workspace-code",
+        "title-search",
+    ] {
         assert!(has(cx, window, id), "{id} still in reach");
     }
     click(cx, window, "title-menu");

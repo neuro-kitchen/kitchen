@@ -33,9 +33,13 @@ jobs:
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
         with:
           toolchain: stable
+          components: rustfmt
       # Every crate in its layer, dependencies pointing down only (kitchen.toml)
       - name: cargo xtask check-layers
         run: cargo xtask check-layers
+      # Formatted by the current stable rustfmt (rustfmt.toml)
+      - name: cargo fmt --check
+        run: cargo fmt --all --check
 
   test:
     name: stage ${{ matrix.stage }}

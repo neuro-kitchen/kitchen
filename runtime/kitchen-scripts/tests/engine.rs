@@ -6,8 +6,11 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use kitchen_engine::domain::tiles;
+use kitchen_engine::{
+    Call, Cancel, Context, Domain, Engine, Exchange, ExchangeFile, FnOp, Graph, Node, OpSpec, ParamSpec, ParamValue,
+    Piece, PortSpec, PortType, Result,
+};
 use kitchen_scripts::{Approvals, Options, PythonWorker, ScriptOp, Tools, probe};
-use kitchen_engine::{Call, Cancel, Context, Domain, Engine, Exchange, ExchangeFile, FnOp, Graph, Node, OpSpec, ParamSpec, ParamValue, Piece, PortSpec, PortType, Result};
 
 /// An image as rows of numbers, over a region of the whole.
 #[derive(Clone, Debug, PartialEq)]
@@ -89,7 +92,11 @@ impl Exchange<Block> for JsonExchange {
         let len = u16::from_le_bytes([bytes[8], bytes[9]]) as usize;
         let header = std::str::from_utf8(&bytes[10..10 + len]).unwrap();
         let body = &bytes[10 + len..];
-        let data: Vec<f64> = if header.contains("<f8") { body.chunks_exact(8).map(|c| f64::from_le_bytes(c.try_into().unwrap())).collect() } else { body.chunks_exact(4).map(|c| f32::from_le_bytes(c.try_into().unwrap()) as f64).collect() };
+        let data: Vec<f64> = if header.contains("<f8") {
+            body.chunks_exact(8).map(|c| f64::from_le_bytes(c.try_into().unwrap())).collect()
+        } else {
+            body.chunks_exact(4).map(|c| f32::from_le_bytes(c.try_into().unwrap()) as f64).collect()
+        };
         let like = like.expect("an input");
         Ok(Block { h: like.h, w: like.w, data })
     }
@@ -124,9 +131,19 @@ fn slide() -> Slide {
 
 fn engine(s: &Slide) -> Engine<Slide> {
     let mut e = Engine::new(s);
-    let spec = OpSpec::new("box_mean", "Box mean").family("Filter").input(PortSpec::new("image", "image")).output(PortSpec::new("image", "image")).context(Context::around(1, 2));
-    e.add(FnOp::new(spec, |mut call: Call<'_, Slide>| Ok(BTreeMap::from([("image".to_string(), box_mean(&call.take("image")?))])))).unwrap();
-    let spec = OpSpec::new("scale", "Scale").input(PortSpec::new("image", "image")).output(PortSpec::new("image", "image")).param(ParamSpec::number("k", 1.0));
+    let spec = OpSpec::new("box_mean", "Box mean")
+        .family("Filter")
+        .input(PortSpec::new("image", "image"))
+        .output(PortSpec::new("image", "image"))
+        .context(Context::around(1, 2));
+    e.add(FnOp::new(spec, |mut call: Call<'_, Slide>| {
+        Ok(BTreeMap::from([("image".to_string(), box_mean(&call.take("image")?))]))
+    }))
+    .unwrap();
+    let spec = OpSpec::new("scale", "Scale")
+        .input(PortSpec::new("image", "image"))
+        .output(PortSpec::new("image", "image"))
+        .param(ParamSpec::number("k", 1.0));
     e.add(FnOp::new(spec, |mut call: Call<'_, Slide>| {
         let k = call.number("k")?;
         let mut b = call.take("image")?;
@@ -163,7 +180,10 @@ fn tiles_with_a_margin_give_the_whole_image_result() {
 #[test]
 fn a_confirmed_python_script_runs_as_a_node() {
     let tools = Tools::detect();
-    let numpy = std::process::Command::new(&tools.python).args(["-c", "import numpy"]).output().is_ok_and(|o| o.status.success());
+    let numpy = std::process::Command::new(&tools.python)
+        .args(["-c", "import numpy"])
+        .output()
+        .is_ok_and(|o| o.status.success());
     if !numpy {
         eprintln!("skipped: no Python with NumPy");
         return;

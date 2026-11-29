@@ -4,9 +4,15 @@
 use std::collections::BTreeMap;
 
 use kitchen_client::{Answer, Caller, OpsFilter, Request, ResultsFilter, RunState, RuntimeError, Source, Target};
-use kitchen_contract::{CONTRACT_VERSION, ContentId, Format, Margin, OpRef, OpSpec, ParamValue, Pipeline, PortSpec, ResultRecord, RunKey, RunRecord, RunStatus, Type, types};
+use kitchen_contract::{
+    CONTRACT_VERSION, ContentId, Format, Margin, OpRef, OpSpec, ParamValue, Pipeline, PortSpec, ResultRecord, RunKey,
+    RunRecord, RunStatus, Type, types,
+};
 use kitchen_wire::chunk::{self, Compression};
-use kitchen_wire::{MAX_FRAME, decode_answer, decode_request, encode_answer, encode_request, parse_answer, parse_request, pb, read_frame, write_frame};
+use kitchen_wire::{
+    MAX_FRAME, decode_answer, decode_request, encode_answer, encode_request, parse_answer, parse_request, pb,
+    read_frame, write_frame,
+};
 use prost::Message;
 
 fn id(c: char) -> ContentId {
@@ -40,27 +46,66 @@ fn every_call_round_trips() {
     let pipeline = Pipeline::from_json(r#"{"sources":{"a":"image"},"nodes":{"b":{"op":"blur","params":{"sigma":2.0}}},"edges":[["a","b.image"]],"outputs":{"o":"b.image"}}"#).unwrap();
     let filling: BTreeMap<String, Source> = [
         ("unit".to_string(), Source::Result { id: id('c') }),
-        ("trials".to_string(), Source::Path { path: "/data/trials.parquet".into(), ty: Type::new("events"), format: Format::parse("parquet").unwrap() }),
+        (
+            "trials".to_string(),
+            Source::Path {
+                path: "/data/trials.parquet".into(),
+                ty: Type::new("events"),
+                format: Format::parse("parquet").unwrap(),
+            },
+        ),
     ]
     .into();
     let calls = vec![
         Request::Hello { contract: "0.1".into(), capabilities: vec!["recipes".into()] },
         Request::Types,
         Request::Ops { filter: OpsFilter::default() },
-        Request::Ops { filter: OpsFilter { input: Some(Type::new("signal")), fillable_by: Some(vec![]), family: Some("Plots".into()), search: Some("rate".into()) } },
-        Request::Ops { filter: OpsFilter { fillable_by: Some(vec![Type::new("dspk:unit"), Type::new("events")]), ..Default::default() } },
+        Request::Ops {
+            filter: OpsFilter {
+                input: Some(Type::new("signal")),
+                fillable_by: Some(vec![]),
+                family: Some("Plots".into()),
+                search: Some("rate".into()),
+            },
+        },
+        Request::Ops {
+            filter: OpsFilter {
+                fillable_by: Some(vec![Type::new("dspk:unit"), Type::new("events")]),
+                ..Default::default()
+            },
+        },
         Request::PipelineCheck { pipeline: pipeline.clone() },
-        Request::Run { target: Target::Op { op: "script:plot".into(), params: [("bin_ms".to_string(), ParamValue::Integer(250))].into() }, fillings: vec![filling.clone(), BTreeMap::new()], options: [("device".to_string(), serde_json::json!("cpu"))].into() },
+        Request::Run {
+            target: Target::Op {
+                op: "script:plot".into(),
+                params: [("bin_ms".to_string(), ParamValue::Integer(250))].into(),
+            },
+            fillings: vec![filling.clone(), BTreeMap::new()],
+            options: [("device".to_string(), serde_json::json!("cpu"))].into(),
+        },
         Request::Run { target: Target::Pipeline { pipeline }, fillings: vec![filling], options: BTreeMap::new() },
         Request::RunWatch { run: "run-1".into() },
         Request::RunCancel { run: "run-1".into() },
         Request::Results { filter: ResultsFilter::default() },
-        Request::Results { filter: ResultsFilter { ty: Some(Type::new("figure")), op: Some("x".into()), run: Some("run-1".into()), from: Some(id('d')) } },
+        Request::Results {
+            filter: ResultsFilter {
+                ty: Some(Type::new("figure")),
+                op: Some("x".into()),
+                run: Some("run-1".into()),
+                from: Some(id('d')),
+            },
+        },
         Request::ResultRead { id: id('e') },
         Request::ResultExport { id: id('e'), path: "/out/figure3.svg".into() },
         Request::Lineage { id: id('e') },
         Request::ResultArray { id: id('f'), array: "0".into() },
-        Request::ResultRange { id: id('f'), array: "0".into(), start: vec![0, 512, 1024], size: vec![1, 256, 256], compression: "lz4".into() },
+        Request::ResultRange {
+            id: id('f'),
+            array: "0".into(),
+            start: vec![0, 512, 1024],
+            size: vec![1, 256, 256],
+            compression: "lz4".into(),
+        },
     ];
     for call in calls {
         let bytes = encode_request(&caller, &call).encode_to_vec();
@@ -74,8 +119,18 @@ fn every_call_round_trips() {
 
 #[test]
 fn every_answer_round_trips() {
-    let op = OpSpec::new("blur", "Blur").input(PortSpec::new("image", "image")).output(PortSpec::new("image", "image")).margin(Margin::around(6, 2));
-    let result = ResultRecord { id: id('a'), ty: Type::new("table"), format: Format::parse("parquet").unwrap(), size: 42, run: Some("run-1".into()), incomplete: true };
+    let op = OpSpec::new("blur", "Blur")
+        .input(PortSpec::new("image", "image"))
+        .output(PortSpec::new("image", "image"))
+        .margin(Margin::around(6, 2));
+    let result = ResultRecord {
+        id: id('a'),
+        ty: Type::new("table"),
+        format: Format::parse("parquet").unwrap(),
+        size: 42,
+        run: Some("run-1".into()),
+        incomplete: true,
+    };
     let answers: Vec<Result<Answer, RuntimeError>> = vec![
         Ok(Answer::Welcome { contract: "0.1".into(), capabilities: vec!["batches".into()], apps: vec!["dspk".into()] }),
         Ok(Answer::Types { types: types::shared() }),
@@ -91,8 +146,20 @@ fn every_answer_round_trips() {
         Ok(Answer::Lineage { runs: vec![record()] }),
         Ok(Answer::Done),
         Ok(Answer::Array { dtype: "u16".into(), shape: vec![3, 4096, 4096], chunks: vec![1, 256, 256] }),
-        Ok(Answer::Region { dtype: "u16".into(), start: vec![0, 2], size: vec![2, 3], data: (0..12).collect(), compression: "none".into() }),
-        Ok(Answer::Region { dtype: "u16".into(), start: vec![0, 2], size: vec![2, 3], data: (0..12).collect(), compression: "zstd".into() }),
+        Ok(Answer::Region {
+            dtype: "u16".into(),
+            start: vec![0, 2],
+            size: vec![2, 3],
+            data: (0..12).collect(),
+            compression: "none".into(),
+        }),
+        Ok(Answer::Region {
+            dtype: "u16".into(),
+            start: vec![0, 2],
+            size: vec![2, 3],
+            data: (0..12).collect(),
+            compression: "zstd".into(),
+        }),
         Err(RuntimeError::NotFound("no run x".into())),
         Err(RuntimeError::Invalid("bin_ms is at least 10".into())),
         Err(RuntimeError::Unsupported("read by range".into())),

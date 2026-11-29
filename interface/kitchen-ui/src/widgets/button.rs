@@ -1,9 +1,9 @@
 //! The icon button.
 
+use gpui_kit::ElementId;
 use gpui_kit::SharedString;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{Icon, Sizable as _};
-use gpui_kit::ElementId;
 
 /// A small ghost icon button with a tooltip (the tooltip names what it does, since the icon
 /// alone may not). gpui-kit's small size: about 24 px square at the default text size

@@ -36,12 +36,14 @@ fn fields() -> BTreeMap<String, BTreeMap<String, String>> {
 
 #[test]
 fn the_wire_format_only_grows() {
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../contract/proto/kitchen/runtime/v1/runtime.lock.json");
+    let path =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../contract/proto/kitchen/runtime/v1/runtime.lock.json");
     let now = fields();
     if std::env::var_os("UPDATE_WIRE_LOCK").is_some() || !path.exists() {
         std::fs::write(&path, serde_json::to_string_pretty(&now).unwrap() + "\n").unwrap();
     }
-    let locked: BTreeMap<String, BTreeMap<String, String>> = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    let locked: BTreeMap<String, BTreeMap<String, String>> =
+        serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
     let mut broken = Vec::new();
     for (message, fields) in &locked {
         let Some(current) = now.get(message) else {

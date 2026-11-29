@@ -1,14 +1,17 @@
 //! The code view: gpui-kit's code editor (tree-sitter highlighting, line numbers, current line,
 //! selection and copy), read-only or editable, with errors and changed lines (git style) marked.
 
-use gpui_kit::component::highlighter::{Diagnostic, DiagnosticSeverity};
-use gpui_kit::component::input::{Editor, EditorState, GutterDecoration, GutterDecorationCollection, InputEvent, Position};
 use gpui_kit::assets::IconName;
+use gpui_kit::component::highlighter::{Diagnostic, DiagnosticSeverity};
+use gpui_kit::component::input::{
+    Editor, EditorState, GutterDecoration, GutterDecorationCollection, InputEvent, Position,
+};
 use gpui_kit::component::{ActiveTheme as _, Icon, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AppContext as _, Context, Entity, EventEmitter, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Render, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Subscription, TestSupportExt as _, Window, div, px,
+    AppContext as _, Context, Entity, EventEmitter, FontWeight, InteractiveElement as _, IntoElement,
+    ParentElement as _, Pixels, Render, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription,
+    TestSupportExt as _, Window, div, px,
 };
 
 use crate::diff::{ChangeMark, LineChange};
@@ -87,10 +90,18 @@ impl EventEmitter<CodeChanged> for CodeView {}
 
 impl CodeView {
     /// A read-only view of `text` highlighted as `language`.
-    pub fn new(language: CodeLanguage, text: impl Into<SharedString>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        language: CodeLanguage,
+        text: impl Into<SharedString>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let text: SharedString = text.into();
         let editor = cx.new(|cx| {
-            let mut state = EditorState::new(window, cx).language(language.name()).default_value(text).gutter_decorations_width(px(4.));
+            let mut state = EditorState::new(window, cx)
+                .language(language.name())
+                .default_value(text)
+                .gutter_decorations_width(px(4.));
             state.set_readonly(true, cx);
             state
         });
@@ -231,7 +242,10 @@ impl CodeView {
                     let end = text[start..].find('\n').map_or(text.len(), |i| start + i);
                     let row = line.saturating_sub(1) as u32;
                     let chars = text[start..end].encode_utf16().count() as u32;
-                    set.push(Diagnostic::new(Position::new(row, 0)..Position::new(row, chars.max(1)), message.clone()).with_severity(DiagnosticSeverity::Error));
+                    set.push(
+                        Diagnostic::new(Position::new(row, 0)..Position::new(row, chars.max(1)), message.clone())
+                            .with_severity(DiagnosticSeverity::Error),
+                    );
                     // A whole line; an empty line by its newline
                     let range = if end > start { start..end } else { start..(start + 1).min(text.len()) };
                     marks.push(GutterDecoration::new(range).with_color(danger));
@@ -286,7 +300,10 @@ impl Render for CodeView {
             self.apply_errors(cx);
         }
         let height = self.height(cx);
-        let editor = Editor::new(&self.editor).readonly(!self.editable).when_some(height, |e, h| e.h(h)).when(height.is_none(), |e| e.h_full());
+        let editor = Editor::new(&self.editor)
+            .readonly(!self.editable)
+            .when_some(height, |e, h| e.h(h))
+            .when(height.is_none(), |e| e.h_full());
         let id = cx.entity_id();
         let list = self.errors.iter().enumerate().map(|(i, (line, message))| {
             let line = *line;
@@ -301,7 +318,15 @@ impl Render for CodeView {
                 .cursor_pointer()
                 .hover(|d| d.bg(color::hover()))
                 .child(div().flex_none().mt(px(5.)).w(px(3.)).h(px(14.)).rounded(px(1.)).bg(color::danger()))
-                .child(div().flex_none().py(px(3.)).text_sm().font_weight(FontWeight::SEMIBOLD).text_color(color::danger()).child(format!("Line {line}")))
+                .child(
+                    div()
+                        .flex_none()
+                        .py(px(3.))
+                        .text_sm()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(color::danger())
+                        .child(format!("Line {line}")),
+                )
                 .child(div().flex_1().min_w_0().py(px(3.)).text_sm().child(message.clone()))
                 .on_click(cx.listener(move |this, _, window, cx| this.go_to_line(line, window, cx)))
                 .test_support()
@@ -324,7 +349,11 @@ impl Render for CodeView {
                                 .text_xs()
                                 .text_color(color::text_muted())
                                 .child(Icon::new(IconName::CircleAlert).size(px(12.)).text_color(color::danger()))
-                                .child(if self.errors.len() == 1 { "1 error".to_string() } else { format!("{} errors", self.errors.len()) }),
+                                .child(if self.errors.len() == 1 {
+                                    "1 error".to_string()
+                                } else {
+                                    format!("{} errors", self.errors.len())
+                                }),
                         )
                         .children(list),
                 )

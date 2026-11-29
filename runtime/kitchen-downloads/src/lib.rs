@@ -143,7 +143,9 @@ impl Hub {
         std::fs::create_dir_all(&self.root).map_err(|e| format!("{}: {e}", self.root.display()))?;
         let text = serde_json::to_vec_pretty(index).map_err(|e| e.to_string())?;
         let tmp = self.index_path().with_extension("json.part");
-        std::fs::write(&tmp, text).and_then(|_| std::fs::rename(&tmp, self.index_path())).map_err(|e| format!("{}: {e}", self.index_path().display()))
+        std::fs::write(&tmp, text)
+            .and_then(|_| std::fs::rename(&tmp, self.index_path()))
+            .map_err(|e| format!("{}: {e}", self.index_path().display()))
     }
 
     /// Whether `artifact` is in the cache, from the index and the file's size (no hashing).
@@ -151,7 +153,13 @@ impl Hub {
         let path = self.path(artifact);
         let Ok(meta) = std::fs::metadata(&path) else { return Status::Available };
         match self.index().get(&artifact.id) {
-            Some(r) if r.sha256.eq_ignore_ascii_case(&artifact.sha256) && r.bytes == meta.len() && (artifact.bytes == 0 || artifact.bytes == meta.len()) => Status::Installed,
+            Some(r)
+                if r.sha256.eq_ignore_ascii_case(&artifact.sha256)
+                    && r.bytes == meta.len()
+                    && (artifact.bytes == 0 || artifact.bytes == meta.len()) =>
+            {
+                Status::Installed
+            }
             _ => Status::Corrupted,
         }
     }
@@ -167,7 +175,12 @@ impl Hub {
 
     /// Fetches `artifact` into the cache unless a valid copy is there; `progress(done, total)`
     /// follows the bytes, `cancel` stops it. Returns the file's path.
-    pub fn pull(&self, artifact: &Artifact, progress: &mut dyn FnMut(u64, u64), cancel: Option<&AtomicBool>) -> Result<PathBuf, String> {
+    pub fn pull(
+        &self,
+        artifact: &Artifact,
+        progress: &mut dyn FnMut(u64, u64),
+        cancel: Option<&AtomicBool>,
+    ) -> Result<PathBuf, String> {
         let dest = self.path(artifact);
         if self.status(artifact) == Status::Installed {
             return Ok(dest);
@@ -175,7 +188,10 @@ impl Hub {
         fetch(&artifact.uri, &dest, &artifact.sha256, artifact.bytes, progress, cancel)?;
         let bytes = std::fs::metadata(&dest).map(|m| m.len()).unwrap_or(artifact.bytes);
         let mut index = self.index();
-        index.insert(artifact.id.clone(), Record { sha256: artifact.sha256.to_lowercase(), bytes, uri: artifact.uri.clone() });
+        index.insert(
+            artifact.id.clone(),
+            Record { sha256: artifact.sha256.to_lowercase(), bytes, uri: artifact.uri.clone() },
+        );
         self.save_index(&index)?;
         Ok(dest)
     }
@@ -215,10 +231,13 @@ impl Hub {
 /// Bytes the files under `dir` take.
 pub fn dir_size(dir: &Path) -> u64 {
     let Ok(entries) = std::fs::read_dir(dir) else { return std::fs::metadata(dir).map(|m| m.len()).unwrap_or(0) };
-    entries.flatten().map(|e| {
-        let p = e.path();
-        if p.is_dir() { dir_size(&p) } else { e.metadata().map(|m| m.len()).unwrap_or(0) }
-    }).sum()
+    entries
+        .flatten()
+        .map(|e| {
+            let p = e.path();
+            if p.is_dir() { dir_size(&p) } else { e.metadata().map(|m| m.len()).unwrap_or(0) }
+        })
+        .sum()
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -242,7 +261,8 @@ pub fn sha256_file(path: &Path) -> std::io::Result<String> {
 
 /// Whether `path` holds the expected file (size first, when known, then hash).
 pub fn is_valid(path: &Path, sha256: &str, bytes: u64) -> bool {
-    std::fs::metadata(path).is_ok_and(|m| bytes == 0 || m.len() == bytes) && sha256_file(path).is_ok_and(|h| h.eq_ignore_ascii_case(sha256))
+    std::fs::metadata(path).is_ok_and(|m| bytes == 0 || m.len() == bytes)
+        && sha256_file(path).is_ok_and(|h| h.eq_ignore_ascii_case(sha256))
 }
 
 /// Reads a file only if its hash matches (what a model loads).
@@ -252,14 +272,24 @@ pub fn read_verified(path: &Path, sha256: &str) -> Result<Vec<u8>, String> {
     if got.eq_ignore_ascii_case(sha256) {
         Ok(bytes)
     } else {
-        Err(format!("{}: the file is not the published one (SHA-256 {got}, expected {sha256}); delete it and install again", path.display()))
+        Err(format!(
+            "{}: the file is not the published one (SHA-256 {got}, expected {sha256}); delete it and install again",
+            path.display()
+        ))
     }
 }
 
 /// Fetches `uri` to `dest` unless a valid copy is there; `progress(done, total)` follows the
 /// bytes; `cancel` stops it (the partial file is removed). The file is committed only when its
 /// SHA-256 (and size, when given) match; a file without a published hash is refused.
-pub fn fetch(uri: &str, dest: &Path, sha256: &str, bytes: u64, progress: &mut dyn FnMut(u64, u64), cancel: Option<&AtomicBool>) -> Result<PathBuf, String> {
+pub fn fetch(
+    uri: &str,
+    dest: &Path,
+    sha256: &str,
+    bytes: u64,
+    progress: &mut dyn FnMut(u64, u64),
+    cancel: Option<&AtomicBool>,
+) -> Result<PathBuf, String> {
     if sha256.trim().is_empty() {
         return Err(format!("{uri}: no hash published; refused"));
     }
@@ -279,7 +309,12 @@ pub fn fetch(uri: &str, dest: &Path, sha256: &str, bytes: u64, progress: &mut dy
         }
         _ => {
             let resp = ureq::get(&url).call().map_err(|e| format!("{url}: {e}"))?;
-            let total = resp.headers().get("content-length").and_then(|v| v.to_str().ok()).and_then(|v| v.parse().ok()).unwrap_or(bytes);
+            let total = resp
+                .headers()
+                .get("content-length")
+                .and_then(|v| v.to_str().ok())
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(bytes);
             (Box::new(resp.into_body().into_reader()), total)
         }
     };
@@ -304,7 +339,9 @@ pub fn fetch(uri: &str, dest: &Path, sha256: &str, bytes: u64, progress: &mut dy
         out.flush().map_err(|e| e.to_string())?;
         let got = hex(&h.finalize());
         if !got.eq_ignore_ascii_case(sha256) || (bytes != 0 && done != bytes) {
-            return Err(format!("{uri}: the download does not match (SHA-256 {got}, {done} bytes; expected {sha256}, {bytes} bytes)"));
+            return Err(format!(
+                "{uri}: the download does not match (SHA-256 {got}, {done} bytes; expected {sha256}, {bytes} bytes)"
+            ));
         }
         Ok(())
     })();
@@ -318,7 +355,15 @@ pub fn fetch(uri: &str, dest: &Path, sha256: &str, bytes: u64, progress: &mut dy
 
 /// Fetches a `.tgz` (verified as [`fetch`]) and unpacks it into `dest_dir`, unless `dest_dir`
 /// already holds it (a `.complete` mark is written last). The archive is removed once unpacked.
-pub fn fetch_archive(uri: &str, archive: &Path, sha256: &str, bytes: u64, dest_dir: &Path, progress: &mut dyn FnMut(u64, u64), cancel: Option<&AtomicBool>) -> Result<PathBuf, String> {
+pub fn fetch_archive(
+    uri: &str,
+    archive: &Path,
+    sha256: &str,
+    bytes: u64,
+    dest_dir: &Path,
+    progress: &mut dyn FnMut(u64, u64),
+    cancel: Option<&AtomicBool>,
+) -> Result<PathBuf, String> {
     let mark = dest_dir.join(".complete");
     if std::fs::read_to_string(&mark).is_ok_and(|m| m.trim().eq_ignore_ascii_case(sha256)) {
         return Ok(dest_dir.to_path_buf());
@@ -327,7 +372,9 @@ pub fn fetch_archive(uri: &str, archive: &Path, sha256: &str, bytes: u64, dest_d
     let file = File::open(archive).map_err(|e| format!("{}: {e}", archive.display()))?;
     let _ = std::fs::remove_dir_all(dest_dir);
     std::fs::create_dir_all(dest_dir).map_err(|e| format!("{}: {e}", dest_dir.display()))?;
-    tar::Archive::new(flate2::read::GzDecoder::new(file)).unpack(dest_dir).map_err(|e| format!("{}: {e}", archive.display()))?;
+    tar::Archive::new(flate2::read::GzDecoder::new(file))
+        .unpack(dest_dir)
+        .map_err(|e| format!("{}: {e}", archive.display()))?;
     std::fs::write(&mark, sha256).map_err(|e| e.to_string())?;
     let _ = std::fs::remove_file(archive);
     Ok(dest_dir.to_path_buf())
@@ -354,7 +401,11 @@ mod tests {
         assert_eq!(sha256_file(&p).unwrap(), ABC);
         assert!(read_verified(&p, ABC).is_ok() && read_verified(&p, &"0".repeat(64)).is_err());
         assert!(is_valid(&p, ABC, 3) && !is_valid(&p, ABC, 4) && is_valid(&p, ABC, 0));
-        assert!(fetch("https://example.invalid/x", &d.join("x"), "", 0, &mut |_, _| {}, None).unwrap_err().contains("no hash"));
+        assert!(
+            fetch("https://example.invalid/x", &d.join("x"), "", 0, &mut |_, _| {}, None)
+                .unwrap_err()
+                .contains("no hash")
+        );
         let _ = std::fs::remove_dir_all(&d);
     }
 
@@ -364,7 +415,14 @@ mod tests {
         let src = d.join("weights.bin");
         std::fs::write(&src, b"abc").unwrap();
         let hub = Hub::new(d.join("cache"));
-        let good = Artifact { id: "demo/weights".into(), family: "demo".into(), file_name: "w.bin".into(), uri: format!("file://{}", src.display()), sha256: ABC.into(), bytes: 3 };
+        let good = Artifact {
+            id: "demo/weights".into(),
+            family: "demo".into(),
+            file_name: "w.bin".into(),
+            uri: format!("file://{}", src.display()),
+            sha256: ABC.into(),
+            bytes: 3,
+        };
         assert_eq!(hub.status(&good), Status::Available);
         let mut seen = 0;
         let path = hub.pull(&good, &mut |done, _| seen = done, None).unwrap();
@@ -406,10 +464,15 @@ mod tests {
         }
         let sha = sha256_file(&tgz).unwrap();
         let out = d.join("out");
-        let dir = fetch_archive(&format!("file://{}", tgz.display()), &d.join("dl.tgz"), &sha, 0, &out, &mut |_, _| {}, None).unwrap();
+        let dir =
+            fetch_archive(&format!("file://{}", tgz.display()), &d.join("dl.tgz"), &sha, 0, &out, &mut |_, _| {}, None)
+                .unwrap();
         assert_eq!(std::fs::read(dir.join("model/abc.txt")).unwrap(), b"abc");
         // Unpacked: not fetched again
-        assert!(fetch_archive("https://example.invalid/never", &d.join("dl.tgz"), &sha, 0, &out, &mut |_, _| {}, None).is_ok());
+        assert!(
+            fetch_archive("https://example.invalid/never", &d.join("dl.tgz"), &sha, 0, &out, &mut |_, _| {}, None)
+                .is_ok()
+        );
         let _ = std::fs::remove_dir_all(&d);
     }
 

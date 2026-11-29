@@ -94,12 +94,22 @@ pub struct ParamSpec {
 impl ParamSpec {
     /// A number `name`, `default` when not given.
     pub fn number(name: impl Into<String>, default: f64) -> Self {
-        Self { name: name.into(), kind: ParamKind::Number { min: None, max: None, unit: None }, default: ParamValue::Number(default), hint: String::new() }
+        Self {
+            name: name.into(),
+            kind: ParamKind::Number { min: None, max: None, unit: None },
+            default: ParamValue::Number(default),
+            hint: String::new(),
+        }
     }
 
     /// A whole number `name`.
     pub fn integer(name: impl Into<String>, default: i64) -> Self {
-        Self { name: name.into(), kind: ParamKind::Integer { min: None, max: None }, default: ParamValue::Integer(default), hint: String::new() }
+        Self {
+            name: name.into(),
+            kind: ParamKind::Integer { min: None, max: None },
+            default: ParamValue::Integer(default),
+            hint: String::new(),
+        }
     }
 
     /// A switch `name`.
@@ -109,7 +119,12 @@ impl ParamSpec {
 
     /// Text `name`.
     pub fn text(name: impl Into<String>, default: impl Into<String>) -> Self {
-        Self { name: name.into(), kind: ParamKind::Text, default: ParamValue::Text(default.into()), hint: String::new() }
+        Self {
+            name: name.into(),
+            kind: ParamKind::Text,
+            default: ParamValue::Text(default.into()),
+            hint: String::new(),
+        }
     }
 
     /// One of `options`, the first by default.
@@ -185,7 +200,9 @@ impl ParamSpec {
             (ParamKind::Switch, _) => Err(format!("{name} is on or off (true or false)")),
             (ParamKind::Text, ParamValue::Text(t)) => Ok(ParamValue::Text(t.clone())),
             (ParamKind::Text, _) => Err(format!("{name} is text")),
-            (ParamKind::Choice { options }, ParamValue::Text(t)) if options.contains(t) => Ok(ParamValue::Text(t.clone())),
+            (ParamKind::Choice { options }, ParamValue::Text(t)) if options.contains(t) => {
+                Ok(ParamValue::Text(t.clone()))
+            }
             (ParamKind::Choice { options }, _) => Err(format!("{name} is one of {}", options.join(", "))),
         }
     }
@@ -193,7 +210,10 @@ impl ParamSpec {
 
 /// Checks `given` against `specs`: every value fits, no name is unknown, and what is missing takes
 /// its default. Returns the full set, or every problem.
-pub fn check_params(specs: &[ParamSpec], given: &BTreeMap<String, ParamValue>) -> Result<BTreeMap<String, ParamValue>, Vec<String>> {
+pub fn check_params(
+    specs: &[ParamSpec],
+    given: &BTreeMap<String, ParamValue>,
+) -> Result<BTreeMap<String, ParamValue>, Vec<String>> {
     let mut out = BTreeMap::new();
     let mut problems = Vec::new();
     for spec in specs {
@@ -227,7 +247,9 @@ mod tests {
             ParamSpec::switch("invert", false),
             ParamSpec::choice("band", &["highpass", "lowpass"]),
         ];
-        let given: BTreeMap<String, ParamValue> = [("sigma".to_string(), ParamValue::Integer(3)), ("band".to_string(), ParamValue::Text("lowpass".into()))].into();
+        let given: BTreeMap<String, ParamValue> =
+            [("sigma".to_string(), ParamValue::Integer(3)), ("band".to_string(), ParamValue::Text("lowpass".into()))]
+                .into();
         let full = check_params(&specs, &given).unwrap();
         assert_eq!(full["sigma"], ParamValue::Number(3.0), "a whole number given for a number");
         assert_eq!(full["bins"], ParamValue::Integer(256), "the default");
@@ -248,8 +270,12 @@ mod tests {
     #[test]
     fn values_read_from_json() {
         let v: Vec<ParamValue> = serde_json::from_str(r#"[true, 3, 2.5, "x"]"#).unwrap();
-        assert_eq!(v, [ParamValue::Switch(true), ParamValue::Integer(3), ParamValue::Number(2.5), ParamValue::Text("x".into())]);
-        let spec: ParamSpec = serde_json::from_str(r#"{"name":"sigma","kind":"number","min":0.2,"default":2.0}"#).unwrap();
+        assert_eq!(
+            v,
+            [ParamValue::Switch(true), ParamValue::Integer(3), ParamValue::Number(2.5), ParamValue::Text("x".into())]
+        );
+        let spec: ParamSpec =
+            serde_json::from_str(r#"{"name":"sigma","kind":"number","min":0.2,"default":2.0}"#).unwrap();
         assert_eq!(spec.kind, ParamKind::Number { min: Some(0.2), max: None, unit: None });
     }
 }

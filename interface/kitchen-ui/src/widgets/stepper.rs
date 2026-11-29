@@ -8,8 +8,8 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{IconName, Sizable as _, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, CursorStyle, DispatchPhase, InteractiveElement as _, IntoElement, MouseButton, MouseMoveEvent, MouseUpEvent, ParentElement as _,
-    SharedString, Styled as _, TestSupportExt as _, Window, canvas, div, px,
+    App, CursorStyle, DispatchPhase, InteractiveElement as _, IntoElement, MouseButton, MouseMoveEvent, MouseUpEvent,
+    ParentElement as _, SharedString, Styled as _, TestSupportExt as _, Window, canvas, div, px,
 };
 
 use crate::theme::{self, color};
@@ -33,21 +33,43 @@ thread_local! {
 /// [`scrub_label`]). The caller holds the value and formats it. Element ids: `{id}-minus`,
 /// `{id}-value`, `{id}-plus`. The buttons are gpui-kit's small size, [`theme::XS`] apart
 /// (designparser `touch-target`: about 24 px each).
-pub fn stepper(id: impl Into<String>, value: impl Into<SharedString>, on_step: impl Fn(f32, &mut Window, &mut App) + 'static) -> impl IntoElement {
+pub fn stepper(
+    id: impl Into<String>,
+    value: impl Into<SharedString>,
+    on_step: impl Fn(f32, &mut Window, &mut App) + 'static,
+) -> impl IntoElement {
     let id: String = id.into();
     let on_step: OnStep = Rc::new(on_step);
     let (a, b, c) = (on_step.clone(), on_step.clone(), on_step);
     h_flex()
         .gap(px(theme::XS))
-        .child(Button::new(SharedString::from(format!("{id}-minus"))).ghost().small().icon(IconName::Minus).tooltip("Decrease").on_click(move |_, w, cx| a(-1.0, w, cx)))
+        .child(
+            Button::new(SharedString::from(format!("{id}-minus")))
+                .ghost()
+                .small()
+                .icon(IconName::Minus)
+                .tooltip("Decrease")
+                .on_click(move |_, w, cx| a(-1.0, w, cx)),
+        )
         .child(scrub(format!("{id}-value"), value.into(), 52.0, c, None))
-        .child(Button::new(SharedString::from(format!("{id}-plus"))).ghost().small().icon(IconName::Plus).tooltip("Increase").on_click(move |_, w, cx| b(1.0, w, cx)))
+        .child(
+            Button::new(SharedString::from(format!("{id}-plus")))
+                .ghost()
+                .small()
+                .icon(IconName::Plus)
+                .tooltip("Increase")
+                .on_click(move |_, w, cx| b(1.0, w, cx)),
+        )
 }
 
 /// A number that changes as it is dragged (Affinity, Blender): press it and move left or right;
 /// every [`SCRUB_PX`] px is one step down or up. The pointer may leave it while dragging. The
 /// caller holds the value and formats it; `id` (owned, unique in the window) names the drag.
-pub fn scrub_label(id: impl Into<String>, value: impl Into<SharedString>, on_step: impl Fn(f32, &mut Window, &mut App) + 'static) -> impl IntoElement {
+pub fn scrub_label(
+    id: impl Into<String>,
+    value: impl Into<SharedString>,
+    on_step: impl Fn(f32, &mut Window, &mut App) + 'static,
+) -> impl IntoElement {
     scrub(id.into(), value.into(), 0.0, Rc::new(on_step), None)
 }
 

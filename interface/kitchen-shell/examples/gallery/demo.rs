@@ -1,9 +1,12 @@
 //! A small app for the gallery: its state, its commands and its menus, registered once.
 
-use gpui_kit::assets::IconName;
-use gpui_kit::{App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render, Styled as _, WeakEntity, Window, div, px};
-use gpui_kit::component::v_flex;
 use gpui_kit::FontWeight;
+use gpui_kit::assets::IconName;
+use gpui_kit::component::v_flex;
+use gpui_kit::{
+    App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render, Styled as _, WeakEntity, Window,
+    div, px,
+};
 use kitchen_shell::{CommandSpec, MenuItem, MenuSpec, jobs};
 use kitchen_ui::theme::{self, color};
 use schemars::JsonSchema;
@@ -89,22 +92,29 @@ pub fn commands(state: &Entity<DemoStateHolder>) -> Vec<CommandSpec> {
             Some(false) => Ok(()),
             _ => Err("Nothing to undo".into()),
         }),
-        CommandSpec::new("view.side_panel", "Side panel", IconName::PanelRight, move |_, cx| edit(&s4, cx, |d| d.side_panel = !d.side_panel))
-            .group("View")
-            .hint("Show or hide the side panel")
-            .key("secondary-]")
-            .checked(move |cx| r3.upgrade().is_some_and(|h| h.read(cx).0.side_panel))
-            .read_only(),
-        CommandSpec::with_args::<ThresholdArgs>("process.threshold", "Threshold", IconName::SquareSplitHorizontal, move |a, _, cx| {
-            if !(0.0..=1.0).contains(&a.level) {
-                return Err(format!("level {} is outside 0–1", a.level));
-            }
-            edit(&s5, cx, |d| {
-                d.note(format!("Threshold at {}", a.level));
-                d.dirty = true;
-            });
-            Ok(json!({ "kept_fraction": 1.0 - a.level }))
+        CommandSpec::new("view.side_panel", "Side panel", IconName::PanelRight, move |_, cx| {
+            edit(&s4, cx, |d| d.side_panel = !d.side_panel)
         })
+        .group("View")
+        .hint("Show or hide the side panel")
+        .key("secondary-]")
+        .checked(move |cx| r3.upgrade().is_some_and(|h| h.read(cx).0.side_panel))
+        .read_only(),
+        CommandSpec::with_args::<ThresholdArgs>(
+            "process.threshold",
+            "Threshold",
+            IconName::SquareSplitHorizontal,
+            move |a, _, cx| {
+                if !(0.0..=1.0).contains(&a.level) {
+                    return Err(format!("level {} is outside 0–1", a.level));
+                }
+                edit(&s5, cx, |d| {
+                    d.note(format!("Threshold at {}", a.level));
+                    d.dirty = true;
+                });
+                Ok(json!({ "kept_fraction": 1.0 - a.level }))
+            },
+        )
         .group("Process")
         .hint("Keep the pixels above a level"),
         CommandSpec::with_args::<BlurArgs>("process.blur", "Gaussian blur", IconName::Droplet, move |a, _, cx| {
@@ -145,10 +155,24 @@ pub fn commands(state: &Entity<DemoStateHolder>) -> Vec<CommandSpec> {
 pub fn menus() -> Vec<MenuSpec> {
     vec![
         MenuSpec::new("Edit", vec![MenuItem::command("edit.undo")]),
-        MenuSpec::new("View", vec![MenuItem::command("view.side_panel"), MenuItem::command("shell.theme"), MenuItem::Separator, MenuItem::command("shell.search")]),
+        MenuSpec::new(
+            "View",
+            vec![
+                MenuItem::command("view.side_panel"),
+                MenuItem::command("shell.theme"),
+                MenuItem::Separator,
+                MenuItem::command("shell.search"),
+            ],
+        ),
         MenuSpec::new(
             "Process",
-            vec![MenuItem::Label("Filters".into()), MenuItem::submenu("Smooth", vec![MenuItem::command("process.blur")]), MenuItem::command("process.threshold"), MenuItem::Separator, MenuItem::command("process.long")],
+            vec![
+                MenuItem::Label("Filters".into()),
+                MenuItem::submenu("Smooth", vec![MenuItem::command("process.blur")]),
+                MenuItem::command("process.threshold"),
+                MenuItem::Separator,
+                MenuItem::command("process.long"),
+            ],
         ),
     ]
 }
@@ -168,7 +192,11 @@ impl LogPage {
 impl Render for LogPage {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let s = &self.state.read(cx).0;
-        let lines = if s.log.is_empty() { vec!["Nothing ran yet. Try the menus, Ctrl+K, or Ctrl+O.".to_string()] } else { s.log.clone() };
+        let lines = if s.log.is_empty() {
+            vec!["Nothing ran yet. Try the menus, Ctrl+K, or Ctrl+O.".to_string()]
+        } else {
+            s.log.clone()
+        };
         v_flex()
             .size_full()
             .p(px(theme::LG))

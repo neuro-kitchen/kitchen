@@ -166,7 +166,12 @@ impl Colors {
             info: n(neutrals::INFO),
             canvas: n(neutrals::CANVAS),
             grid: n(neutrals::GRID),
-            selection: rgb_hsla(a.fill).opacity(selection_tint(n(neutrals::PANEL), rgb_hsla(a.fill), [n(neutrals::TEXT), n(neutrals::TEXT_MUTED)], rgb_hsla(a.mark))),
+            selection: rgb_hsla(a.fill).opacity(selection_tint(
+                n(neutrals::PANEL),
+                rgb_hsla(a.fill),
+                [n(neutrals::TEXT), n(neutrals::TEXT_MUTED)],
+                rgb_hsla(a.mark),
+            )),
             selection_edge: rgb_hsla(a.mark),
             focus: rgb_hsla(a.mark),
             diff_added: mix(n(neutrals::PANEL), n(neutrals::SUCCESS), DIFF_TINT),
@@ -335,7 +340,19 @@ mod tests {
     #[test]
     fn neutrals_have_a_slight_cool_bias() {
         use neutrals::*;
-        let all = [("chrome", CHROME), ("panel", PANEL), ("raised", RAISED), ("control", CONTROL), ("hover", HOVER), ("border", BORDER), ("text", TEXT), ("text_muted", TEXT_MUTED), ("text_disabled", TEXT_DISABLED), ("canvas", CANVAS), ("grid", GRID)];
+        let all = [
+            ("chrome", CHROME),
+            ("panel", PANEL),
+            ("raised", RAISED),
+            ("control", CONTROL),
+            ("hover", HOVER),
+            ("border", BORDER),
+            ("text", TEXT),
+            ("text_muted", TEXT_MUTED),
+            ("text_disabled", TEXT_DISABLED),
+            ("canvas", CANVAS),
+            ("grid", GRID),
+        ];
         for (name, pair) in all {
             for c in [pair.0, pair.1] {
                 let (r, g, b) = (c >> 16 & 0xff, c >> 8 & 0xff, c & 0xff);
@@ -358,7 +375,13 @@ mod tests {
                 let r = contrast(c.info, s);
                 assert!(r >= 4.5, "dark={dark}: info on {sname} is {r:.2}:1");
             }
-            for (sname, s) in [("chrome", c.chrome), ("panel", c.panel), ("raised", c.raised), ("control", c.control), ("hover", c.hover)] {
+            for (sname, s) in [
+                ("chrome", c.chrome),
+                ("panel", c.panel),
+                ("raised", c.raised),
+                ("control", c.control),
+                ("hover", c.hover),
+            ] {
                 let r = contrast(c.warning, s);
                 assert!(r >= 3.0, "dark={dark}: warning as a mark on {sname} is {r:.2}:1");
             }
@@ -399,7 +422,13 @@ mod tests {
     fn text_passes_aa_on_every_surface() {
         for l in looks() {
             let c = Colors::resolve(&l);
-            for (sname, s) in [("chrome", c.chrome), ("panel", c.panel), ("raised", c.raised), ("control", c.control), ("hover", c.hover)] {
+            for (sname, s) in [
+                ("chrome", c.chrome),
+                ("panel", c.panel),
+                ("raised", c.raised),
+                ("control", c.control),
+                ("hover", c.hover),
+            ] {
                 for (tname, t) in [("text", c.text), ("text_muted", c.text_muted)] {
                     let r = contrast(t, s);
                     assert!(r >= 4.5, "{} dark={}: {tname} on {sname} is {r:.2}:1", l.palette.name, l.dark);
@@ -422,7 +451,12 @@ mod tests {
                 assert!(r >= 4.5, "{name}: text on {fname} is {r:.2}:1");
             }
             // Accent text (links) on panels; marks on controls
-            for (sname, s, min) in [("panel", c.panel, 4.5), ("raised", c.raised, 4.5), ("control", c.control, 3.0), ("hover", c.hover, 3.0)] {
+            for (sname, s, min) in [
+                ("panel", c.panel, 4.5),
+                ("raised", c.raised, 4.5),
+                ("control", c.control, 3.0),
+                ("hover", c.hover, 3.0),
+            ] {
                 let r = contrast(c.accent_mark, s);
                 assert!(r >= min, "{name}: mark on {sname} is {r:.2}:1");
             }

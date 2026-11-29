@@ -20,8 +20,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use gpui_kit::{AnyWindowHandle, AppContext as _, AsyncApp, Context, EventEmitter, WeakEntity};
 use kitchen_shell::Registry;
 use rmcp::model::{
-    CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, ErrorData, Implementation, ListToolsResult, PaginatedRequestParams,
-    ServerCapabilities, ServerConfig, Tool, ToolAnnotations,
+    CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, ErrorData, Implementation, ListToolsResult,
+    PaginatedRequestParams, ServerCapabilities, ServerConfig, Tool, ToolAnnotations,
 };
 use rmcp::service::RequestContext;
 use rmcp::{RoleServer, ServerHandler, ServiceExt as _};
@@ -163,14 +163,24 @@ impl McpServer {
 
 impl ServerHandler for McpServer {
     fn get_info(&self) -> ServerConfig {
-        ServerConfig::new(ServerCapabilities::builder().enable_tools().build()).with_server_info(Implementation::new(self.name.clone(), env!("CARGO_PKG_VERSION"))).with_instructions(self.instructions.clone())
+        ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
+            .with_server_info(Implementation::new(self.name.clone(), env!("CARGO_PKG_VERSION")))
+            .with_instructions(self.instructions.clone())
     }
 
-    async fn list_tools(&self, _: Option<PaginatedRequestParams>, _: RequestContext<RoleServer>) -> Result<ListToolsResult, ErrorData> {
+    async fn list_tools(
+        &self,
+        _: Option<PaginatedRequestParams>,
+        _: RequestContext<RoleServer>,
+    ) -> Result<ListToolsResult, ErrorData> {
         Ok(ListToolsResult::with_all_items(self.tool_list()))
     }
 
-    async fn call_tool(&self, request: CallToolRequestParams, _: RequestContext<RoleServer>) -> Result<CallToolResponse, ErrorData> {
+    async fn call_tool(
+        &self,
+        request: CallToolRequestParams,
+        _: RequestContext<RoleServer>,
+    ) -> Result<CallToolResponse, ErrorData> {
         let (reply, answer) = tokio::sync::oneshot::channel();
         let arguments = request.arguments.map(Value::Object).unwrap_or(Value::Null);
         let call = Call { name: request.name.to_string(), arguments, reply };
@@ -233,9 +243,21 @@ fn now() -> u64 {
 
 impl McpHost {
     /// A host named `name` (what clients see) over `registry`'s commands, run in `window`.
-    pub fn new(name: &str, instructions: &str, registry: Registry, window: AnyWindowHandle, policy: Policy, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        name: &str,
+        instructions: &str,
+        registry: Registry,
+        window: AnyWindowHandle,
+        policy: Policy,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let (tx, rx) = async_channel::unbounded::<Call>();
-        let server = McpServer { name: name.into(), instructions: instructions.into(), tools: Arc::new(RwLock::new(tools_of(&registry))), calls: tx };
+        let server = McpServer {
+            name: name.into(),
+            instructions: instructions.into(),
+            tools: Arc::new(RwLock::new(tools_of(&registry))),
+            calls: tx,
+        };
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             while let Ok(call) = rx.recv().await {
                 let Ok(()) = this.update(cx, |h, cx| h.receive(call, true, cx)) else { break };
@@ -283,7 +305,12 @@ impl McpHost {
 
     /// Calls `name` from the app's own chat (no transport), under the same policy and record;
     /// the answer comes to `reply`.
-    pub fn call(&mut self, name: &str, arguments: Value, cx: &mut Context<Self>) -> tokio::sync::oneshot::Receiver<Result<Value, String>> {
+    pub fn call(
+        &mut self,
+        name: &str,
+        arguments: Value,
+        cx: &mut Context<Self>,
+    ) -> tokio::sync::oneshot::Receiver<Result<Value, String>> {
         let (reply, answer) = tokio::sync::oneshot::channel();
         self.receive(Call { name: name.into(), arguments, reply }, false, cx);
         answer
@@ -291,7 +318,10 @@ impl McpHost {
 
     fn receive(&mut self, call: Call, external: bool, cx: &mut Context<Self>) {
         // By its command id, or by its tool name (`hist_find_cells` for `hist.find_cells`)
-        let command = self.registry.get(&call.name).or_else(|| self.registry.all().into_iter().find(|c| tool_name(&c.id) == call.name));
+        let command = self
+            .registry
+            .get(&call.name)
+            .or_else(|| self.registry.all().into_iter().find(|c| tool_name(&c.id) == call.name));
         let Some(command) = command else {
             let e = format!("no command {:?} (list_tools names them)", call.name);
             return self.finish(call.name, call.arguments, Err(e), call.reply, external, cx);
@@ -300,11 +330,19 @@ impl McpHost {
         match (self.policy, command.read_only) {
             (Policy::AllowAll, _) | (_, true) => self.run(call.name, call.arguments, call.reply, external, cx),
             (Policy::ReadOnly, false) => {
-                let e = format!("{} changes the project; this app lets agents only read. The person can allow it in Settings.", call.name);
+                let e = format!(
+                    "{} changes the project; this app lets agents only read. The person can allow it in Settings.",
+                    call.name
+                );
                 self.finish(call.name, call.arguments, Err(e), call.reply, external, cx)
             }
             (Policy::Ask, false) => {
-                self.pending.push(Pending { name: call.name, title: command.title.to_string(), arguments: call.arguments, reply: Some(call.reply) });
+                self.pending.push(Pending {
+                    name: call.name,
+                    title: command.title.to_string(),
+                    arguments: call.arguments,
+                    reply: Some(call.reply),
+                });
                 cx.emit(HostEvent::Waiting);
                 cx.notify();
             }
@@ -322,7 +360,14 @@ impl McpHost {
             if allow {
                 self.run(p.name, p.arguments, reply, true, cx);
             } else {
-                self.finish(p.name.clone(), p.arguments, Err(format!("The person did not allow {}", p.name)), reply, true, cx);
+                self.finish(
+                    p.name.clone(),
+                    p.arguments,
+                    Err(format!("The person did not allow {}", p.name)),
+                    reply,
+                    true,
+                    cx,
+                );
             }
         }
         cx.notify();
@@ -333,7 +378,18 @@ impl McpHost {
         // owner, or open something)
         let (registry, window, me) = (self.registry.clone(), self.window, cx.entity().downgrade());
         cx.defer(move |cx| {
-            let result = cx.update_window(window, |_, window, cx| registry.run_as(kitchen_shell::activity::Actor::Agent, "agent", &name, arguments.clone(), window, cx)).unwrap_or_else(|e| Err(e.to_string()));
+            let result = cx
+                .update_window(window, |_, window, cx| {
+                    registry.run_as(
+                        kitchen_shell::activity::Actor::Agent,
+                        "agent",
+                        &name,
+                        arguments.clone(),
+                        window,
+                        cx,
+                    )
+                })
+                .unwrap_or_else(|e| Err(e.to_string()));
             // A command that started a job answers when the job ends, with what it left
             match result.as_ref().ok().and_then(kitchen_shell::jobs::job_of) {
                 Some(job) => {
@@ -357,7 +413,15 @@ impl McpHost {
         });
     }
 
-    fn finish(&mut self, name: String, arguments: Value, result: Result<Value, String>, reply: Reply, external: bool, cx: &mut Context<Self>) {
+    fn finish(
+        &mut self,
+        name: String,
+        arguments: Value,
+        result: Result<Value, String>,
+        reply: Reply,
+        external: bool,
+        cx: &mut Context<Self>,
+    ) {
         let record = CallRecord { name, arguments, result: result.clone(), at: now(), external };
         self.log.push(record.clone());
         let _ = reply.send(result);
@@ -372,8 +436,14 @@ impl McpHost {
     pub fn listen(&self, path: std::path::PathBuf) -> Result<(), String> {
         let _ = std::fs::remove_file(&path);
         let server = self.server();
-        let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().map_err(|e| e.to_string())?;
-        let listener = runtime.block_on(async { tokio::net::UnixListener::bind(&path) }).map_err(|e| format!("{}: {e}", path.display()))?;
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .map_err(|e| e.to_string())?;
+        let listener = runtime
+            .block_on(async { tokio::net::UnixListener::bind(&path) })
+            .map_err(|e| format!("{}: {e}", path.display()))?;
         std::thread::Builder::new()
             .name("kitchen-mcp".into())
             .spawn(move || {
@@ -395,5 +465,9 @@ impl McpHost {
 /// Where an app's MCP socket is by default: `$XDG_RUNTIME_DIR/<app>-mcp.sock`, else the temp
 /// folder.
 pub fn default_socket(app: &str) -> std::path::PathBuf {
-    std::env::var_os("XDG_RUNTIME_DIR").filter(|d| !d.is_empty()).map(std::path::PathBuf::from).unwrap_or_else(std::env::temp_dir).join(format!("{app}-mcp.sock"))
+    std::env::var_os("XDG_RUNTIME_DIR")
+        .filter(|d| !d.is_empty())
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir)
+        .join(format!("{app}-mcp.sock"))
 }

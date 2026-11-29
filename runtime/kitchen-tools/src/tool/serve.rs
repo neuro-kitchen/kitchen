@@ -137,8 +137,18 @@ mod tests {
                 operations: vec![Operation {
                     name: "measure".into(),
                     summary: "the input's size".into(),
-                    inputs: vec![InputPort { name: "data".into(), ty: Type::new("signal"), formats: vec![], many: false, optional: false }],
-                    outputs: vec![OutputPort { name: "table".into(), ty: Type::new("table"), format: Format::parse("csv").unwrap() }],
+                    inputs: vec![InputPort {
+                        name: "data".into(),
+                        ty: Type::new("signal"),
+                        formats: vec![],
+                        many: false,
+                        optional: false,
+                    }],
+                    outputs: vec![OutputPort {
+                        name: "table".into(),
+                        ty: Type::new("table"),
+                        format: Format::parse("csv").unwrap(),
+                    }],
                     recipe_schema: Value::Null,
                     resources: Default::default(),
                 }],
@@ -154,7 +164,12 @@ mod tests {
             let path = request.output_dir.join("size.csv");
             std::fs::write(&path, "bytes\n3\n").map_err(|e| e.to_string())?;
             Ok(RunReport {
-                outputs: vec![RunOutput { name: "table".into(), ty: Type::new("table"), format: Format::parse("csv").unwrap(), path }],
+                outputs: vec![RunOutput {
+                    name: "table".into(),
+                    ty: Type::new("table"),
+                    format: Format::parse("csv").unwrap(),
+                    path,
+                }],
                 ..Default::default()
             })
         }

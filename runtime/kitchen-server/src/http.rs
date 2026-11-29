@@ -24,7 +24,7 @@ use bytes::Bytes;
 use http_body::Frame;
 use http_body_util::BodyExt;
 use hyper::body::Incoming;
-use hyper::header::{HeaderMap, HeaderValue, CONTENT_TYPE};
+use hyper::header::{CONTENT_TYPE, HeaderMap, HeaderValue};
 use hyper::{Method, Request, Response, StatusCode};
 use prost::Message;
 use prost_reflect::{DescriptorPool, DynamicMessage, MessageDescriptor};
@@ -32,7 +32,7 @@ use prost_reflect::{DescriptorPool, DynamicMessage, MessageDescriptor};
 use kitchen_network::auth::Peer;
 use kitchen_network::pair::{PairHello, PairReply, PairToken};
 
-use crate::server::{answer, same_origin, State};
+use crate::server::{State, answer, same_origin};
 use crate::{HELLO_TIMEOUT, MAX_HELLO, MAX_REQUEST};
 
 /// The one method's path.
@@ -150,7 +150,8 @@ fn plain(status: StatusCode, text: &str) -> Response<Reply> {
 fn descriptors() -> &'static (MessageDescriptor, MessageDescriptor) {
     static POOL: OnceLock<(MessageDescriptor, MessageDescriptor)> = OnceLock::new();
     POOL.get_or_init(|| {
-        let pool = DescriptorPool::decode(kitchen_wire::DESCRIPTOR_SET).expect("the descriptor set built with the crate");
+        let pool =
+            DescriptorPool::decode(kitchen_wire::DESCRIPTOR_SET).expect("the descriptor set built with the crate");
         let get = |name: &str| pool.get_message_by_name(name).expect("a message of runtime.proto");
         (get("kitchen.runtime.v1.Request"), get("kitchen.runtime.v1.Answer"))
     })
@@ -174,7 +175,9 @@ fn unframe(body: &[u8]) -> Result<&[u8], (Code, String)> {
         return Err((Code::Unimplemented, "compressed messages are not accepted: send them uncompressed".into()));
     }
     let len = u32::from_be_bytes([body[1], body[2], body[3], body[4]]) as usize;
-    body.get(5..5 + len).filter(|m| 5 + m.len() == body.len()).ok_or_else(|| (Code::InvalidArgument, "one message per call".into()))
+    body.get(5..5 + len)
+        .filter(|m| 5 + m.len() == body.len())
+        .ok_or_else(|| (Code::InvalidArgument, "one message per call".into()))
 }
 
 fn grpc_trailers(code: u8, message: &str) -> HeaderMap {
@@ -182,7 +185,10 @@ fn grpc_trailers(code: u8, message: &str) -> HeaderMap {
     trailers.insert("grpc-status", HeaderValue::from(code as u16));
     if !message.is_empty() {
         // grpc-message is percent-encoded
-        let encoded: String = message.bytes().map(|b| if (0x20..0x7f).contains(&b) && b != b'%' { (b as char).to_string() } else { format!("%{b:02X}") }).collect();
+        let encoded: String = message
+            .bytes()
+            .map(|b| if (0x20..0x7f).contains(&b) && b != b'%' { (b as char).to_string() } else { format!("%{b:02X}") })
+            .collect();
         if let Ok(value) = HeaderValue::from_str(&encoded) {
             trailers.insert("grpc-message", value);
         }
@@ -193,7 +199,9 @@ fn grpc_trailers(code: u8, message: &str) -> HeaderMap {
 /// A message, or a failure, in `protocol`'s terms.
 fn respond(protocol: Protocol, outcome: Result<Bytes, (Code, String)>) -> Response<Reply> {
     let mut response = match (protocol, outcome) {
-        (Protocol::Grpc, Ok(message)) => Response::new(Reply { data: Some(frame(0, &message)), trailers: Some(grpc_trailers(0, "")) }),
+        (Protocol::Grpc, Ok(message)) => {
+            Response::new(Reply { data: Some(frame(0, &message)), trailers: Some(grpc_trailers(0, "")) })
+        }
         (Protocol::Grpc, Err((code, why))) => {
             // Trailers only: the status in the headers, no body
             let mut response = Response::new(Reply { data: None, trailers: None });
@@ -225,7 +233,11 @@ fn respond(protocol: Protocol, outcome: Result<Bytes, (Code, String)>) -> Respon
 }
 
 /// Answers one HTTP request; `certified`: who the connection's client certificate names.
-pub(crate) async fn handle(request: Request<Incoming>, state: Arc<State>, certified: Option<Arc<Peer>>) -> Result<Response<Reply>, Infallible> {
+pub(crate) async fn handle(
+    request: Request<Incoming>,
+    state: Arc<State>,
+    certified: Option<Arc<Peer>>,
+) -> Result<Response<Reply>, Infallible> {
     if request.method() == Method::GET || request.method() == Method::HEAD {
         return Ok(page(request.uri().path(), &state));
     }
@@ -233,8 +245,16 @@ pub(crate) async fn handle(request: Request<Incoming>, state: Arc<State>, certif
         return Ok(pair(request, &state).await);
     }
     if request.uri().path() == WELCOME_PATH {
-        let token = request.headers().get("authorization").and_then(|v| v.to_str().ok()).and_then(|v| v.strip_prefix("Bearer ")).unwrap_or("").trim().to_string();
-        let peer = if token.is_empty() { certified.map(|p| (*p).clone()) } else { state.authority.authorize_token(&token) };
+        let token = request
+            .headers()
+            .get("authorization")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.strip_prefix("Bearer "))
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        let peer =
+            if token.is_empty() { certified.map(|p| (*p).clone()) } else { state.authority.authorize_token(&token) };
         return Ok(match peer {
             Some(peer) => json_reply(StatusCode::OK, &crate::server::welcome(&state, &peer)),
             None => plain(StatusCode::UNAUTHORIZED, "a token the server knows, or a client certificate it issued"),
@@ -248,7 +268,10 @@ pub(crate) async fn handle(request: Request<Incoming>, state: Arc<State>, certif
     }
     let content_type = request.headers().get(CONTENT_TYPE).and_then(|v| v.to_str().ok()).unwrap_or("");
     let Some(protocol) = Protocol::of(content_type) else {
-        return Ok(plain(StatusCode::UNSUPPORTED_MEDIA_TYPE, "application/proto or application/json (Connect), application/grpc, application/grpc-web"));
+        return Ok(plain(
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            "application/proto or application/json (Connect), application/grpc, application/grpc-web",
+        ));
     };
     Ok(respond(protocol, call(request, &state, protocol, certified).await))
 }
@@ -262,7 +285,11 @@ fn page(path: &str, state: &State) -> Response<Reply> {
     }
     let Some(root) = &state.web_root else { return plain(StatusCode::NOT_FOUND, "no pages here") };
     let relative = path.trim_start_matches('/');
-    let relative = if relative.is_empty() || relative.ends_with('/') { format!("{relative}index.html") } else { relative.to_string() };
+    let relative = if relative.is_empty() || relative.ends_with('/') {
+        format!("{relative}index.html")
+    } else {
+        relative.to_string()
+    };
     // Inside the root only: no `..`, no absolute paths, checked again after resolving links
     if relative.split('/').any(|part| part == ".." || part.contains('\\')) {
         return plain(StatusCode::NOT_FOUND, "not found");
@@ -296,7 +323,8 @@ fn page(path: &str, state: &State) -> Response<Reply> {
 }
 
 fn json_reply(status: StatusCode, value: &impl serde::Serialize) -> Response<Reply> {
-    let mut response = Response::new(Reply { data: Some(Bytes::from(serde_json::to_vec(value).unwrap_or_default())), trailers: None });
+    let mut response =
+        Response::new(Reply { data: Some(Bytes::from(serde_json::to_vec(value).unwrap_or_default())), trailers: None });
     *response.status_mut() = status;
     response.headers_mut().insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
     response
@@ -316,18 +344,26 @@ async fn pair(request: Request<Incoming>, state: &Arc<State>) -> Response<Reply>
         return plain(StatusCode::METHOD_NOT_ALLOWED, "POST only");
     }
     let headers = request.headers();
-    let host = headers.get("host").and_then(|v| v.to_str().ok()).map(str::to_string).or_else(|| request.uri().authority().map(|a| a.to_string())).unwrap_or_default();
+    let host = headers
+        .get("host")
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_string)
+        .or_else(|| request.uri().authority().map(|a| a.to_string()))
+        .unwrap_or_default();
     if !same_origin(headers.get("origin").and_then(|v| v.to_str().ok()), &host) {
         return plain(StatusCode::FORBIDDEN, "not the page's own origin");
     }
     let finish = request.uri().path() == PAIR_FINISH_PATH;
-    let Ok(body) = http_body_util::Limited::new(request.into_body(), MAX_HELLO).collect().await.map(|b| b.to_bytes()) else {
+    let Ok(body) = http_body_util::Limited::new(request.into_body(), MAX_HELLO).collect().await.map(|b| b.to_bytes())
+    else {
         return plain(StatusCode::PAYLOAD_TOO_LARGE, "too large");
     };
     let mut pairings = state.pairings.lock().unwrap_or_else(|e| e.into_inner());
     pairings.retain(|_, (started, _)| started.elapsed() < HELLO_TIMEOUT);
     if !finish {
-        let Ok(hello) = serde_json::from_slice::<PairHello>(&body) else { return plain(StatusCode::BAD_REQUEST, "not a PairHello") };
+        let Ok(hello) = serde_json::from_slice::<PairHello>(&body) else {
+            return plain(StatusCode::BAD_REQUEST, "not a PairHello");
+        };
         return match state.authority.pairing_start(&hello) {
             Ok((pairing, reply)) => {
                 let mut id = [0u8; 16];
@@ -341,9 +377,14 @@ async fn pair(request: Request<Incoming>, state: &Arc<State>) -> Response<Reply>
             Err(refusal) => json_reply(StatusCode::FORBIDDEN, &refusal),
         };
     }
-    let Ok(Finish { pairing, proof }) = serde_json::from_slice::<Finish>(&body) else { return plain(StatusCode::BAD_REQUEST, "not {pairing, proof}") };
+    let Ok(Finish { pairing, proof }) = serde_json::from_slice::<Finish>(&body) else {
+        return plain(StatusCode::BAD_REQUEST, "not {pairing, proof}");
+    };
     let Some((_, started)) = pairings.remove(&pairing) else {
-        return json_reply(StatusCode::NOT_FOUND, &PairReply::Error { reason: "no such pairing, or it took too long: start again".into() });
+        return json_reply(
+            StatusCode::NOT_FOUND,
+            &PairReply::Error { reason: "no such pairing, or it took too long: start again".into() },
+        );
     };
     drop(pairings);
     let reply = state.authority.pairing_finish_token(started, &proof, &state.names);
@@ -351,10 +392,18 @@ async fn pair(request: Request<Incoming>, state: &Arc<State>) -> Response<Reply>
     json_reply(status, &reply)
 }
 
-async fn call(request: Request<Incoming>, state: &Arc<State>, protocol: Protocol, certified: Option<Arc<Peer>>) -> Result<Bytes, (Code, String)> {
+async fn call(
+    request: Request<Incoming>,
+    state: &Arc<State>,
+    protocol: Protocol,
+    certified: Option<Arc<Peer>>,
+) -> Result<Bytes, (Code, String)> {
     let headers = request.headers();
     let header = |name: &str| headers.get(name).and_then(|v| v.to_str().ok());
-    let host = header("host").map(str::to_string).or_else(|| request.uri().authority().map(|a| a.to_string())).unwrap_or_default();
+    let host = header("host")
+        .map(str::to_string)
+        .or_else(|| request.uri().authority().map(|a| a.to_string()))
+        .unwrap_or_default();
     if !same_origin(header("origin"), &host) {
         return Err((Code::PermissionDenied, "not the page's own origin".into()));
     }
@@ -364,15 +413,22 @@ async fn call(request: Request<Incoming>, state: &Arc<State>, protocol: Protocol
     let Some(peer) = peer else {
         return Err((Code::Unauthenticated, "an `authorization: Bearer <token>` header with a token the server knows, or a client certificate it issued".into()));
     };
-    if header("grpc-encoding").is_some_and(|e| e != "identity") || header("content-encoding").is_some_and(|e| e != "identity") {
+    if header("grpc-encoding").is_some_and(|e| e != "identity")
+        || header("content-encoding").is_some_and(|e| e != "identity")
+    {
         return Err((Code::Unimplemented, "compressed messages are not accepted".into()));
     }
-    let body = http_body_util::Limited::new(request.into_body(), MAX_REQUEST + 5).collect().await.map_err(|e| (Code::ResourceExhausted, format!("the request: {e}")))?.to_bytes();
+    let body = http_body_util::Limited::new(request.into_body(), MAX_REQUEST + 5)
+        .collect()
+        .await
+        .map_err(|e| (Code::ResourceExhausted, format!("the request: {e}")))?
+        .to_bytes();
     let message: Vec<u8> = match protocol {
         _ if protocol.framed() => unframe(&body)?.to_vec(),
         Protocol::ConnectJson => {
             let mut json = serde_json::Deserializer::from_slice(&body);
-            let dynamic = DynamicMessage::deserialize(descriptors().0.clone(), &mut json).map_err(|e| (Code::InvalidArgument, format!("not a Request: {e}")))?;
+            let dynamic = DynamicMessage::deserialize(descriptors().0.clone(), &mut json)
+                .map_err(|e| (Code::InvalidArgument, format!("not a Request: {e}")))?;
             dynamic.encode_to_vec()
         }
         _ => body.to_vec(),
@@ -381,7 +437,8 @@ async fn call(request: Request<Incoming>, state: &Arc<State>, protocol: Protocol
     let answer = answer(state, &peer, &message).await.encode_to_vec();
     Ok(match protocol {
         Protocol::ConnectJson => {
-            let dynamic = DynamicMessage::decode(descriptors().1.clone(), answer.as_slice()).map_err(|e| (Code::InvalidArgument, e.to_string()))?;
+            let dynamic = DynamicMessage::decode(descriptors().1.clone(), answer.as_slice())
+                .map_err(|e| (Code::InvalidArgument, e.to_string()))?;
             Bytes::from(serde_json::to_vec(&dynamic).map_err(|e| (Code::InvalidArgument, e.to_string()))?)
         }
         _ => Bytes::from(answer),

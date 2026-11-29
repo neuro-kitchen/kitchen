@@ -113,7 +113,13 @@ impl<D: Domain> Engine<D> {
     }
 
     /// Runs `graph` over `domain`, writing its outputs; `progress` after each piece.
-    pub fn run(&self, graph: &Graph, domain: &mut D, cancel: &Cancel, progress: &mut dyn FnMut(&Progress)) -> Result<RunReport> {
+    pub fn run(
+        &self,
+        graph: &Graph,
+        domain: &mut D,
+        cancel: &Cancel,
+        progress: &mut dyn FnMut(&Progress),
+    ) -> Result<RunReport> {
         let started = Instant::now();
         let plan = self.check(graph)?;
         let pieces = domain.pieces(graph, plan.margin)?;
@@ -154,7 +160,15 @@ impl<D: Domain> Engine<D> {
     }
 
     /// Runs the plan's nodes on one piece; returns each output, untrimmed.
-    fn piece(&self, graph: &Graph, plan: &Plan, domain: &D, piece: &Piece, cancel: &Cancel, report: &mut RunReport) -> Result<Vec<(String, D::Data)>> {
+    fn piece(
+        &self,
+        graph: &Graph,
+        plan: &Plan,
+        domain: &D,
+        piece: &Piece,
+        cancel: &Cancel,
+        report: &mut RunReport,
+    ) -> Result<Vec<(String, D::Data)>> {
         let mut values: BTreeMap<Endpoint, D::Data> = BTreeMap::new();
         let mut left = plan.readers.clone();
         let t = Instant::now();
@@ -165,7 +179,11 @@ impl<D: Domain> Engine<D> {
         report.read_time += t.elapsed();
 
         // A value for one reader: the last reader takes it, the others a clone
-        fn take<T: Clone>(values: &mut BTreeMap<Endpoint, T>, left: &mut BTreeMap<Endpoint, usize>, e: &Endpoint) -> Option<T> {
+        fn take<T: Clone>(
+            values: &mut BTreeMap<Endpoint, T>,
+            left: &mut BTreeMap<Endpoint, usize>,
+            e: &Endpoint,
+        ) -> Option<T> {
             let n = left.get_mut(e)?;
             *n = n.saturating_sub(1);
             if *n == 0 { values.remove(e) } else { values.get(e).cloned() }
@@ -177,7 +195,10 @@ impl<D: Domain> Engine<D> {
             }
             if let Some(forward) = plan.forwards.get(id) {
                 for (out, from) in forward {
-                    let v = take(&mut values, &mut left, from).ok_or_else(|| PipelineError::Op { node: id.clone(), message: format!("{from} has no value") })?;
+                    let v = take(&mut values, &mut left, from).ok_or_else(|| PipelineError::Op {
+                        node: id.clone(),
+                        message: format!("{from} has no value"),
+                    })?;
                     values.insert(Endpoint::port(id.clone(), out.clone()), v);
                 }
                 continue;
@@ -185,15 +206,20 @@ impl<D: Domain> Engine<D> {
             let op = &self.ops[&plan.ops[id]];
             let mut inputs = BTreeMap::new();
             for (port, from) in &plan.inputs[id] {
-                let v = take(&mut values, &mut left, from).ok_or_else(|| PipelineError::Op { node: id.clone(), message: format!("{from} has no value") })?;
+                let v = take(&mut values, &mut left, from)
+                    .ok_or_else(|| PipelineError::Op { node: id.clone(), message: format!("{from} has no value") })?;
                 inputs.insert(port.clone(), v);
             }
             let params = &plan.params[id];
             let t = Instant::now();
-            let mut outs = op.run(Call { inputs, params, piece, domain, node: id }).map_err(|message| PipelineError::Op { node: id.clone(), message })?;
+            let mut outs = op
+                .run(Call { inputs, params, piece, domain, node: id })
+                .map_err(|message| PipelineError::Op { node: id.clone(), message })?;
             *report.node_time.entry(id.clone()).or_default() += t.elapsed();
             for port in &op.spec().outputs {
-                let v = outs.remove(&port.name).ok_or_else(|| PipelineError::Op { node: id.clone(), message: format!("gave no {}", port.name) })?;
+                let v = outs
+                    .remove(&port.name)
+                    .ok_or_else(|| PipelineError::Op { node: id.clone(), message: format!("gave no {}", port.name) })?;
                 let e = Endpoint::port(id.clone(), port.name.clone());
                 // Outputs nobody reads are dropped at once
                 if plan.readers.contains_key(&e) {
@@ -204,7 +230,8 @@ impl<D: Domain> Engine<D> {
 
         let mut out = Vec::new();
         for (name, e) in &plan.outputs {
-            let v = take(&mut values, &mut left, e).ok_or_else(|| PipelineError::Io(format!("output {name}: {e} has no value")))?;
+            let v = take(&mut values, &mut left, e)
+                .ok_or_else(|| PipelineError::Io(format!("output {name}: {e} has no value")))?;
             out.push((name.clone(), v));
         }
         Ok(out)
@@ -213,7 +240,12 @@ impl<D: Domain> Engine<D> {
     fn type_at(&self, graph: &Graph, e: &Endpoint) -> crate::types::PortType {
         match &e.port {
             None => graph.sources[&e.node].clone(),
-            Some(p) => self.catalog.get(&graph.nodes[&e.node].op).and_then(|s| s.output_port(p)).map(|p| p.ty.clone()).unwrap_or_else(|| crate::types::PortType::new("any")),
+            Some(p) => self
+                .catalog
+                .get(&graph.nodes[&e.node].op)
+                .and_then(|s| s.output_port(p))
+                .map(|p| p.ty.clone())
+                .unwrap_or_else(|| crate::types::PortType::new("any")),
         }
     }
 
@@ -275,14 +307,20 @@ mod tests {
     fn engine(line: &Line) -> Engine<Line> {
         let mut e = Engine::new(line);
         let k = 3;
-        let spec = OpSpec::new("sum", "Moving sum").input(PortSpec::new("x", "signal")).output(PortSpec::new("y", "signal")).context(Context::time(k, 0));
+        let spec = OpSpec::new("sum", "Moving sum")
+            .input(PortSpec::new("x", "signal"))
+            .output(PortSpec::new("y", "signal"))
+            .context(Context::time(k, 0));
         e.add(FnOp::new(spec, move |mut call: Call<'_, Line>| {
             let x = call.take("x")?;
             let y = (0..x.len()).map(|i| x[i.saturating_sub(k)..=i].iter().sum()).collect();
             Ok(BTreeMap::from([("y".to_string(), y)]))
         }))
         .unwrap();
-        let spec = OpSpec::new("gain", "Gain").input(PortSpec::new("x", "signal")).output(PortSpec::new("y", "signal")).param(ParamSpec::number("g", 1.0));
+        let spec = OpSpec::new("gain", "Gain")
+            .input(PortSpec::new("x", "signal"))
+            .output(PortSpec::new("y", "signal"))
+            .param(ParamSpec::number("g", 1.0));
         e.add(FnOp::new(spec, |mut call: Call<'_, Line>| {
             let g = call.number("g")?;
             let x = call.take("x")?;
@@ -343,7 +381,13 @@ mod tests {
         let e = engine(&line);
         let cancel = Cancel::new();
         let c = cancel.clone();
-        let err = e.run(&graph(), &mut line, &cancel, &mut |p| if p.done == 2 { c.cancel() }).unwrap_err();
+        let err = e
+            .run(&graph(), &mut line, &cancel, &mut |p| {
+                if p.done == 2 {
+                    c.cancel()
+                }
+            })
+            .unwrap_err();
         assert!(matches!(err, PipelineError::Cancelled));
         assert_eq!(line.reads, 4, "two pieces, two outputs each");
         let mut bad = graph();

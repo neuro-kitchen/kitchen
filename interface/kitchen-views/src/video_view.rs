@@ -17,8 +17,9 @@ use std::sync::{Arc, Mutex};
 
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
-    App, Bounds, Context, Entity, InteractiveElement as _, IntoElement, ObjectFit, ParentElement as _, Render, RenderImage, SharedString, Styled as _, StyledImage as _,
-    Pixels, Point, Subscription, Window, canvas, div, img, point, px,
+    App, Bounds, Context, Entity, InteractiveElement as _, IntoElement, ObjectFit, ParentElement as _, Pixels, Point,
+    Render, RenderImage, SharedString, Styled as _, StyledImage as _, Subscription, Window, canvas, div, img, point,
+    px,
 };
 use kitchen_ui::theme::{self, color};
 use smallvec::SmallVec;
@@ -81,7 +82,12 @@ pub struct VideoView {
 
 impl VideoView {
     /// `source` in a view following `clock`, its time mapped onto the clock's by `alignment`.
-    pub fn new(source: Box<dyn VideoSource>, clock: Entity<Clock>, alignment: Alignment, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        source: Box<dyn VideoSource>,
+        clock: Entity<Clock>,
+        alignment: Alignment,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let info = source.info().clone();
         let sub = cx.subscribe(&clock, |this, _, e: &ClockEvent, cx| {
             if let ClockEvent::Moved(t) = e {
@@ -171,7 +177,10 @@ impl VideoView {
         self.busy = true;
         let (source, cache) = (self.source.clone(), self.cache.clone());
         cx.spawn(async move |this, cx| {
-            let decoded = cx.background_executor().spawn(async move { source.lock().unwrap_or_else(|e| e.into_inner()).frame(index) }).await;
+            let decoded = cx
+                .background_executor()
+                .spawn(async move { source.lock().unwrap_or_else(|e| e.into_inner()).frame(index) })
+                .await;
             let _ = this.update(cx, |v, cx| {
                 v.busy = false;
                 match decoded {
@@ -233,7 +242,8 @@ fn render_image(frame: &Frame) -> Result<Arc<RenderImage>, VideoError> {
     for px in bgra.chunks_exact_mut(4) {
         px.swap(0, 2);
     }
-    let buffer = image::RgbaImage::from_raw(frame.width, frame.height, bgra).ok_or_else(|| VideoError::Decode(format!("frame {}: wrong size", frame.index)))?;
+    let buffer = image::RgbaImage::from_raw(frame.width, frame.height, bgra)
+        .ok_or_else(|| VideoError::Decode(format!("frame {}: wrong size", frame.index)))?;
     let frames: SmallVec<[image::Frame; 1]> = SmallVec::from_elem(image::Frame::new(buffer), 1);
     Ok(Arc::new(RenderImage::new(frames)))
 }
@@ -243,20 +253,28 @@ impl Render for VideoView {
         let (w, h) = (self.info.width, self.info.height);
         let overlay = self.shown_frame().filter(|_| !self.overlays.is_empty()).map(|index| {
             let (overlays, time) = (self.overlays.clone(), self.info.times.time(index).unwrap_or(0.0));
-            canvas(|_, _, _| (), move |bounds, _, window, _| {
-                let (origin, scale) = fit(bounds, w, h);
-                let frame = OverlayFrame { index, time, width: w, height: h, origin, scale };
-                for paint in &overlays {
-                    paint(window, frame);
-                }
-            })
+            canvas(
+                |_, _, _| (),
+                move |bounds, _, window, _| {
+                    let (origin, scale) = fit(bounds, w, h);
+                    let frame = OverlayFrame { index, time, width: w, height: h, origin, scale };
+                    for paint in &overlays {
+                        paint(window, frame);
+                    }
+                },
+            )
             .absolute()
             .top_0()
             .left_0()
             .size_full()
         });
         let picture = match &self.shown {
-            Some((_, image)) => div().relative().size_full().child(img(image.clone()).size_full().object_fit(ObjectFit::Contain)).children(overlay).into_any_element(),
+            Some((_, image)) => div()
+                .relative()
+                .size_full()
+                .child(img(image.clone()).size_full().object_fit(ObjectFit::Contain))
+                .children(overlay)
+                .into_any_element(),
             None => div()
                 .size_full()
                 .flex()
@@ -297,7 +315,12 @@ impl Render for VideoView {
                     .child(div().flex_1().min_w_0().truncate().child(self.status(cx)))
                     .child(div().flex_none().child(SharedString::from(self.info.format.clone()))),
             )
-            .children(self.error.clone().filter(|_| self.shown.is_some()).map(|e| div().px(px(theme::SM)).text_xs().text_color(color::danger()).child(e)))
+            .children(
+                self.error
+                    .clone()
+                    .filter(|_| self.shown.is_some())
+                    .map(|e| div().px(px(theme::SM)).text_xs().text_color(color::danger()).child(e)),
+            )
     }
 }
 

@@ -30,7 +30,12 @@ pub struct FileKind {
 impl FileKind {
     /// Files named `*.<ext>` for each of `extensions`.
     pub fn new(name: impl Into<String>, extensions: &[&str]) -> Self {
-        Self { name: name.into(), extensions: extensions.iter().map(|e| e.trim_start_matches('.').to_lowercase()).collect(), folder: false, icon: IconName::File }
+        Self {
+            name: name.into(),
+            extensions: extensions.iter().map(|e| e.trim_start_matches('.').to_lowercase()).collect(),
+            folder: false,
+            icon: IconName::File,
+        }
     }
 
     /// Folders named `*.<ext>` that open as one (a Zarr store).
@@ -51,7 +56,11 @@ impl FileKind {
             return false;
         }
         let lower = name.to_lowercase();
-        self.extensions.iter().any(|e| lower.len() > e.len() + 1 && lower.ends_with(e.as_str()) && lower.as_bytes()[lower.len() - e.len() - 1] == b'.')
+        self.extensions.iter().any(|e| {
+            lower.len() > e.len() + 1
+                && lower.ends_with(e.as_str())
+                && lower.as_bytes()[lower.len() - e.len() - 1] == b'.'
+        })
     }
 }
 
@@ -98,7 +107,9 @@ pub fn places() -> Vec<Place> {
     let mut out = Vec::new();
     if let Some(home) = home_dir() {
         out.push(Place { name: "Home".into(), path: home.clone(), icon: standard::HOME });
-        for (name, icon) in [("Desktop", standard::DESKTOP), ("Documents", IconName::FileText), ("Downloads", standard::DOWNLOADS)] {
+        for (name, icon) in
+            [("Desktop", standard::DESKTOP), ("Documents", IconName::FileText), ("Downloads", standard::DOWNLOADS)]
+        {
             let path = home.join(name);
             if path.is_dir() {
                 out.push(Place { name: name.into(), path, icon });
@@ -145,7 +156,15 @@ pub struct Picker {
 impl Picker {
     /// A picker for `kinds` showing `start` (or, if it cannot be read, home, then the root).
     pub fn new(kinds: Vec<FileKind>, start: impl Into<PathBuf>) -> Self {
-        let mut picker = Picker { kinds, dir: PathBuf::new(), entries: Vec::new(), error: None, show_all: false, selected: None, recent: Vec::new() };
+        let mut picker = Picker {
+            kinds,
+            dir: PathBuf::new(),
+            entries: Vec::new(),
+            error: None,
+            show_all: false,
+            selected: None,
+            recent: Vec::new(),
+        };
         let start = start.into();
         let fallbacks = [Some(start.clone()), home_dir(), places().last().map(|p| p.path.clone())];
         let mut first_error = None;
@@ -233,7 +252,8 @@ impl Picker {
             .dir
             .ancestors()
             .map(|p| {
-                let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| p.display().to_string());
+                let name =
+                    p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| p.display().to_string());
                 (name, p.to_path_buf())
             })
             .collect();
@@ -303,7 +323,13 @@ impl Picker {
 
     /// A line for the footer: what the app opens here ("Opens: Recording (.nwb), Zarr store (.zarr)").
     pub fn opens_line(&self) -> String {
-        let kinds: Vec<String> = self.kinds.iter().map(|k| format!("{} ({})", k.name, k.extensions.iter().map(|e| format!(".{e}")).collect::<Vec<_>>().join(", "))).collect();
+        let kinds: Vec<String> = self
+            .kinds
+            .iter()
+            .map(|k| {
+                format!("{} ({})", k.name, k.extensions.iter().map(|e| format!(".{e}")).collect::<Vec<_>>().join(", "))
+            })
+            .collect();
         if kinds.is_empty() { "Opens any file".into() } else { format!("Opens: {}", kinds.join(", ")) }
     }
 
@@ -319,7 +345,11 @@ impl Picker {
             // Follow links: a linked folder is a folder
             let meta = std::fs::metadata(&path).ok();
             let is_dir = meta.as_ref().is_some_and(|m| m.is_dir());
-            let kind = if self.kinds.is_empty() && !is_dir { EntryKind::Opens(usize::MAX) } else { self.kind_of(&name, is_dir) };
+            let kind = if self.kinds.is_empty() && !is_dir {
+                EntryKind::Opens(usize::MAX)
+            } else {
+                self.kind_of(&name, is_dir)
+            };
             if kind == EntryKind::Other && !self.show_all {
                 continue;
             }
@@ -348,7 +378,11 @@ mod tests {
     }
 
     fn kinds() -> Vec<FileKind> {
-        vec![FileKind::new("Recording", &["nwb", "bin"]), FileKind::folder("Zarr store", &["zarr"]), FileKind::new("Slide", &["ome.tiff"])]
+        vec![
+            FileKind::new("Recording", &["nwb", "bin"]),
+            FileKind::folder("Zarr store", &["zarr"]),
+            FileKind::new("Slide", &["ome.tiff"]),
+        ]
     }
 
     /// A project folder: two subfolders, a Zarr store, files the app opens and one it does not.
@@ -376,7 +410,17 @@ mod tests {
         assert_eq!(p.dir(), dir);
         assert_eq!(names(&p), ["Notes", "sessions", "A.BIN", "b.nwb", "probe.zarr", "scan.ome.tiff"]);
         let kinds: Vec<EntryKind> = p.entries().iter().map(|e| e.kind).collect();
-        assert_eq!(kinds, [EntryKind::Folder, EntryKind::Folder, EntryKind::Opens(0), EntryKind::Opens(0), EntryKind::Opens(1), EntryKind::Opens(2)]);
+        assert_eq!(
+            kinds,
+            [
+                EntryKind::Folder,
+                EntryKind::Folder,
+                EntryKind::Opens(0),
+                EntryKind::Opens(0),
+                EntryKind::Opens(1),
+                EntryKind::Opens(2)
+            ]
+        );
         assert_eq!(p.entries()[3].size, Some(1500));
         assert_eq!(p.entries()[0].size, None, "folders have no size");
         assert!(p.error().is_none());
@@ -459,7 +503,9 @@ mod tests {
         let dir = project("any");
         let p = Picker::new(Vec::new(), &dir);
         assert!(names(&p).contains(&"readme.txt"));
-        assert!(p.entries().iter().filter(|e| e.kind != EntryKind::Folder).all(|e| matches!(e.kind, EntryKind::Opens(_))));
+        assert!(
+            p.entries().iter().filter(|e| e.kind != EntryKind::Folder).all(|e| matches!(e.kind, EntryKind::Opens(_)))
+        );
     }
 
     #[test]

@@ -6,8 +6,8 @@ use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Selectable as _, Sizable as _, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AppContext as _, Context, Entity, EventEmitter, InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Subscription, TestSupportExt as _, Window, div, px,
+    AppContext as _, Context, Entity, EventEmitter, InteractiveElement as _, IntoElement, ParentElement as _, Render,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, TestSupportExt as _, Window, div, px,
 };
 
 use crate::theme::{self, Rgb, color};
@@ -79,7 +79,13 @@ impl AccentPicker {
 impl Render for AccentPicker {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let current = self.current;
-        let app = Button::new("accent-app").small().outline().label("App").selected(current.is_none()).tooltip("The app's own accent").on_click(cx.listener(|this, _, _, cx| this.pick(None, cx)));
+        let app = Button::new("accent-app")
+            .small()
+            .outline()
+            .label("App")
+            .selected(current.is_none())
+            .tooltip("The app's own accent")
+            .on_click(cx.listener(|this, _, _, cx| this.pick(None, cx)));
         let swatches = self.suggested.iter().copied().map(|rgb| {
             let chosen = current == Some(rgb);
             let tip = SharedString::from(rgb.to_string());

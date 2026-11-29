@@ -13,7 +13,10 @@ use anyhow::Result;
 use gpui_kit::component::input::{CompletionProvider, HoverProvider, Rope};
 use gpui_kit::{App, Entity, Task, Window};
 use kitchen_ui::widgets::CodeView;
-use lsp_types::{CompletionContext, CompletionItem, CompletionItemKind, CompletionResponse, Documentation, Hover, HoverContents, MarkupContent, MarkupKind};
+use lsp_types::{
+    CompletionContext, CompletionItem, CompletionItemKind, CompletionResponse, Documentation, Hover, HoverContents,
+    MarkupContent, MarkupKind,
+};
 
 /// What a name is, for its icon in the list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -73,7 +76,9 @@ impl Entry {
             label: self.label.clone(),
             kind: Some(self.kind.lsp()),
             detail: (!self.detail.is_empty()).then(|| self.detail.clone()),
-            documentation: (!self.doc.is_empty()).then(|| Documentation::MarkupContent(MarkupContent { kind: MarkupKind::Markdown, value: self.doc.clone() })),
+            documentation: (!self.doc.is_empty()).then(|| {
+                Documentation::MarkupContent(MarkupContent { kind: MarkupKind::Markdown, value: self.doc.clone() })
+            }),
             insert_text: self.insert.clone(),
             ..Default::default()
         }
@@ -116,9 +121,16 @@ impl Vocabulary {
                 builtin("str", "Text."),
                 builtin("list", "A list."),
                 builtin("dict", "A mapping."),
-                Entry::new("print", EntryKind::Function, "print(*values)", "Writes to the run panel; the last line, when JSON, is the script's result.").inserting("print("),
+                Entry::new(
+                    "print",
+                    EntryKind::Function,
+                    "print(*values)",
+                    "Writes to the run panel; the last line, when JSON, is the script's result.",
+                )
+                .inserting("print("),
                 Entry::new("len", EntryKind::Function, "len(x)", "The number of items.").inserting("len("),
-                Entry::new("range", EntryKind::Function, "range(start, stop, step)", "Numbers from start up to stop.").inserting("range("),
+                Entry::new("range", EntryKind::Function, "range(start, stop, step)", "Numbers from start up to stop.")
+                    .inserting("range("),
             ],
             ..Default::default()
         }
@@ -143,7 +155,11 @@ impl Vocabulary {
                 list
             }
             "@" => self.decorators.clone(),
-            q => self.members.iter().find(|(names, _)| names.iter().any(|n| n == q)).map_or_else(|| self.any_member.clone(), |(_, list)| list.clone()),
+            q => self
+                .members
+                .iter()
+                .find(|(names, _)| names.iter().any(|n| n == q))
+                .map_or_else(|| self.any_member.clone(), |(_, list)| list.clone()),
         };
         let prefix = prefix.to_ascii_lowercase();
         if !prefix.is_empty() {
@@ -164,8 +180,15 @@ impl Vocabulary {
                 .chain(&self.any_member)
                 .find(|e| e.label == name)
         };
-        let found = self.decorators.iter().find(|e| e.label == word).or_else(|| self.top.iter().find(|e| e.label == word)).or_else(in_members);
-        found.filter(|e| !e.doc.is_empty()).map(|e| format!("**`{}`**\n\n{}", if e.detail.is_empty() { &e.label } else { &e.detail }, e.doc))
+        let found = self
+            .decorators
+            .iter()
+            .find(|e| e.label == word)
+            .or_else(|| self.top.iter().find(|e| e.label == word))
+            .or_else(in_members);
+        found
+            .filter(|e| !e.doc.is_empty())
+            .map(|e| format!("**`{}`**\n\n{}", if e.detail.is_empty() { &e.label } else { &e.detail }, e.doc))
     }
 }
 
@@ -183,7 +206,14 @@ pub fn attach(view: &Entity<CodeView>, vocabulary: Rc<Vocabulary>, cx: &mut App)
 struct Provider(Rc<Vocabulary>);
 
 impl CompletionProvider for Provider {
-    fn completions(&self, text: &Rope, offset: usize, _trigger: CompletionContext, _window: &mut Window, _cx: &mut App) -> Task<Result<CompletionResponse>> {
+    fn completions(
+        &self,
+        text: &Rope,
+        offset: usize,
+        _trigger: CompletionContext,
+        _window: &mut Window,
+        _cx: &mut App,
+    ) -> Task<Result<CompletionResponse>> {
         let items = self.0.complete(&text.to_string(), offset).iter().map(Entry::item).collect();
         Task::ready(Ok(CompletionResponse::Array(items)))
     }
@@ -195,7 +225,10 @@ impl CompletionProvider for Provider {
 
 impl HoverProvider for Provider {
     fn hover(&self, text: &Rope, offset: usize, _window: &mut Window, _cx: &mut App) -> Task<Result<Option<Hover>>> {
-        let hover = self.0.hover(&text.to_string(), offset).map(|value| Hover { contents: HoverContents::Markup(MarkupContent { kind: MarkupKind::Markdown, value }), range: None });
+        let hover = self.0.hover(&text.to_string(), offset).map(|value| Hover {
+            contents: HoverContents::Markup(MarkupContent { kind: MarkupKind::Markdown, value }),
+            range: None,
+        });
         Task::ready(Ok(hover))
     }
 }
@@ -211,7 +244,9 @@ fn doc_symbols(src: &str) -> Vec<Entry> {
     };
     for line in src.lines() {
         let t = line.trim();
-        if let Some(rest) = t.strip_prefix("def ").or_else(|| t.strip_prefix("fn ")).or_else(|| t.strip_prefix("pub fn ")) {
+        if let Some(rest) =
+            t.strip_prefix("def ").or_else(|| t.strip_prefix("fn ")).or_else(|| t.strip_prefix("pub fn "))
+        {
             if let Some(name) = rest.split(['(', '<']).next() {
                 add(name.trim(), EntryKind::Function, "in this script", &mut out);
             }
@@ -248,7 +283,8 @@ fn doc_symbols(src: &str) -> Vec<Entry> {
 
 fn is_ident(s: &str) -> bool {
     let mut chars = s.chars();
-    chars.next().is_some_and(|c| c.is_ascii_alphabetic() || c == '_') && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
+    chars.next().is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
 /// The qualifier before the name being typed (`np` in `np.cl`, `@` after `@`) and the name so far.
@@ -294,11 +330,17 @@ mod tests {
             members: vec![(
                 vec!["np".into(), "numpy".into()],
                 vec![
-                    Entry::new("clip", EntryKind::Function, "np.clip(a, a_min, a_max)", "Clamps values.").inserting("clip("),
+                    Entry::new("clip", EntryKind::Function, "np.clip(a, a_min, a_max)", "Clamps values.")
+                        .inserting("clip("),
                     Entry::new("mean", EntryKind::Function, "np.mean(a)", "The mean."),
                 ],
             )],
-            decorators: vec![Entry::new("dspk.op", EntryKind::Snippet, "@dspk.op(family=\"Filter\")", "A pipeline operation.")],
+            decorators: vec![Entry::new(
+                "dspk.op",
+                EntryKind::Snippet,
+                "@dspk.op(family=\"Filter\")",
+                "A pipeline operation.",
+            )],
             ..Default::default()
         }
     }

@@ -47,7 +47,9 @@ pub fn resolve(uri: &str) -> Result<(Provider, String), String> {
         Ok((Provider::GitHub, format!("https://raw.githubusercontent.com/{repo}/{rev}/{path}")))
     } else if let Some(rest) = uri.strip_prefix("zenodo://") {
         match rest.split_once('/') {
-            Some((record, file)) if !record.is_empty() && !file.is_empty() => Ok((Provider::Zenodo, format!("https://zenodo.org/records/{record}/files/{file}?download=1"))),
+            Some((record, file)) if !record.is_empty() && !file.is_empty() => {
+                Ok((Provider::Zenodo, format!("https://zenodo.org/records/{record}/files/{file}?download=1")))
+            }
             _ => Err(format!("{uri}: expected zenodo://<record>/<file>")),
         }
     } else if uri.starts_with("https://") || uri.starts_with("http://") {
@@ -67,9 +69,15 @@ mod tests {
     fn uris_resolve_to_their_provider() {
         assert_eq!(
             resolve("hf://SpikeInterface/UnitRefine@main/models/unitrefine.onnx").unwrap(),
-            (Provider::HuggingFace, "https://huggingface.co/SpikeInterface/UnitRefine/resolve/main/models/unitrefine.onnx".into())
+            (
+                Provider::HuggingFace,
+                "https://huggingface.co/SpikeInterface/UnitRefine/resolve/main/models/unitrefine.onnx".into()
+            )
         );
-        assert_eq!(resolve("gh://MouseLand/Kilosort@v4.0/kilosort/models/wPCA.npy").unwrap().1, "https://raw.githubusercontent.com/MouseLand/Kilosort/v4.0/kilosort/models/wPCA.npy");
+        assert_eq!(
+            resolve("gh://MouseLand/Kilosort@v4.0/kilosort/models/wPCA.npy").unwrap().1,
+            "https://raw.githubusercontent.com/MouseLand/Kilosort/v4.0/kilosort/models/wPCA.npy"
+        );
         assert_eq!(resolve("gh://a/b/c.bin").unwrap().1, "https://raw.githubusercontent.com/a/b/main/c.bin");
         assert_eq!(resolve("zenodo://123/w.pt").unwrap().1, "https://zenodo.org/records/123/files/w.pt?download=1");
         assert_eq!(resolve("https://x.org/a").unwrap().0, Provider::Https);

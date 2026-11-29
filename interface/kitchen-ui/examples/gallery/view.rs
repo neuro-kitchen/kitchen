@@ -11,14 +11,15 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{Selectable as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, Entity, FontWeight, Hsla, InteractiveElement as _, IntoElement, ParentElement as _, Render,
-    SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, px,
+    AnyElement, App, AppContext as _, Context, Entity, FontWeight, Hsla, InteractiveElement as _, IntoElement,
+    ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Window, div,
+    px,
 };
 use kitchen_ui::chat::{ChatContext, ChatEvent, ChatMessage, ChatPane, Location, ToolCall};
 use kitchen_ui::theme::{self, color, palette::hsla_rgb};
 use kitchen_ui::widgets::{
-    AccentChanged, AccentPicker, CodeChanged, CodeLanguage, CodeView, DiffView, EmptyState, HunkDecision, MenuSelect, Section, TextView, icon_button, row,
-    scrub_field, scrub_label, slider, stepper, swatch,
+    AccentChanged, AccentPicker, CodeChanged, CodeLanguage, CodeView, DiffView, EmptyState, HunkDecision, MenuSelect,
+    Section, TextView, icon_button, row, scrub_field, scrub_label, slider, stepper, swatch,
 };
 use kitchen_ui::{Commit, Look, Palette, ParamEditor, Params};
 use serde::{Deserialize, Serialize};
@@ -36,7 +37,13 @@ pub struct DemoFilter {
 
 impl Default for DemoFilter {
     fn default() -> Self {
-        DemoFilter { band: "bandpass".into(), cutoff: vec![300.0, 6000.0], order: 4, zero_phase: true, taps: vec![0.1, 0.2, 0.4, 0.2, 0.1] }
+        DemoFilter {
+            band: "bandpass".into(),
+            cutoff: vec![300.0, 6000.0],
+            order: 4,
+            zero_phase: true,
+            taps: vec![0.1, 0.2, 0.4, 0.2, 0.1],
+        }
     }
 }
 
@@ -58,7 +65,8 @@ impl Params for DemoFilter {
         if field != "band" {
             return;
         }
-        let cut: Vec<f64> = value["cutoff"].as_array().map(|a| a.iter().filter_map(Value::as_f64).collect()).unwrap_or_default();
+        let cut: Vec<f64> =
+            value["cutoff"].as_array().map(|a| a.iter().filter_map(Value::as_f64).collect()).unwrap_or_default();
         let (lo, hi) = (cut.first().copied().unwrap_or(300.0), cut.last().copied().unwrap_or(6000.0));
         value["cutoff"] = match choice {
             "lowpass" => json!([hi]),
@@ -109,7 +117,15 @@ impl Page {
 pub fn timeline_sample() -> (Vec<kitchen_ui::timeline::Activity>, f64) {
     use kitchen_ui::timeline::Activity;
     // 09:00 local time, today
-    let nine = jiff::ZonedDateTime::now().with().hour(9).minute(0).second(0).subsec_nanosecond(0).build().map(|z| z.timestamp().as_second() as f64).unwrap_or(0.0);
+    let nine = jiff::ZonedDateTime::now()
+        .with()
+        .hour(9)
+        .minute(0)
+        .second(0)
+        .subsec_nanosecond(0)
+        .build()
+        .map(|z| z.timestamp().as_second() as f64)
+        .unwrap_or(0.0);
     let at = |min: f64| nine + min * 60.0;
     let act = |m: f64, lane: &str, kind: &str, title: &str, detail: &str, source: &str, assets: &[&str]| Activity {
         start: at(m),
@@ -122,7 +138,14 @@ pub fn timeline_sample() -> (Vec<kitchen_ui::timeline::Activity>, f64) {
         assets: assets.iter().map(|a| a.to_string().into()).collect(),
         by: "Ada".into(),
     };
-    let span = |m0: f64, m1: f64, lane: &str, kind: &str, title: &str| Activity { start: at(m0), end: at(m1), lane: lane.to_string().into(), kind: kind.to_string().into(), title: title.to_string().into(), ..Default::default() };
+    let span = |m0: f64, m1: f64, lane: &str, kind: &str, title: &str| Activity {
+        start: at(m0),
+        end: at(m1),
+        lane: lane.to_string().into(),
+        kind: kind.to_string().into(),
+        title: title.to_string().into(),
+        ..Default::default()
+    };
     let mut items = vec![
         span(0.0, 25.0, "Focus", "Explore", "In Explore"),
         span(25.0, 70.0, "Focus", "Pipeline", "In Pipeline"),
@@ -132,18 +155,66 @@ pub fn timeline_sample() -> (Vec<kitchen_ui::timeline::Activity>, f64) {
         span(96.0, 101.0, "Jobs", "export", "Exporting"),
     ];
     for k in 0..9 {
-        items.push(act(1.0 + k as f64 * 2.0, "You", "File", if k == 0 { "Open image or OME-Zarr…" } else { "Show an image" }, "file.open {\"path\": \"slides/case-12.ome.zarr\"}", "Explore · menu", &[]));
+        items.push(act(
+            1.0 + k as f64 * 2.0,
+            "You",
+            "File",
+            if k == 0 { "Open image or OME-Zarr…" } else { "Show an image" },
+            "file.open {\"path\": \"slides/case-12.ome.zarr\"}",
+            "Explore · menu",
+            &[],
+        ));
     }
     for k in 0..14 {
-        items.push(act(26.0 + k as f64 * 3.0, "You", "Filter", ["Gaussian blur", "Median", "Threshold"][k % 3], "process.op.gaussian_blur {\"node\": true}", "Pipeline · search", &[]));
+        items.push(act(
+            26.0 + k as f64 * 3.0,
+            "You",
+            "Filter",
+            ["Gaussian blur", "Median", "Threshold"][k % 3],
+            "process.op.gaussian_blur {\"node\": true}",
+            "Pipeline · search",
+            &[],
+        ));
     }
-    items.push(act(30.0, "You", "Analyze", "Find cells", "hist.find_cells  → {\"cells\": 2539}", "Pipeline · menu", &["cells.parquet", "nuclei labels"]));
+    items.push(act(
+        30.0,
+        "You",
+        "Analyze",
+        "Find cells",
+        "hist.find_cells  → {\"cells\": 2539}",
+        "Pipeline · menu",
+        &["cells.parquet", "nuclei labels"],
+    ));
     for k in 0..12 {
-        items.push(act(72.0 + k as f64 * 5.0, "You", "Analyze", ["Show in the table", "Add a plot", "Export CSV…"][k % 3], "analyze.show {\"what\": \"cells\"}", "Analyze · menu", if k % 3 == 2 { &["table.csv"] } else { &[] }));
+        items.push(act(
+            72.0 + k as f64 * 5.0,
+            "You",
+            "Analyze",
+            ["Show in the table", "Add a plot", "Export CSV…"][k % 3],
+            "analyze.show {\"what\": \"cells\"}",
+            "Analyze · menu",
+            if k % 3 == 2 { &["table.csv"] } else { &[] },
+        ));
     }
-    items.push(act(100.0, "You", "File", "Export cell measurements", "file.export_cells", "Analyze · key", &["case-12.ome.zarr/lumen/cells.parquet", "provenance.json"]));
+    items.push(act(
+        100.0,
+        "You",
+        "File",
+        "Export cell measurements",
+        "file.export_cells",
+        "Analyze · key",
+        &["case-12.ome.zarr/lumen/cells.parquet", "provenance.json"],
+    ));
     for k in 0..10 {
-        items.push(act(152.0 + k as f64 * 2.5, "Agent", ["Analyze", "Filter", "Analyze"][k % 3], ["Find cells", "Gaussian blur", "Density map"][k % 3], "hist.find_cells {\"model\": \"stardist-he\"}", "Agents · agent", if k == 9 { &["session.json"] } else { &[] }));
+        items.push(act(
+            152.0 + k as f64 * 2.5,
+            "Agent",
+            ["Analyze", "Filter", "Analyze"][k % 3],
+            ["Find cells", "Gaussian blur", "Density map"][k % 3],
+            "hist.find_cells {\"model\": \"stardist-he\"}",
+            "Agents · agent",
+            if k == 9 { &["session.json"] } else { &[] },
+        ));
     }
     (items, at(180.0))
 }
@@ -266,7 +337,10 @@ impl Gallery {
         });
         let params = cx.new(|_| ParamEditor::new());
 
-        let code = cx.new(|cx| CodeView::new(CodeLanguage::Rust, RUST_SAMPLE, window, cx).errors(vec![(6, "mismatched types: expected `f32`, found `usize`".into())]));
+        let code = cx.new(|cx| {
+            CodeView::new(CodeLanguage::Rust, RUST_SAMPLE, window, cx)
+                .errors(vec![(6, "mismatched types: expected `f32`, found `usize`".into())])
+        });
         let script = cx.new(|cx| CodeView::new(CodeLanguage::Python, PYTHON_SAMPLE, window, cx).editable(true));
         let script_sub = cx.subscribe(&script, |g: &mut Self, _, e: &CodeChanged, cx| {
             g.script_text = e.0.clone();
@@ -274,12 +348,15 @@ impl Gallery {
         });
         let notes = cx.new(|cx| TextView::new(NOTES_SAMPLE, cx));
         let (old, new) = session_sample();
-        let session_diff = cx.new(|_| DiffView::json("session-diff", &old, &new).title("session.json").reviewable(true));
+        let session_diff =
+            cx.new(|_| DiffView::json("session-diff", &old, &new).title("session.json").reviewable(true));
         let diff_sub = cx.subscribe(&session_diff, |g: &mut Self, _, e: &HunkDecision, cx| {
             g.decisions.push(*e);
             cx.notify();
         });
-        let edited = PYTHON_SAMPLE.replace("threshold=0.5", "threshold=0.45").replace("c.area > 20", "c.area > 30 and c.solidity > 0.8");
+        let edited = PYTHON_SAMPLE
+            .replace("threshold=0.5", "threshold=0.45")
+            .replace("c.area > 20", "c.area > 30 and c.solidity > 0.8");
         let text_diff = cx.new(|_| DiffView::text("script-diff", PYTHON_SAMPLE, &edited).title("find_cells.py"));
 
         let timeline = cx.new(|_| kitchen_ui::timeline::Timeline::new("A morning's work"));
@@ -292,7 +369,10 @@ impl Gallery {
         });
         let chat = cx.new(|cx| {
             let mut pane = ChatPane::new(window, cx);
-            pane.set_context(ChatContext { workspace: "slide-01".into(), location: Location::Local, model: "agent-model".into() }, cx);
+            pane.set_context(
+                ChatContext { workspace: "slide-01".into(), location: Location::Local, model: "agent-model".into() },
+                cx,
+            );
             pane.set_messages(conversation_sample(), cx);
             pane
         });
@@ -338,15 +418,12 @@ impl Gallery {
     /// The page tabs.
     fn tabs(&self, cx: &mut Context<Self>) -> impl IntoElement {
         h_flex().gap(px(theme::XS)).children(Page::ALL.map(|p| {
-            Button::new(p.id())
-                .small()
-                .ghost()
-                .label(p.title())
-                .selected(self.page == p)
-                .on_click(cx.listener(move |g, _, _, cx| {
+            Button::new(p.id()).small().ghost().label(p.title()).selected(self.page == p).on_click(cx.listener(
+                move |g, _, _, cx| {
                     g.page = p;
                     cx.notify();
-                }))
+                },
+            ))
         }))
     }
 
@@ -383,29 +460,54 @@ impl Gallery {
             .child(div().text_base().font_weight(FontWeight::SEMIBOLD).child("kitchen-ui gallery"))
             .child(self.tabs(cx))
             .child(div().flex_1())
-            .child(h_flex().gap(px(theme::SM)).child(div().text_sm().text_color(color::text_muted()).child("App")).child(div().w(px(140.)).child(pick_palette)))
-            .child(h_flex().gap(px(theme::SM)).child(div().text_sm().text_color(color::text_muted()).child("Accent")).child(self.accent.clone()))
-            .child(h_flex().gap(px(theme::SM)).child(div().text_sm().text_color(color::text_muted()).child("Text")).child(font))
+            .child(
+                h_flex()
+                    .gap(px(theme::SM))
+                    .child(div().text_sm().text_color(color::text_muted()).child("App"))
+                    .child(div().w(px(140.)).child(pick_palette)),
+            )
+            .child(
+                h_flex()
+                    .gap(px(theme::SM))
+                    .child(div().text_sm().text_color(color::text_muted()).child("Accent"))
+                    .child(self.accent.clone()),
+            )
+            .child(
+                h_flex()
+                    .gap(px(theme::SM))
+                    .child(div().text_sm().text_color(color::text_muted()).child("Text"))
+                    .child(font),
+            )
             .child(toggle)
     }
 
     /// The labelled rows, in whatever width the pane gives them.
     fn rows(&self, prefix: &str, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let this = cx.entity().downgrade();
-        let level = slider(format!("{prefix}-level"), self.level, (0.0, 1.0), |v| format!("{v:.2}"), move |v, _, _, cx| {
-            let _ = this.update(cx, |g, cx| {
-                g.level = v;
-                cx.notify();
-            });
-        });
+        let level = slider(
+            format!("{prefix}-level"),
+            self.level,
+            (0.0, 1.0),
+            |v| format!("{v:.2}"),
+            move |v, _, _, cx| {
+                let _ = this.update(cx, |g, cx| {
+                    g.level = v;
+                    cx.notify();
+                });
+            },
+        );
         let this = cx.entity().downgrade();
-        let options: Vec<SharedString> = ["Nearest", "Bilinear", "A much longer option that cannot fit and ends in an ellipsis"].map(SharedString::from).to_vec();
-        let pick = MenuSelect::new(SharedString::from(format!("{prefix}-pick")), options, self.choice, move |i, _, cx| {
-            let _ = this.update(cx, |g, cx| {
-                g.choice = Some(i);
-                cx.notify();
+        let options: Vec<SharedString> =
+            ["Nearest", "Bilinear", "A much longer option that cannot fit and ends in an ellipsis"]
+                .map(SharedString::from)
+                .to_vec();
+        let pick =
+            MenuSelect::new(SharedString::from(format!("{prefix}-pick")), options, self.choice, move |i, _, cx| {
+                let _ = this.update(cx, |g, cx| {
+                    g.choice = Some(i);
+                    cx.notify();
+                });
             });
-        });
         let this = cx.entity().downgrade();
         let count = stepper(format!("{prefix}-count"), self.count.to_string(), move |s, _, cx| {
             let _ = this.update(cx, |g, cx| {
@@ -464,11 +566,13 @@ impl Gallery {
             ("warning", c.warning),
         ];
         let swatches = v_flex().gap(px(theme::XS)).children(colours.map(|(name, col)| {
-            h_flex()
-                .gap(px(theme::SM))
-                .child(swatch(col, 16.))
-                .child(div().flex_1().text_sm().child(name))
-                .child(div().text_xs().font_family("monospace").text_color(color::text_muted()).child(format!("#{:06x}", hsla_rgb(col))))
+            h_flex().gap(px(theme::SM)).child(swatch(col, 16.)).child(div().flex_1().text_sm().child(name)).child(
+                div()
+                    .text_xs()
+                    .font_family("monospace")
+                    .text_color(color::text_muted())
+                    .child(format!("#{:06x}", hsla_rgb(col))),
+            )
         }));
         let type_scale = v_flex()
             .gap(px(theme::XS))
@@ -477,12 +581,26 @@ impl Gallery {
             .child(div().text_base().font_weight(FontWeight::SEMIBOLD).child("Title · text_base"))
             .child(div().text_lg().font_weight(FontWeight::SEMIBOLD).child("Heading · text_lg"));
         let spacing = v_flex().gap(px(theme::XS)).children(
-            [("XS", theme::XS), ("SM", theme::SM), ("MD", theme::MD), ("LG", theme::LG), ("XL", theme::XL), ("XXL", theme::XXL)].map(|(name, v)| {
+            [
+                ("XS", theme::XS),
+                ("SM", theme::SM),
+                ("MD", theme::MD),
+                ("LG", theme::LG),
+                ("XL", theme::XL),
+                ("XXL", theme::XXL),
+            ]
+            .map(|(name, v)| {
                 h_flex()
                     .gap(px(theme::SM))
                     .child(div().w(px(36.)).text_xs().text_color(color::text_muted()).child(name))
                     .child(div().w(px(v)).h(px(8.)).rounded(px(2.)).bg(color::accent_mark()))
-                    .child(div().text_xs().font_family("monospace").text_color(color::text_muted()).child(format!("{v} px")))
+                    .child(
+                        div()
+                            .text_xs()
+                            .font_family("monospace")
+                            .text_color(color::text_muted())
+                            .child(format!("{v} px")),
+                    )
             }),
         );
         let accent_button = div()
@@ -551,8 +669,16 @@ impl Gallery {
             .child(
                 Section::new("Boxed section")
                     .boxed()
-                    .child(row("Swatches", h_flex().gap(px(theme::XS)).children([0xe15759u32, 0x59a14f, 0x4e79a7, 0xedc948].map(|c| swatch(theme::rgb_hsla(c), 16.)))))
-                    .child(row("Disabled text", div().text_sm().text_color(color::text_disabled()).child("Not available"))),
+                    .child(row(
+                        "Swatches",
+                        h_flex().gap(px(theme::XS)).children(
+                            [0xe15759u32, 0x59a14f, 0x4e79a7, 0xedc948].map(|c| swatch(theme::rgb_hsla(c), 16.)),
+                        ),
+                    ))
+                    .child(row(
+                        "Disabled text",
+                        div().text_sm().text_color(color::text_disabled()).child("Not available"),
+                    )),
             )
             .child(
                 Section::new("Icon buttons").child(
@@ -564,13 +690,25 @@ impl Gallery {
                         .child(icon_button("gallery-close", IconName::Close, "Close")),
                 ),
             );
-        let narrow_pane = v_flex().gap(px(theme::SM)).child(div().text_xs().text_color(color::text_muted()).child("The same rows in a narrow pane: controls drop under their labels.")).child(Section::new("Rows").children(narrow));
+        let narrow_pane = v_flex()
+            .gap(px(theme::SM))
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(color::text_muted())
+                    .child("The same rows in a narrow pane: controls drop under their labels."),
+            )
+            .child(Section::new("Rows").children(narrow));
         let empty = div().h(px(280.)).rounded(px(theme::RADIUS_LG)).border_1().border_color(color::border()).child(
-            EmptyState::new(IconName::Microscope, "No image open", "Open an image or a project to start. Drop a file here, or use File › Open.")
-                .child(gpui_kit::component::button::Button::new("gallery-open").child("Open…").map(|b| {
-                    use gpui_kit::component::button::ButtonVariants as _;
-                    b.primary()
-                })),
+            EmptyState::new(
+                IconName::Microscope,
+                "No image open",
+                "Open an image or a project to start. Drop a file here, or use File › Open.",
+            )
+            .child(gpui_kit::component::button::Button::new("gallery-open").child("Open…").map(|b| {
+                use gpui_kit::component::button::ButtonVariants as _;
+                b.primary()
+            })),
         );
         let right = v_flex()
             .gap(px(theme::XL))
@@ -635,27 +773,33 @@ impl Gallery {
     fn chat_page(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let running = self.chat.read(cx).is_running();
         let chat = self.chat.downgrade();
-        let stream = Button::new("gallery-chat-stream").small().outline().label("Stream a reply").on_click(move |_, _, cx| {
-            let _ = chat.update(cx, |c, cx| {
-                c.set_running(true, cx);
-                c.append_agent("Classifying the cells… ", cx);
+        let stream =
+            Button::new("gallery-chat-stream").small().outline().label("Stream a reply").on_click(move |_, _, cx| {
+                let _ = chat.update(cx, |c, cx| {
+                    c.set_running(true, cx);
+                    c.append_agent("Classifying the cells… ", cx);
+                });
             });
-        });
         let chat = self.chat.downgrade();
         let tool = Button::new("gallery-chat-tool").small().outline().label("Run a tool").on_click(move |_, _, cx| {
             let _ = chat.update(cx, |c, cx| {
                 c.set_running(true, cx);
-                let i = c.push(ChatMessage::Tool(ToolCall::new("hist.classify", json!({"classes": ["tumor", "stroma"]}))), cx);
+                let i = c.push(
+                    ChatMessage::Tool(ToolCall::new("hist.classify", json!({"classes": ["tumor", "stroma"]}))),
+                    cx,
+                );
                 c.set_tool_result(i, Ok((json!({"tumor": 1204, "stroma": 1335}), "2 classes".into())), cx);
             });
         });
         let chat = self.chat.downgrade();
-        let finish = Button::new("gallery-chat-finish").small().outline().label("Finish the run").on_click(move |_, _, cx| {
-            let _ = chat.update(cx, |c, cx| c.set_running(false, cx));
-        });
-        let sent = v_flex().gap(px(theme::XS)).children(self.chat_sent.iter().map(|s| div().text_sm().child(format!("Send: {s}")))).when(self.chat_stops > 0, |d| {
-            d.child(div().text_sm().child(format!("Stop × {}", self.chat_stops)))
-        });
+        let finish =
+            Button::new("gallery-chat-finish").small().outline().label("Finish the run").on_click(move |_, _, cx| {
+                let _ = chat.update(cx, |c, cx| c.set_running(false, cx));
+            });
+        let sent = v_flex()
+            .gap(px(theme::XS))
+            .children(self.chat_sent.iter().map(|s| div().text_sm().child(format!("Send: {s}"))))
+            .when(self.chat_stops > 0, |d| d.child(div().text_sm().child(format!("Stop × {}", self.chat_stops))));
         let events = v_flex()
             .gap(px(theme::XL))
             .child(

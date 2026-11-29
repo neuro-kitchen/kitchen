@@ -4,10 +4,10 @@
 
 use std::collections::BTreeMap;
 
-use kitchen_client::{Answer, Caller, Reply, Request, Runtime, RuntimeError, RunState, Source, Target};
+use kitchen_client::{Answer, Caller, Reply, Request, RunState, Runtime, RuntimeError, Source, Target};
 use wasm_bindgen::prelude::*;
 
-use crate::page::{connect, serve_info, start_worker, Hello, PageLink};
+use crate::page::{Hello, PageLink, connect, serve_info, start_worker};
 
 fn fail(e: impl std::fmt::Display) -> JsValue {
     JsValue::from_str(&e.to_string())
@@ -16,7 +16,9 @@ fn fail(e: impl std::fmt::Display) -> JsValue {
 async fn sleep(ms: i32) {
     let promise = js_sys::Promise::new(&mut |resolve, _| {
         let global = js_sys::global();
-        if let Ok(f) = js_sys::Reflect::get(&global, &"setTimeout".into()).and_then(|f| f.dyn_into::<js_sys::Function>()) {
+        if let Ok(f) =
+            js_sys::Reflect::get(&global, &"setTimeout".into()).and_then(|f| f.dyn_into::<js_sys::Function>())
+        {
             let _ = f.call2(&global, &resolve, &ms.into());
         }
     });
@@ -40,19 +42,36 @@ struct Options {
 pub async fn check_server(options: String) -> Result<String, JsValue> {
     let options: Options = serde_json::from_str(&options).map_err(fail)?;
     let info = serve_info().await.map_err(fail)?.ok_or_else(|| fail("no runtime served this page"))?;
-    let link = connect(&info, Hello::Code { code: options.code, name: options.name }, options.webtransport).await.map_err(fail)?;
+    let link = connect(&info, Hello::Code { code: options.code, name: options.name }, options.webtransport)
+        .await
+        .map_err(fail)?;
     let me = Caller::new("whoever", "test page");
     let types = match link.call_async(&me, Request::Types).await.map_err(fail)? {
         Answer::Types { types } => types.len(),
         other => return Err(fail(format!("{other:?}"))),
     };
-    let ops: Vec<String> = match link.call_async(&me, Request::Ops { filter: Default::default() }).await.map_err(fail)? {
-        Answer::Ops { ops } => ops.into_iter().map(|o| o.id).collect(),
-        other => return Err(fail(format!("{other:?}"))),
+    let ops: Vec<String> =
+        match link.call_async(&me, Request::Ops { filter: Default::default() }).await.map_err(fail)? {
+            Answer::Ops { ops } => ops.into_iter().map(|o| o.id).collect(),
+            other => return Err(fail(format!("{other:?}"))),
+        };
+    let filling: BTreeMap<String, Source> = [(
+        "image".into(),
+        Source::Path {
+            path: options.signal.into(),
+            ty: kitchen_contract_type("image"),
+            format: kitchen_contract_format("tiff"),
+        },
+    )]
+    .into();
+    let run = Request::Run {
+        target: Target::Op { op: options.op, params: BTreeMap::new() },
+        fillings: vec![filling],
+        options: BTreeMap::new(),
     };
-    let filling: BTreeMap<String, Source> = [("image".into(), Source::Path { path: options.signal.into(), ty: kitchen_contract_type("image"), format: kitchen_contract_format("tiff") })].into();
-    let run = Request::Run { target: Target::Op { op: options.op, params: BTreeMap::new() }, fillings: vec![filling], options: BTreeMap::new() };
-    let Answer::Started { runs, .. } = link.call_async(&me, run).await.map_err(fail)? else { return Err(fail("not started")) };
+    let Answer::Started { runs, .. } = link.call_async(&me, run).await.map_err(fail)? else {
+        return Err(fail("not started"));
+    };
     let record = loop {
         match link.call_async(&me, Request::RunWatch { run: runs[0].clone() }).await.map_err(fail)? {
             Answer::Run { state: RunState::Ended { record } } => break record,
@@ -60,8 +79,16 @@ pub async fn check_server(options: String) -> Result<String, JsValue> {
         }
     };
     let (output, id) = record.outputs.iter().next().ok_or_else(|| fail("no output"))?;
-    let region = Request::ResultRange { id: id.clone(), array: "0".into(), start: vec![14, 30], size: vec![2, 3], compression: "lz4".into() };
-    let Answer::Region { data, dtype, .. } = link.call_async(&me, region).await.map_err(fail)? else { return Err(fail("not a region")) };
+    let region = Request::ResultRange {
+        id: id.clone(),
+        array: "0".into(),
+        start: vec![14, 30],
+        size: vec![2, 3],
+        compression: "lz4".into(),
+    };
+    let Answer::Region { data, dtype, .. } = link.call_async(&me, region).await.map_err(fail)? else {
+        return Err(fail("not a region"));
+    };
     let values: Vec<u16> = data.chunks_exact(2).map(|b| u16::from_le_bytes([b[0], b[1]])).collect();
     // Back with the token, as the page would be on its next visit
     let token = link.new_token().ok_or_else(|| fail("paired without a token"))?.to_string();
@@ -102,10 +129,13 @@ pub async fn check_worker(script: String, canvas: JsValue) -> Result<String, JsV
     let (link, why): (std::sync::Arc<PageLink>, String) = start_worker(&script).await.map_err(fail)?;
     link.set_canvas(canvas).map_err(fail)?;
     let me = Caller::new("you", "page");
-    let Answer::Welcome { capabilities, apps, .. } = link.call_async(&me, Request::Hello { contract: "0.1".into(), capabilities: vec![] }).await.map_err(fail)? else {
+    let Answer::Welcome { capabilities, apps, .. } =
+        link.call_async(&me, Request::Hello { contract: "0.1".into(), capabilities: vec![] }).await.map_err(fail)?
+    else {
         return Err(fail("not a welcome"));
     };
-    let refused = matches!(link.call_async(&me, Request::RunCancel { run: "r".into() }).await, Err(RuntimeError::Unsupported(_)));
+    let refused =
+        matches!(link.call_async(&me, Request::RunCancel { run: "r".into() }).await, Err(RuntimeError::Unsupported(_)));
     let server_only = link.set_files(JsValue::NULL).is_ok();
     Ok(serde_json::json!({ "transport": format!("{:?}", link.transport()), "why": why, "capabilities": capabilities, "apps": apps, "refused": refused, "files": server_only }).to_string())
 }
@@ -146,7 +176,8 @@ impl Engine {
     }
 
     pub fn set_canvas(&self, canvas: JsValue) {
-        let size = |k: &str| js_sys::Reflect::get(&canvas, &k.into()).ok().and_then(|v| v.as_f64()).unwrap_or(0.0) as u32;
+        let size =
+            |k: &str| js_sys::Reflect::get(&canvas, &k.into()).ok().and_then(|v| v.as_f64()).unwrap_or(0.0) as u32;
         *self.canvas.borrow_mut() = Some((size("width"), size("height")));
     }
 

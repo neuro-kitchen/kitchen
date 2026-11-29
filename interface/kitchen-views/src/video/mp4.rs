@@ -85,7 +85,11 @@ impl Mp4H264 {
 
     /// Sample `n` (1-based) as Annex B: each NAL unit with a start code instead of its length.
     fn annex_b(&mut self, n: u32) -> VideoResult<Vec<u8>> {
-        let sample = self.reader.read_sample(self.track, n).map_err(|e| VideoError::Decode(e.to_string()))?.ok_or(VideoError::NoFrame { index: n as usize - 1, frames: self.info.frames() })?;
+        let sample = self
+            .reader
+            .read_sample(self.track, n)
+            .map_err(|e| VideoError::Decode(e.to_string()))?
+            .ok_or(VideoError::NoFrame { index: n as usize - 1, frames: self.info.frames() })?;
         let (data, ls) = (&sample.bytes[..], self.length_size);
         let mut out = Vec::with_capacity(data.len() + 16);
         let mut i = 0;

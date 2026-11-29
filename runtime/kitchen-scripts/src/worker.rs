@@ -39,7 +39,9 @@ impl Tools {
     /// `$KITCHEN_PYTHON` or `python3` (`python` on Windows), `$KITCHEN_RUSTC` or `rustc`. Apps set
     /// their own from Settings › Tools.
     pub fn detect() -> Self {
-        let python = std::env::var_os("KITCHEN_PYTHON").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(if cfg!(windows) { "python" } else { "python3" }));
+        let python = std::env::var_os("KITCHEN_PYTHON")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from(if cfg!(windows) { "python" } else { "python3" }));
         let rustc = std::env::var_os("KITCHEN_RUSTC").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("rustc"));
         Self { python, rustc }
     }
@@ -148,8 +150,13 @@ impl PythonWorker {
             let read = sent.and_then(|_| stdout.read_line(&mut line));
             match read {
                 Ok(n) if n > 0 => {
-                    let reply: Reply = serde_json::from_str(line.trim()).map_err(|e| format!("the worker answered {line:?}: {e}"))?;
-                    return if reply.ok { Ok(reply.outputs) } else { Err(reply.error.unwrap_or_else(|| "the script failed".into())) };
+                    let reply: Reply =
+                        serde_json::from_str(line.trim()).map_err(|e| format!("the worker answered {line:?}: {e}"))?;
+                    return if reply.ok {
+                        Ok(reply.outputs)
+                    } else {
+                        Err(reply.error.unwrap_or_else(|| "the script failed".into()))
+                    };
                 }
                 // The worker died (the script crashed Python): start a fresh one, once
                 _ => {
@@ -190,7 +197,10 @@ pub const RUST_HARNESS: &str = include_str!("harness.rs");
 impl RustBuild {
     /// Builds with `tools.rustc` into the user's cache folder.
     pub fn new(tools: &Tools) -> Self {
-        let base = std::env::var_os("XDG_CACHE_HOME").map(PathBuf::from).or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cache"))).unwrap_or_else(std::env::temp_dir);
+        let base = std::env::var_os("XDG_CACHE_HOME")
+            .map(PathBuf::from)
+            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cache")))
+            .unwrap_or_else(std::env::temp_dir);
         Self { rustc: tools.rustc.clone(), cache: base.join("kitchen-pipeline/rust") }
     }
 
@@ -205,9 +215,17 @@ impl RustBuild {
         }
         std::fs::create_dir_all(&self.cache).map_err(|e| format!("{}: {e}", self.cache.display()))?;
         let main = self.cache.join(format!("{key}.rs"));
-        let source = format!("{RUST_HARNESS}\nmod user {{\n    #![allow(unused_imports)]\n    use crate::*;\n    include!({:?});\n}}\n", path.display().to_string());
+        let source = format!(
+            "{RUST_HARNESS}\nmod user {{\n    #![allow(unused_imports)]\n    use crate::*;\n    include!({:?});\n}}\n",
+            path.display().to_string()
+        );
         std::fs::write(&main, source).map_err(|e| e.to_string())?;
-        let out = Command::new(&self.rustc).args(["--edition", "2024", "-O", "-o"]).arg(&exe).arg(&main).output().map_err(|e| format!("{}: {e}", self.rustc.display()))?;
+        let out = Command::new(&self.rustc)
+            .args(["--edition", "2024", "-O", "-o"])
+            .arg(&exe)
+            .arg(&main)
+            .output()
+            .map_err(|e| format!("{}: {e}", self.rustc.display()))?;
         if !out.status.success() {
             return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
         }
@@ -229,7 +247,11 @@ pub struct ScriptOp {
 impl ScriptOp {
     /// `script` as an operation, run by `python` (Python scripts) or compiled with `rust`.
     /// The caller has checked that its status allows it ([`crate::Approvals::can_run`]).
-    pub fn new(script: &Script, python: Option<Arc<Mutex<PythonWorker>>>, rust: Option<&RustBuild>) -> Result<Self, String> {
+    pub fn new(
+        script: &Script,
+        python: Option<Arc<Mutex<PythonWorker>>>,
+        rust: Option<&RustBuild>,
+    ) -> Result<Self, String> {
         let spec = script.spec().ok_or_else(|| format!("{}: {}", script.path.display(), script.problems.join("; ")))?;
         let interface = script.interface.as_ref().expect("a spec has an interface");
         let rust = match (script.language, rust) {
@@ -240,7 +262,15 @@ impl ScriptOp {
         if script.language == Language::Python && python.is_none() {
             return Err("Python scripts need a worker".into());
         }
-        Ok(Self { spec, path: script.path.clone(), language: script.language, function: interface.function.clone(), takes_piece: interface.takes_piece, python, rust })
+        Ok(Self {
+            spec,
+            path: script.path.clone(),
+            language: script.language,
+            function: interface.function.clone(),
+            takes_piece: interface.takes_piece,
+            python,
+            rust,
+        })
     }
 }
 
@@ -285,7 +315,10 @@ impl<D: Domain> Operation<D> for ScriptOp {
                 for (name, v) in call.params {
                     match v.as_f64() {
                         Some(x) => meta.push_str(&format!("param {name} {x}\n")),
-                        None => meta.push_str(&format!("text {name} {}\n", v.to_json().as_str().map(str::to_string).unwrap_or_else(|| v.to_json().to_string()))),
+                        None => meta.push_str(&format!(
+                            "text {name} {}\n",
+                            v.to_json().as_str().map(str::to_string).unwrap_or_else(|| v.to_json().to_string())
+                        )),
                     }
                 }
                 let first = outputs.first().copied().unwrap_or("out");
@@ -296,7 +329,10 @@ impl<D: Domain> Operation<D> for ScriptOp {
                 if !out.status.success() {
                     return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
                 }
-                BTreeMap::from([(first.to_string(), ExchangeFile { file: format!("{first}.out.npy"), format: "npy".into() })])
+                BTreeMap::from([(
+                    first.to_string(),
+                    ExchangeFile { file: format!("{first}.out.npy"), format: "npy".into() },
+                )])
             }
         };
         let like = self.spec.inputs.first().and_then(|p| call.inputs.get(&p.name));
@@ -327,7 +363,8 @@ mod tests {
     #[test]
     fn the_python_worker_runs_a_script_and_survives_a_crash() {
         let tools = Tools::detect();
-        let has_numpy = Command::new(&tools.python).args(["-c", "import numpy"]).output().is_ok_and(|o| o.status.success());
+        let has_numpy =
+            Command::new(&tools.python).args(["-c", "import numpy"]).output().is_ok_and(|o| o.status.success());
         if !has_numpy {
             return;
         }

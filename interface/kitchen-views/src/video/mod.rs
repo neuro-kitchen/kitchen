@@ -126,7 +126,10 @@ pub fn open(path: &Path, rate: Option<f64>) -> VideoResult<Box<dyn VideoSource>>
     let hint = if matches!(ext.as_str(), "mp4" | "m4v" | "mov") && !cfg!(feature = "h264") {
         "this build decodes MP4 only through ffmpeg, which was not found: install ffmpeg".to_string()
     } else {
-        format!("{} video needs ffmpeg, which was not found: install it (ffmpeg.org), or export the frames as images", if ext.is_empty() { "this".into() } else { ext.to_uppercase() })
+        format!(
+            "{} video needs ffmpeg, which was not found: install it (ffmpeg.org), or export the frames as images",
+            if ext.is_empty() { "this".into() } else { ext.to_uppercase() }
+        )
     };
     Err(VideoError::Unsupported { path: path.to_path_buf(), hint })
 }

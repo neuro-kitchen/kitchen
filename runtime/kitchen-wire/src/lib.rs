@@ -74,7 +74,10 @@ pub fn read_frame(r: &mut impl Read, max: usize) -> std::io::Result<Option<Vec<u
     }
     let len = u32::from_be_bytes(len) as usize;
     if len > max {
-        return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, format!("a frame of {len} bytes, above the limit of {max}")));
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            format!("a frame of {len} bytes, above the limit of {max}"),
+        ));
     }
     let mut bytes = vec![0u8; len];
     r.read_exact(&mut bytes)?;
@@ -85,7 +88,9 @@ pub fn read_frame(r: &mut impl Read, max: usize) -> std::io::Result<Option<Vec<u
 pub fn encode_request(caller: &Caller, request: &Request) -> pb::Request {
     use pb::request::Call;
     let call = match request {
-        Request::Hello { contract, capabilities } => Call::Hello(pb::Hello { contract: contract.clone(), capabilities: capabilities.clone() }),
+        Request::Hello { contract, capabilities } => {
+            Call::Hello(pb::Hello { contract: contract.clone(), capabilities: capabilities.clone() })
+        }
         Request::Types => Call::Types(pb::Types {}),
         Request::Ops { filter } => Call::Ops(pb::OpsFilter {
             input: filter.input.as_ref().map(|t| t.0.clone()),
@@ -97,7 +102,10 @@ pub fn encode_request(caller: &Caller, request: &Request) -> pb::Request {
         Request::PipelineCheck { pipeline } => Call::PipelineCheck(pb::PipelineCheck { pipeline: json(pipeline) }),
         Request::Run { target, fillings, options } => Call::Run(pb::Run {
             target: json(target),
-            fillings: fillings.iter().map(|f| pb::Filling { sources: f.iter().map(|(k, s)| (k.clone(), source(s))).collect() }).collect(),
+            fillings: fillings
+                .iter()
+                .map(|f| pb::Filling { sources: f.iter().map(|(k, s)| (k.clone(), source(s))).collect() })
+                .collect(),
             options: json(options),
         }),
         Request::RunWatch { run } => Call::RunWatch(pb::RunWatch { run: run.clone() }),
@@ -109,14 +117,18 @@ pub fn encode_request(caller: &Caller, request: &Request) -> pb::Request {
             from: filter.from.as_ref().map(|i| i.as_str().to_string()),
         }),
         Request::ResultRead { id } => Call::ResultRead(pb::ResultRead { id: id.as_str().into() }),
-        Request::ResultArray { id, array } => Call::ResultArray(pb::ResultArray { id: id.as_str().into(), array: array.clone() }),
+        Request::ResultArray { id, array } => {
+            Call::ResultArray(pb::ResultArray { id: id.as_str().into(), array: array.clone() })
+        }
         Request::ResultRange { id, array, start, size, compression } => Call::ResultRange(pb::ResultRange {
             id: id.as_str().into(),
             array: array.clone(),
             region: Some(pb::Region { start: start.clone(), size: size.clone() }),
             compression: compression.clone(),
         }),
-        Request::ResultExport { id, path } => Call::ResultExport(pb::ResultExport { id: id.as_str().into(), path: path.to_string_lossy().into_owned() }),
+        Request::ResultExport { id, path } => {
+            Call::ResultExport(pb::ResultExport { id: id.as_str().into(), path: path.to_string_lossy().into_owned() })
+        }
         Request::Lineage { id } => Call::Lineage(pb::Lineage { id: id.as_str().into() }),
     };
     pb::Request { caller: Some(pb::Caller { by: caller.by.clone(), via: caller.via.clone() }), call: Some(call) }
@@ -127,7 +139,11 @@ fn source(s: &Source) -> pb::Source {
     pb::Source {
         by: Some(match s {
             Source::Result { id } => By::Result(id.as_str().into()),
-            Source::Path { path, ty, format } => By::Path(pb::PathSource { path: path.to_string_lossy().into_owned(), r#type: ty.0.clone(), format: format.0.clone() }),
+            Source::Path { path, ty, format } => By::Path(pb::PathSource {
+                path: path.to_string_lossy().into_owned(),
+                r#type: ty.0.clone(),
+                format: format.0.clone(),
+            }),
         }),
     }
 }
@@ -135,7 +151,8 @@ fn source(s: &Source) -> pb::Source {
 /// A wire message as the call it carries.
 pub fn decode_request(message: pb::Request) -> Result<(Caller, Request), WireError> {
     use pb::request::Call;
-    let caller = message.caller.map(|c| Caller { by: c.by, via: c.via }).ok_or_else(|| err("a call names who makes it"))?;
+    let caller =
+        message.caller.map(|c| Caller { by: c.by, via: c.via }).ok_or_else(|| err("a call names who makes it"))?;
     let request = match message.call.ok_or_else(|| err("an empty call"))? {
         Call::Hello(h) => Request::Hello { contract: h.contract, capabilities: h.capabilities },
         Call::Types(_) => Request::Types,
@@ -155,7 +172,11 @@ pub fn decode_request(message: pb::Request) -> Result<(Caller, Request), WireErr
                 for (name, s) in f.sources {
                     let s = match s.by.ok_or_else(|| err(format!("source {name} is empty")))? {
                         pb::source::By::Result(i) => Source::Result { id: id(&i)? },
-                        pb::source::By::Path(p) => Source::Path { path: p.path.into(), ty: Type(p.r#type), format: Format::parse(&p.format).map_err(WireError)? },
+                        pb::source::By::Path(p) => Source::Path {
+                            path: p.path.into(),
+                            ty: Type(p.r#type),
+                            format: Format::parse(&p.format).map_err(WireError)?,
+                        },
                     };
                     filling.insert(name, s);
                 }
@@ -168,13 +189,24 @@ pub fn decode_request(message: pb::Request) -> Result<(Caller, Request), WireErr
         Call::RunWatch(r) => Request::RunWatch { run: r.run },
         Call::RunCancel(r) => Request::RunCancel { run: r.run },
         Call::Results(f) => Request::Results {
-            filter: ResultsFilter { ty: f.r#type.map(Type), op: f.op, run: f.run, from: f.from.map(|i| id(&i)).transpose()? },
+            filter: ResultsFilter {
+                ty: f.r#type.map(Type),
+                op: f.op,
+                run: f.run,
+                from: f.from.map(|i| id(&i)).transpose()?,
+            },
         },
         Call::ResultRead(r) => Request::ResultRead { id: id(&r.id)? },
         Call::ResultArray(r) => Request::ResultArray { id: id(&r.id)?, array: r.array },
         Call::ResultRange(r) => {
             let region = r.region.unwrap_or_default();
-            Request::ResultRange { id: id(&r.id)?, array: r.array, start: region.start, size: region.size, compression: r.compression }
+            Request::ResultRange {
+                id: id(&r.id)?,
+                array: r.array,
+                start: region.start,
+                size: region.size,
+                compression: r.compression,
+            }
         }
         Call::ResultExport(r) => Request::ResultExport { id: id(&r.id)?, path: r.path.into() },
         Call::Lineage(r) => Request::Lineage { id: id(&r.id)? },
@@ -204,15 +236,23 @@ pub fn encode_answer(answer: &Result<Answer, RuntimeError>) -> pb::Answer {
             };
             A::Error(pb::Error { kind: kind.into(), message: message.clone() })
         }
-        Ok(Answer::Welcome { contract, capabilities, apps }) => A::Welcome(pb::Welcome { contract: contract.clone(), capabilities: capabilities.clone(), apps: apps.clone() }),
+        Ok(Answer::Welcome { contract, capabilities, apps }) => A::Welcome(pb::Welcome {
+            contract: contract.clone(),
+            capabilities: capabilities.clone(),
+            apps: apps.clone(),
+        }),
         Ok(Answer::Types { types }) => A::Types(docs(types)),
         Ok(Answer::Ops { ops }) => A::Ops(docs(ops)),
-        Ok(Answer::Checked { order, margin, problems }) => A::Checked(pb::Checked { order: order.clone(), margin: json(margin), problems: problems.clone() }),
+        Ok(Answer::Checked { order, margin, problems }) => {
+            A::Checked(pb::Checked { order: order.clone(), margin: json(margin), problems: problems.clone() })
+        }
         Ok(Answer::Started { batch, runs }) => A::Started(pb::Started { batch: batch.clone(), runs: runs.clone() }),
         Ok(Answer::Run { state }) => A::Run(pb::RunState {
             state: Some(match state {
                 RunState::Queued => pb::run_state::State::Queued(pb::Queued {}),
-                RunState::Running { done, pieces } => pb::run_state::State::Running(pb::Running { done: *done as u64, pieces: *pieces as u64 }),
+                RunState::Running { done, pieces } => {
+                    pb::run_state::State::Running(pb::Running { done: *done as u64, pieces: *pieces as u64 })
+                }
                 RunState::Ended { record } => pb::run_state::State::Ended(json(record)),
             }),
         }),
@@ -220,7 +260,9 @@ pub fn encode_answer(answer: &Result<Answer, RuntimeError>) -> pb::Answer {
         Ok(Answer::Bytes { bytes }) => A::Bytes(bytes.clone()),
         Ok(Answer::Lineage { runs }) => A::Lineage(docs(runs)),
         Ok(Answer::Done) => A::Done(pb::Done {}),
-        Ok(Answer::Array { dtype, shape, chunks }) => A::Array(pb::ArrayInfo { dtype: dtype.clone(), shape: shape.clone(), chunks: chunks.clone() }),
+        Ok(Answer::Array { dtype, shape, chunks }) => {
+            A::Array(pb::ArrayInfo { dtype: dtype.clone(), shape: shape.clone(), chunks: chunks.clone() })
+        }
         Ok(Answer::Region { dtype, start, size, data, compression }) => {
             // An unknown compression is sent as is: the caller asked for something we do not do
             let compression = chunk::Compression::parse(compression).unwrap_or(chunk::Compression::None);
@@ -252,7 +294,9 @@ pub fn decode_answer(message: pb::Answer) -> Result<Result<Answer, RuntimeError>
         A::Run(r) => Answer::Run {
             state: match r.state.ok_or_else(|| err("an empty run state"))? {
                 pb::run_state::State::Queued(_) => RunState::Queued,
-                pb::run_state::State::Running(x) => RunState::Running { done: x.done as usize, pieces: x.pieces as usize },
+                pb::run_state::State::Running(x) => {
+                    RunState::Running { done: x.done as usize, pieces: x.pieces as usize }
+                }
                 pb::run_state::State::Ended(b) => RunState::Ended { record: Box::new(from_json(&b)?) },
             },
         },

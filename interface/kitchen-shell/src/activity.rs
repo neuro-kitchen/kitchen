@@ -4,7 +4,9 @@
 //! and adds the views: [`view`] follows the whole log, [`view_of`] what a filter keeps.
 
 use gpui_kit::{App, AppContext as _, Entity};
-pub use kitchen_services::activity::{Actor, Entry, clear, close, command, focus, generation, job_ended, job_started, now, open, produced};
+pub use kitchen_services::activity::{
+    Actor, Entry, clear, close, command, focus, generation, job_ended, job_started, now, open, produced,
+};
 use kitchen_ui::timeline::{Activity, Timeline};
 
 /// An entry as the timeline draws it.
@@ -56,7 +58,10 @@ pub fn view(title: &str, cx: &mut App) -> Entity<Timeline> {
 /// every command), following the log.
 pub fn view_of(title: &str, keep: impl Fn(&Activity) -> bool + 'static, cx: &mut App) -> Entity<Timeline> {
     let keep = std::rc::Rc::new(keep);
-    let shown = { let keep = keep.clone(); move || all().into_iter().filter(|a| keep(a)).collect::<Vec<_>>() };
+    let shown = {
+        let keep = keep.clone();
+        move || all().into_iter().filter(|a| keep(a)).collect::<Vec<_>>()
+    };
     let timeline = cx.new(|_| Timeline::new(title.to_string()));
     timeline.update(cx, |t, cx| t.set_activities(shown(), now(), cx));
     let weak = timeline.downgrade();
@@ -93,13 +98,32 @@ mod tests {
     fn commands_spans_and_jobs_are_recorded() {
         clear();
         focus("Explore");
-        command(Actor::Person, "hist.find_cells", "Find cells", "Analyze", "menu", &Value::Null, &Ok(serde_json::json!({"cells": 12})));
-        command(Actor::Agent, "process.op.blur", "Gaussian blur", "Filter", "agent", &serde_json::json!({"sigma": 2}), &Err("Open an image first".into()));
+        command(
+            Actor::Person,
+            "hist.find_cells",
+            "Find cells",
+            "Analyze",
+            "menu",
+            &Value::Null,
+            &Ok(serde_json::json!({"cells": 12})),
+        );
+        command(
+            Actor::Agent,
+            "process.op.blur",
+            "Gaussian blur",
+            "Filter",
+            "agent",
+            &serde_json::json!({"sigma": 2}),
+            &Err("Open an image first".into()),
+        );
         job_started(7, "histology", "Finding cells");
         produced("Find cells", vec!["cells.parquet".into()]);
         let a = all();
         let find = a.iter().find(|x| x.title == "Find cells").unwrap();
-        assert_eq!((find.lane.as_ref(), find.kind.as_ref(), find.source.as_ref()), ("You", "Analyze", "Explore · menu"));
+        assert_eq!(
+            (find.lane.as_ref(), find.kind.as_ref(), find.source.as_ref()),
+            ("You", "Analyze", "Explore · menu")
+        );
         assert_eq!(find.by.as_ref(), crate::people::who(), "done for the person working");
         assert!(made(find), "it produced a file: made");
         assert!(!made(a.iter().find(|x| x.title == "Gaussian blur").unwrap()), "a command that made nothing is not");

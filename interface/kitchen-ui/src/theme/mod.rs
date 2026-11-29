@@ -30,7 +30,7 @@ use std::sync::RwLock;
 use gpui_kit::component::{Theme, ThemeMode};
 use gpui_kit::{App, Pixels, Window, px, rgba};
 
-pub use color::{Colors, DATA, colors, contrast, data, mix, rgb8, rgb_hsla};
+pub use color::{Colors, DATA, colors, contrast, data, mix, rgb_hsla, rgb8};
 pub use palette::{Accent, Palette, Rgb};
 
 /// Spacing: a hairline step, icon gaps (px).
@@ -161,7 +161,8 @@ pub fn apply(cx: &mut App) {
     let l = look();
     Theme::change(if l.dark { ThemeMode::Dark } else { ThemeMode::Light }, None, cx);
     let c = Colors::resolve(&l);
-    let (on_danger, on_success, on_warning) = (palette::best_text_on(c.danger), palette::best_text_on(c.success), palette::best_text_on(c.warning));
+    let (on_danger, on_success, on_warning) =
+        (palette::best_text_on(c.danger), palette::best_text_on(c.success), palette::best_text_on(c.warning));
     Theme::update(cx, |t| {
         t.font_size = px(l.font_size);
         t.radius = px(RADIUS);

@@ -17,8 +17,9 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{Disableable as _, Selectable as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, AppContext as _, Context, Entity, EventEmitter, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Subscription, Task, WeakEntity, Window, div, px,
+    App, AppContext as _, Context, Entity, EventEmitter, FontWeight, InteractiveElement as _, IntoElement,
+    ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Task,
+    WeakEntity, Window, div, px,
 };
 use kitchen_shell::command::{CommandSpec, Registry};
 use kitchen_shell::jobs;
@@ -111,7 +112,13 @@ impl EventEmitter<CodeEvent> for CodeWorkspace {}
 impl CodeWorkspace {
     /// The scripts in `dir` (created when missing); `port_types` are the types a node may use,
     /// `context` what a script sees as shown.
-    pub fn new(dir: impl Into<PathBuf>, port_types: Vec<String>, context: impl Fn(&App) -> Value + 'static, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        dir: impl Into<PathBuf>,
+        port_types: Vec<String>,
+        context: impl Fn(&App) -> Value + 'static,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let dir = dir.into();
         let _ = std::fs::create_dir_all(&dir);
         let mut ws = Self {
@@ -185,7 +192,12 @@ impl CodeWorkspace {
     /// Reads the folder again.
     pub fn rescan(&mut self, cx: &mut Context<Self>) {
         let selected = self.selected().map(|s| s.path.clone());
-        let mut scripts: Vec<Script> = std::fs::read_dir(&self.dir).into_iter().flatten().flatten().filter_map(|e| Script::load(&e.path())).collect();
+        let mut scripts: Vec<Script> = std::fs::read_dir(&self.dir)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter_map(|e| Script::load(&e.path()))
+            .collect();
         scripts.sort_by(|a, b| a.path.cmp(&b.path));
         self.selected = selected.and_then(|p| scripts.iter().position(|s| s.path == p));
         self.scripts = scripts;
@@ -380,12 +392,24 @@ impl CodeWorkspace {
     }
 
     /// A new script in `language`, from a template, opened.
-    pub fn new_script(&mut self, language: CodeLanguage, window: &mut Window, cx: &mut Context<Self>) -> Result<PathBuf, String> {
+    pub fn new_script(
+        &mut self,
+        language: CodeLanguage,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<PathBuf, String> {
         let ext = if language == CodeLanguage::Rust { "rs" } else { "py" };
-        let path = (1..1000).map(|n| self.dir.join(format!("script_{n}.{ext}"))).find(|p| !p.exists()).ok_or("too many scripts")?;
+        let path = (1..1000)
+            .map(|n| self.dir.join(format!("script_{n}.{ext}")))
+            .find(|p| !p.exists())
+            .ok_or("too many scripts")?;
         let text = match language {
-            CodeLanguage::Rust => "// kitchen: command = My command\n// kitchen: hint = What it does\n\nuse std::io::Read;\n\nfn main() {\n    let mut input = String::new();\n    std::io::stdin().read_to_string(&mut input).unwrap();\n    println!(\"{{\\\"ok\\\": true}}\");\n}\n",
-            _ => "# kitchen: command = My command\n# kitchen: hint = What it does\nimport json, sys\n\ninput = json.load(sys.stdin)\ncontext = input[\"context\"]\nprint(json.dumps({\"ok\": True}))\n",
+            CodeLanguage::Rust => {
+                "// kitchen: command = My command\n// kitchen: hint = What it does\n\nuse std::io::Read;\n\nfn main() {\n    let mut input = String::new();\n    std::io::stdin().read_to_string(&mut input).unwrap();\n    println!(\"{{\\\"ok\\\": true}}\");\n}\n"
+            }
+            _ => {
+                "# kitchen: command = My command\n# kitchen: hint = What it does\nimport json, sys\n\ninput = json.load(sys.stdin)\ncontext = input[\"context\"]\nprint(json.dumps({\"ok\": True}))\n"
+            }
         };
         std::fs::write(&path, text).map_err(|e| format!("{}: {e}", path.display()))?;
         self.rescan(cx);
@@ -449,7 +473,9 @@ impl CodeWorkspace {
         let s = self.selected().ok_or("no script open")?;
         let (nodes, bad) = self.nodes();
         nodes.into_iter().find(|n| n.script == s.path).ok_or_else(|| {
-            bad.into_iter().find(|b| b.starts_with(&format!("{}:", s.name()))).unwrap_or_else(|| "Not a pipeline step: add `kitchen: node = in …; out …` to its header".into())
+            bad.into_iter()
+                .find(|b| b.starts_with(&format!("{}:", s.name())))
+                .unwrap_or_else(|| "Not a pipeline step: add `kitchen: node = in …; out …` to its header".into())
         })
     }
 
@@ -472,11 +498,27 @@ impl CodeWorkspace {
         let (mut ok, mut bad) = (Vec::new(), Vec::new());
         for s in &self.scripts {
             let Some((inputs, outputs)) = &s.meta.node else { continue };
-            let unknown: Vec<&str> = inputs.iter().chain(outputs).map(|p| p.ty.as_str()).filter(|t| !self.port_types.iter().any(|k| k == t)).collect();
+            let unknown: Vec<&str> = inputs
+                .iter()
+                .chain(outputs)
+                .map(|p| p.ty.as_str())
+                .filter(|t| !self.port_types.iter().any(|k| k == t))
+                .collect();
             if unknown.is_empty() {
-                ok.push(NodeSpec { id: format!("script.{}", s.name()), title: s.meta.command.clone().unwrap_or_else(|| s.name()), inputs: inputs.clone(), outputs: outputs.clone(), script: s.path.clone() });
+                ok.push(NodeSpec {
+                    id: format!("script.{}", s.name()),
+                    title: s.meta.command.clone().unwrap_or_else(|| s.name()),
+                    inputs: inputs.clone(),
+                    outputs: outputs.clone(),
+                    script: s.path.clone(),
+                });
             } else {
-                bad.push(format!("{}: unknown port type {} (this app has {})", s.name(), unknown.join(", "), self.port_types.join(", ")));
+                bad.push(format!(
+                    "{}: unknown port type {} (this app has {})",
+                    s.name(),
+                    unknown.join(", "),
+                    self.port_types.join(", ")
+                ));
             }
         }
         (ok, bad)
@@ -537,16 +579,32 @@ impl Render for CodeWorkspace {
                 h_flex()
                     .gap(px(theme::XS))
                     .pb(px(theme::SM))
-                    .child(Button::new("scripts-new-python").small().outline().icon(IconName::Plus).label("Python").tooltip("A new Python script").on_click(cx.listener(|w, _, window, cx| {
-                        if let Err(e) = w.new_script(CodeLanguage::Python, window, cx) {
-                            w.message = Some((true, e));
-                        }
-                    })))
-                    .child(Button::new("scripts-new-rust").small().outline().icon(IconName::Plus).label("Rust").tooltip("A new Rust script (runs with rust-script)").on_click(cx.listener(|w, _, window, cx| {
-                        if let Err(e) = w.new_script(CodeLanguage::Rust, window, cx) {
-                            w.message = Some((true, e));
-                        }
-                    }))),
+                    .child(
+                        Button::new("scripts-new-python")
+                            .small()
+                            .outline()
+                            .icon(IconName::Plus)
+                            .label("Python")
+                            .tooltip("A new Python script")
+                            .on_click(cx.listener(|w, _, window, cx| {
+                                if let Err(e) = w.new_script(CodeLanguage::Python, window, cx) {
+                                    w.message = Some((true, e));
+                                }
+                            })),
+                    )
+                    .child(
+                        Button::new("scripts-new-rust")
+                            .small()
+                            .outline()
+                            .icon(IconName::Plus)
+                            .label("Rust")
+                            .tooltip("A new Rust script (runs with rust-script)")
+                            .on_click(cx.listener(|w, _, window, cx| {
+                                if let Err(e) = w.new_script(CodeLanguage::Rust, window, cx) {
+                                    w.message = Some((true, e));
+                                }
+                            })),
+                    ),
             )
             .children(self.scripts.iter().enumerate().map(|(i, s)| {
                 let kind = match (&s.meta.command, &s.meta.node) {
@@ -561,7 +619,14 @@ impl Render for CodeWorkspace {
                     .w_full()
                     .justify_start()
                     .icon(if s.language == CodeLanguage::Rust { IconName::FileCode } else { IconName::FileText })
-                    .child(h_flex().flex_1().min_w_0().gap(px(theme::SM)).child(div().flex_1().min_w_0().truncate().child(s.name())).child(div().text_xs().text_color(color::text_muted()).child(kind)))
+                    .child(
+                        h_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .gap(px(theme::SM))
+                            .child(div().flex_1().min_w_0().truncate().child(s.name()))
+                            .child(div().text_xs().text_color(color::text_muted()).child(kind)),
+                    )
                     .selected(self.selected == Some(i))
                     .on_click(cx.listener(move |w, _, window, cx| w.select(i, window, cx)))
             }));
@@ -581,7 +646,11 @@ impl Render for CodeWorkspace {
                 .items_center()
                 .border_b_1()
                 .border_color(color::border())
-                .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child(format!("{}{}", s.name(), if self.dirty { " •" } else { "" })))
+                .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child(format!(
+                    "{}{}",
+                    s.name(),
+                    if self.dirty { " •" } else { "" }
+                )))
                 .child(div().flex_1().min_w_0().truncate().text_xs().text_color(color::text_muted()).child(what))
                 .child(self.changes_controls(cx))
                 .child(
@@ -597,22 +666,48 @@ impl Render for CodeWorkspace {
                         })),
                 )
                 .when(s.meta.node.is_some(), |row| {
-                    row.child(Button::new("code-add-to-pipeline").small().outline().icon(IconName::Plus).label("Add to pipeline").tooltip("Add this step to the open pipeline").on_click(cx.listener(|w, _, _, cx| {
-                        if let Err(e) = w.add_to_pipeline(cx) {
-                            w.message = Some((true, e));
-                        }
-                    })))
+                    row.child(
+                        Button::new("code-add-to-pipeline")
+                            .small()
+                            .outline()
+                            .icon(IconName::Plus)
+                            .label("Add to pipeline")
+                            .tooltip("Add this step to the open pipeline")
+                            .on_click(cx.listener(|w, _, _, cx| {
+                                if let Err(e) = w.add_to_pipeline(cx) {
+                                    w.message = Some((true, e));
+                                }
+                            })),
+                    )
                 })
-                .child(Button::new("scripts-save").small().outline().icon(IconName::Save).label("Save").tooltip(with_key("Save", "save")).disabled(!self.dirty).on_click(cx.listener(|w, _, _, cx| {
-                    if let Err(e) = w.save(cx) {
-                        w.message = Some((true, e));
-                    }
-                })))
-                .child(Button::new("scripts-run").small().primary().icon(IconName::Play).label(if running { "Running…" } else { "Run" }).tooltip(with_key("Run", "run")).disabled(running).on_click(cx.listener(|w, _, _, cx| {
-                    if let Err(e) = w.run_selected(Value::Null, cx) {
-                        w.message = Some((true, e));
-                    }
-                })))
+                .child(
+                    Button::new("scripts-save")
+                        .small()
+                        .outline()
+                        .icon(IconName::Save)
+                        .label("Save")
+                        .tooltip(with_key("Save", "save"))
+                        .disabled(!self.dirty)
+                        .on_click(cx.listener(|w, _, _, cx| {
+                            if let Err(e) = w.save(cx) {
+                                w.message = Some((true, e));
+                            }
+                        })),
+                )
+                .child(
+                    Button::new("scripts-run")
+                        .small()
+                        .primary()
+                        .icon(IconName::Play)
+                        .label(if running { "Running…" } else { "Run" })
+                        .tooltip(with_key("Run", "run"))
+                        .disabled(running)
+                        .on_click(cx.listener(|w, _, _, cx| {
+                            if let Err(e) = w.run_selected(Value::Null, cx) {
+                                w.message = Some((true, e));
+                            }
+                        })),
+                )
         });
         let run_panel = v_flex()
             .id("scripts-output")
@@ -625,15 +720,38 @@ impl Render for CodeWorkspace {
             .border_color(color::border())
             .bg(color::raised())
             .child(div().text_xs().font_weight(FontWeight::SEMIBOLD).text_color(color::text_muted()).child("RUN"))
-            .children(self.message.clone().map(|(err, m)| div().text_sm().text_color(if err { color::danger() } else { color::text_muted() }).child(m)))
+            .children(self.message.clone().map(|(err, m)| {
+                div().text_sm().text_color(if err { color::danger() } else { color::text_muted() }).child(m)
+            }))
             .when(running, |d| d.child(div().text_sm().text_color(color::accent_mark()).child("Running…")))
             .children(self.output.clone().map(|o| {
                 v_flex()
                     .gap(px(theme::XS))
-                    .child(div().text_sm().text_color(if o.ok { color::success() } else { color::danger() }).child(if o.ok { "Finished" } else { "Failed" }))
+                    .child(
+                        div()
+                            .text_sm()
+                            .text_color(if o.ok { color::success() } else { color::danger() })
+                            .child(if o.ok { "Finished" } else { "Failed" }),
+                    )
                     .children(o.result.map(|r| div().text_sm().font_family("monospace").child(format!("Result: {r}"))))
-                    .children(o.stdout.lines().map(|l| div().text_sm().font_family("monospace").child(l.to_string())).collect::<Vec<_>>())
-                    .children(o.stderr.lines().map(|l| div().text_sm().font_family("monospace").text_color(color::danger()).child(l.to_string())).collect::<Vec<_>>())
+                    .children(
+                        o.stdout
+                            .lines()
+                            .map(|l| div().text_sm().font_family("monospace").child(l.to_string()))
+                            .collect::<Vec<_>>(),
+                    )
+                    .children(
+                        o.stderr
+                            .lines()
+                            .map(|l| {
+                                div()
+                                    .text_sm()
+                                    .font_family("monospace")
+                                    .text_color(color::danger())
+                                    .child(l.to_string())
+                            })
+                            .collect::<Vec<_>>(),
+                    )
             }));
         let main = match &self.editor {
             Some((editor, _)) => v_flex()
@@ -651,16 +769,40 @@ impl Render for CodeWorkspace {
                         .bg(color::raised())
                         .border_b_1()
                         .border_color(color::warning())
-                        .child(div().flex_1().text_sm().child("Changed in another editor while edited here. Which text do you keep?"))
-                        .child(Button::new("code-conflict-theirs").small().outline().label("Use the file's").on_click(cx.listener(|w, _, window, cx| w.resolve_conflict(true, window, cx))))
-                        .child(Button::new("code-conflict-mine").small().outline().label("Keep mine").on_click(cx.listener(|w, _, window, cx| w.resolve_conflict(false, window, cx))))
+                        .child(
+                            div()
+                                .flex_1()
+                                .text_sm()
+                                .child("Changed in another editor while edited here. Which text do you keep?"),
+                        )
+                        .child(
+                            Button::new("code-conflict-theirs")
+                                .small()
+                                .outline()
+                                .label("Use the file's")
+                                .on_click(cx.listener(|w, _, window, cx| w.resolve_conflict(true, window, cx))),
+                        )
+                        .child(
+                            Button::new("code-conflict-mine")
+                                .small()
+                                .outline()
+                                .label("Keep mine")
+                                .on_click(cx.listener(|w, _, window, cx| w.resolve_conflict(false, window, cx))),
+                        )
                 }))
                 .child(div().flex_1().min_h_0().child(editor.clone()))
                 .child(run_panel)
                 .into_any_element(),
             None => div()
                 .flex_1()
-                .child(EmptyState::new(IconName::SquareTerminal, "No script", format!("Scripts in {} become commands and pipeline nodes. Start one with Python or Rust.", self.dir.display())))
+                .child(EmptyState::new(
+                    IconName::SquareTerminal,
+                    "No script",
+                    format!(
+                        "Scripts in {} become commands and pipeline nodes. Start one with Python or Rust.",
+                        self.dir.display()
+                    ),
+                ))
                 .into_any_element(),
         };
         h_flex()
@@ -727,5 +869,9 @@ impl CodeWorkspace {
 }
 
 fn ports(p: &[Port]) -> String {
-    if p.is_empty() { "nothing".into() } else { p.iter().map(|p| format!("{}:{}", p.name, p.ty)).collect::<Vec<_>>().join(", ") }
+    if p.is_empty() {
+        "nothing".into()
+    } else {
+        p.iter().map(|p| format!("{}:{}", p.name, p.ty)).collect::<Vec<_>>().join(", ")
+    }
 }

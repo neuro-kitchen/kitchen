@@ -8,8 +8,8 @@ use std::path::Path;
 use std::sync::Arc;
 
 use zarrs::array::data_type::{
-    BoolDataType, Float16DataType, Float32DataType, Float64DataType, Int8DataType, Int16DataType, Int32DataType, Int64DataType, UInt8DataType,
-    UInt16DataType, UInt32DataType, UInt64DataType,
+    BoolDataType, Float16DataType, Float32DataType, Float64DataType, Int8DataType, Int16DataType, Int32DataType,
+    Int64DataType, UInt8DataType, UInt16DataType, UInt32DataType, UInt64DataType,
 };
 use zarrs::array::{Array, ArrayBytes};
 use zarrs::storage::ReadableStorageTraits;
@@ -29,7 +29,8 @@ pub struct ArrayInfo {
 
 fn open(store: &Path, array: &str) -> ArtifactResult<Array<dyn ReadableStorageTraits>> {
     let err = |e: &dyn std::fmt::Display| ArtifactError::Invalid(format!("{} {array:?}: {e}", store.display()));
-    let storage: Arc<dyn ReadableStorageTraits> = Arc::new(zarrs::filesystem::FilesystemStore::new(store).map_err(|e| err(&e))?);
+    let storage: Arc<dyn ReadableStorageTraits> =
+        Arc::new(zarrs::filesystem::FilesystemStore::new(store).map_err(|e| err(&e))?);
     let path = format!("/{}", array.trim_matches('/'));
     Array::open(storage, &path).map_err(|e| err(&e))
 }
@@ -69,34 +70,59 @@ fn dtype_of<T: ?Sized>(array: &Array<T>) -> Option<&'static str> {
 /// `""` for an array at the root) in the Zarr folder `store`.
 pub fn array_info(store: &Path, array: &str) -> ArtifactResult<ArrayInfo> {
     let a = open(store, array)?;
-    let dtype = dtype_of(&a).ok_or_else(|| ArtifactError::Invalid(format!("{array:?}: an element type the runtime does not carry")))?;
+    let dtype = dtype_of(&a)
+        .ok_or_else(|| ArtifactError::Invalid(format!("{array:?}: an element type the runtime does not carry")))?;
     let zeros = vec![0; a.dimensionality()];
-    let chunks = a.chunk_shape(&zeros).map_err(|e| ArtifactError::Invalid(e.to_string()))?.iter().map(|c| c.get()).collect();
+    let chunks =
+        a.chunk_shape(&zeros).map_err(|e| ArtifactError::Invalid(e.to_string()))?.iter().map(|c| c.get()).collect();
     Ok(ArrayInfo { dtype: dtype.into(), shape: a.shape().to_vec(), chunks })
 }
 
 /// The region of `size` elements from `start` of the array at `array`, little-endian, in C order,
 /// with its element type; at most `max_bytes`.
-pub fn read_region(store: &Path, array: &str, start: &[u64], size: &[u64], max_bytes: usize) -> ArtifactResult<(String, Vec<u8>)> {
+pub fn read_region(
+    store: &Path,
+    array: &str,
+    start: &[u64],
+    size: &[u64],
+    max_bytes: usize,
+) -> ArtifactResult<(String, Vec<u8>)> {
     let a = open(store, array)?;
-    let dtype = dtype_of(&a).ok_or_else(|| ArtifactError::Invalid(format!("{array:?}: an element type the runtime does not carry")))?;
+    let dtype = dtype_of(&a)
+        .ok_or_else(|| ArtifactError::Invalid(format!("{array:?}: an element type the runtime does not carry")))?;
     let shape = a.shape();
     if start.len() != shape.len() || size.len() != shape.len() {
-        return Err(ArtifactError::Invalid(format!("the array has {} dimensions; the region has {} and {}", shape.len(), start.len(), size.len())));
+        return Err(ArtifactError::Invalid(format!(
+            "the array has {} dimensions; the region has {} and {}",
+            shape.len(),
+            start.len(),
+            size.len()
+        )));
     }
     for (d, ((&s, &n), &len)) in start.iter().zip(size).zip(shape).enumerate() {
         if s.checked_add(n).is_none_or(|end| end > len) {
-            return Err(ArtifactError::Invalid(format!("dimension {d}: {s}..{} is outside 0..{len}", s.saturating_add(n))));
+            return Err(ArtifactError::Invalid(format!(
+                "dimension {d}: {s}..{} is outside 0..{len}",
+                s.saturating_add(n)
+            )));
         }
     }
     let element = a.data_type().fixed_size().unwrap_or(1);
     let bytes = size.iter().try_fold(element as u64, |acc, &n| acc.checked_mul(n)).unwrap_or(u64::MAX);
     if bytes > max_bytes as u64 {
-        return Err(ArtifactError::Invalid(format!("a region of {bytes} bytes, more than {max_bytes}: ask for smaller regions (whole chunks are {:?})", array_info(store, array)?.chunks)));
+        return Err(ArtifactError::Invalid(format!(
+            "a region of {bytes} bytes, more than {max_bytes}: ask for smaller regions (whole chunks are {:?})",
+            array_info(store, array)?.chunks
+        )));
     }
     let subset: Vec<std::ops::Range<u64>> = start.iter().zip(size).map(|(&s, &n)| s..s + n).collect();
     let read = |e: &dyn std::fmt::Display| ArtifactError::Invalid(format!("{} {array:?}: {e}", store.display()));
-    let mut data = a.retrieve_array_subset::<ArrayBytes<'static>>(&subset).map_err(|e| read(&e))?.into_fixed().map_err(|e| read(&e))?.into_owned();
+    let mut data = a
+        .retrieve_array_subset::<ArrayBytes<'static>>(&subset)
+        .map_err(|e| read(&e))?
+        .into_fixed()
+        .map_err(|e| read(&e))?
+        .into_owned();
     if cfg!(target_endian = "big") && element > 1 {
         for v in data.chunks_exact_mut(element) {
             v.reverse();
@@ -115,7 +141,9 @@ mod tests {
     pub(crate) fn write_example(dir: &Path) {
         let store: ReadableWritableListableStorage = Arc::new(zarrs::filesystem::FilesystemStore::new(dir).unwrap());
         zarrs::group::GroupBuilder::new().build(store.clone(), "/").unwrap().store_metadata().unwrap();
-        let array = ArrayBuilder::new(vec![6, 8], vec![4, 4], zarrs::array::data_type::uint16(), 0u16).build(store, "/labels/0").unwrap();
+        let array = ArrayBuilder::new(vec![6, 8], vec![4, 4], zarrs::array::data_type::uint16(), 0u16)
+            .build(store, "/labels/0")
+            .unwrap();
         array.store_metadata().unwrap();
         let values: Vec<u16> = (0..6u16).flat_map(|y| (0..8u16).map(move |x| 100 * y + x)).collect();
         array.store_array_subset(&array.subset_all(), values).unwrap();
@@ -138,7 +166,9 @@ mod tests {
         // Outside the array, the wrong rank, too large: refused with why
         assert!(read_region(&dir, "labels/0", &[5, 0], &[2, 1], 1 << 20).unwrap_err().to_string().contains("outside"));
         assert!(read_region(&dir, "labels/0", &[0], &[1], 1 << 20).is_err());
-        assert!(read_region(&dir, "labels/0", &[0, 0], &[6, 8], 10).unwrap_err().to_string().contains("smaller regions"));
+        assert!(
+            read_region(&dir, "labels/0", &[0, 0], &[6, 8], 10).unwrap_err().to_string().contains("smaller regions")
+        );
         assert!(array_info(&dir, "missing").is_err());
     }
 }

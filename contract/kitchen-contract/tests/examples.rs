@@ -22,7 +22,10 @@ fn catalog(file: &str, types: &[&str]) -> Catalog {
 }
 
 fn dspk() -> Catalog {
-    catalog("dspk-ops.json", &["signal", "events", "table", "figure", "file", "dspk:unit", "dspk:sorting", "dspk:whitening"])
+    catalog(
+        "dspk-ops.json",
+        &["signal", "events", "table", "figure", "file", "dspk:unit", "dspk:sorting", "dspk:whitening"],
+    )
 }
 
 fn lucem() -> Catalog {
@@ -90,5 +93,8 @@ fn example_04e_another_apps_op_is_a_chain() {
     let p = Pipeline::from_json(&fixture("04e-across-apps.pipeline.json")).unwrap();
     let problems = p.check(&dspk()).unwrap_err();
     let text: Vec<String> = problems.iter().map(|p| p.to_string()).collect();
-    assert!(text.iter().any(|t| t.starts_with("convert: no operation \"convert:nwb\"") && t.contains("chain")), "{text:?}");
+    assert!(
+        text.iter().any(|t| t.starts_with("convert: no operation \"convert:nwb\"") && t.contains("chain")),
+        "{text:?}"
+    );
 }

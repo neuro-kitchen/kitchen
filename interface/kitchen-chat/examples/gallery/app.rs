@@ -33,9 +33,11 @@ pub fn commands(dir: PathBuf, changes: &Entity<ChangesPanel>) -> Vec<CommandSpec
             .read_only(),
         CommandSpec::with_args::<BlurArgs>("pipeline.set_blur", "Set the blur", IconName::Droplet, move |a, _, cx| {
             let path = dir.join("pipeline.json");
-            let mut v: Value = serde_json::from_str(&std::fs::read_to_string(&path).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+            let mut v: Value = serde_json::from_str(&std::fs::read_to_string(&path).map_err(|e| e.to_string())?)
+                .map_err(|e| e.to_string())?;
             v["nodes"][0]["sigma"] = json!(a.sigma);
-            std::fs::write(&path, serde_json::to_string_pretty(&v).unwrap_or_default() + "\n").map_err(|e| e.to_string())?;
+            std::fs::write(&path, serde_json::to_string_pretty(&v).unwrap_or_default() + "\n")
+                .map_err(|e| e.to_string())?;
             ch.update(cx, |p, cx| p.refresh(cx));
             Ok(json!({ "sigma": a.sigma }))
         })
@@ -85,23 +87,48 @@ fn answer(agents: &Entity<AgentWorkspace>, host: &Entity<McpHost>, prompt: &str,
             .detach();
         }
         None => chat.update(cx, |c, cx| {
-            c.push(ChatMessage::Agent { text: "I can **describe the image** or **set the blur** (say a sigma, such as `blur 2.5`).".into() }, cx);
+            c.push(
+                ChatMessage::Agent {
+                    text: "I can **describe the image** or **set the blur** (say a sigma, such as `blur 2.5`).".into(),
+                },
+                cx,
+            );
             c.set_running(false, cx);
         }),
     }
 }
 
 /// Opens the gallery in a window (`socket`: also serve MCP on it).
-pub fn open(options: WindowOptions, socket: Option<PathBuf>, policy: Policy, cx: &mut App) -> (AnyWindowHandle, Gallery) {
+pub fn open(
+    options: WindowOptions,
+    socket: Option<PathBuf>,
+    policy: Policy,
+    cx: &mut App,
+) -> (AnyWindowHandle, Gallery) {
     let mut parts = None;
     let (window, shell) = gpui_kit::open_window(options, cx, |window, cx| {
         let dir = std::env::temp_dir().join(format!("kitchen-chat-gallery-{}", std::process::id()));
         let changes = project::panel(&dir, cx);
         let registry = Registry::new(commands(dir.clone(), &changes));
         let handle = window.window_handle();
-        let host = cx.new(|cx| McpHost::new("kitchen-chat gallery", "A demo app: describe_image reads, pipeline.set_blur changes the project.", registry.clone(), handle, policy, cx));
-        let context = ChatContext { workspace: "Demo slide".into(), location: Location::Local, model: "scripted (no model)".into() };
-        let agents = cx.new(|cx| AgentWorkspace::new(dir.join("sessions"), dir.clone(), host.clone(), changes.clone(), context, window, cx));
+        let host = cx.new(|cx| {
+            McpHost::new(
+                "kitchen-chat gallery",
+                "A demo app: describe_image reads, pipeline.set_blur changes the project.",
+                registry.clone(),
+                handle,
+                policy,
+                cx,
+            )
+        });
+        let context = ChatContext {
+            workspace: "Demo slide".into(),
+            location: Location::Local,
+            model: "scripted (no model)".into(),
+        };
+        let agents = cx.new(|cx| {
+            AgentWorkspace::new(dir.join("sessions"), dir.clone(), host.clone(), changes.clone(), context, window, cx)
+        });
         let (a, h) = (agents.clone(), host.clone());
         cx.subscribe(&agents, move |_, e: &AgentEvent, cx| {
             if let AgentEvent::Prompt(p) = e {
@@ -110,8 +137,10 @@ pub fn open(options: WindowOptions, socket: Option<PathBuf>, policy: Policy, cx:
         })
         .detach();
         let workspaces = vec![
-            WorkspaceSpec::new("agents", "Agents", IconName::Bot, agents.clone()).hint("Sessions, the conversation and what it changed"),
-            WorkspaceSpec::new("changes", "Changes", IconName::GitCompare, changes.clone()).menus(vec![MenuSpec::new("Pipeline", vec![MenuItem::command("pipeline.set_blur")])]),
+            WorkspaceSpec::new("agents", "Agents", IconName::Bot, agents.clone())
+                .hint("Sessions, the conversation and what it changed"),
+            WorkspaceSpec::new("changes", "Changes", IconName::GitCompare, changes.clone())
+                .menus(vec![MenuSpec::new("Pipeline", vec![MenuItem::command("pipeline.set_blur")])]),
         ];
         let mut spec = ShellSpec::new("Agents", registry.clone(), workspaces);
         spec.meters = false;

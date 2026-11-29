@@ -7,7 +7,8 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{Disableable as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::{
-    Context, EventEmitter, FontWeight, IntoElement, ParentElement as _, PathPromptOptions, Render, SharedString, Styled as _, Window, div, px,
+    Context, EventEmitter, FontWeight, IntoElement, ParentElement as _, PathPromptOptions, Render, SharedString,
+    Styled as _, Window, div, px,
 };
 use kitchen_ui::theme::{self, color};
 use kitchen_ui::widgets::{EmptyState, Section};
@@ -98,7 +99,12 @@ impl PluginsPage {
     }
 
     fn pick_file(&mut self, cx: &mut Context<Self>) {
-        let rx = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some("Install plugin".into()) });
+        let rx = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some("Install plugin".into()),
+        });
         cx.spawn(async move |this, cx| {
             if let Ok(Ok(Some(paths))) = rx.await
                 && let Some(path) = paths.into_iter().next()
@@ -112,7 +118,13 @@ impl PluginsPage {
     fn row(&self, i: usize, r: &Installed, cx: &mut Context<Self>) -> impl IntoElement {
         let remove = r.removable.then(|| {
             let name = r.name.clone();
-            Button::new(SharedString::from(format!("plugin-remove-{i}"))).small().outline().icon(IconName::Trash).label("Remove").tooltip("Remove the plugin and what it downloaded").on_click(cx.listener(move |p, _, _, cx| p.remove(&name, cx)))
+            Button::new(SharedString::from(format!("plugin-remove-{i}")))
+                .small()
+                .outline()
+                .icon(IconName::Trash)
+                .label("Remove")
+                .tooltip("Remove the plugin and what it downloaded")
+                .on_click(cx.listener(move |p, _, _, cx| p.remove(&name, cx)))
         });
         let head = |title: String, version: String| {
             h_flex()
@@ -120,21 +132,65 @@ impl PluginsPage {
                 .items_center()
                 .child(div().flex_1().min_w_0().truncate().text_sm().font_weight(FontWeight::SEMIBOLD).child(title))
                 .child(div().text_xs().text_color(color::text_muted()).child(version))
-                .child(div().text_xs().font_family("monospace").text_color(color::text_muted()).child(human_bytes(r.bytes)))
+                .child(
+                    div()
+                        .text_xs()
+                        .font_family("monospace")
+                        .text_color(color::text_muted())
+                        .child(human_bytes(r.bytes)),
+                )
         };
         let body = match &r.info {
             Ok(info) => {
-                let runtime = info.runtime.as_ref().map(|rt| div().text_xs().text_color(if rt.ready { color::text_muted() } else { color::warning() }).child(if rt.ready { format!("Ready: {}", rt.detail) } else { format!("Not ready: {}", rt.detail) }));
+                let runtime = info.runtime.as_ref().map(|rt| {
+                    div().text_xs().text_color(if rt.ready { color::text_muted() } else { color::warning() }).child(
+                        if rt.ready { format!("Ready: {}", rt.detail) } else { format!("Not ready: {}", rt.detail) },
+                    )
+                });
                 v_flex()
                     .gap(px(theme::XS))
-                    .child(head(info.name.clone(), format!("{} · {}", info.version, if info.licence.is_empty() { "licence not stated" } else { &info.licence })))
-                    .child(h_flex().gap(px(theme::XS)).flex_wrap().children(info.capabilities.iter().map(|c| div().px(px(theme::SM)).py(px(2.)).rounded(px(theme::RADIUS_SM)).bg(color::control()).text_xs().child(c.clone()))))
+                    .child(head(
+                        info.name.clone(),
+                        format!(
+                            "{} · {}",
+                            info.version,
+                            if info.licence.is_empty() { "licence not stated" } else { &info.licence }
+                        ),
+                    ))
+                    .child(h_flex().gap(px(theme::XS)).flex_wrap().children(info.capabilities.iter().map(|c| {
+                        div()
+                            .px(px(theme::SM))
+                            .py(px(2.))
+                            .rounded(px(theme::RADIUS_SM))
+                            .bg(color::control())
+                            .text_xs()
+                            .child(c.clone())
+                    })))
                     .children(runtime)
-                    .child(div().text_xs().text_color(color::text_muted()).truncate().child(r.program.display().to_string()))
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(color::text_muted())
+                            .truncate()
+                            .child(r.program.display().to_string()),
+                    )
             }
-            Err(e) => v_flex().gap(px(theme::XS)).child(head(r.name.clone(), "does not answer".into())).child(div().text_xs().text_color(color::danger()).child(e.clone())),
+            Err(e) => v_flex()
+                .gap(px(theme::XS))
+                .child(head(r.name.clone(), "does not answer".into()))
+                .child(div().text_xs().text_color(color::danger()).child(e.clone())),
         };
-        h_flex().w_full().gap(px(theme::MD)).items_start().p(px(theme::MD)).rounded(px(theme::RADIUS_LG)).border_1().border_color(color::border()).bg(color::raised()).child(div().flex_1().min_w_0().child(body)).children(remove)
+        h_flex()
+            .w_full()
+            .gap(px(theme::MD))
+            .items_start()
+            .p(px(theme::MD))
+            .rounded(px(theme::RADIUS_LG))
+            .border_1()
+            .border_color(color::border())
+            .bg(color::raised())
+            .child(div().flex_1().min_w_0().child(body))
+            .children(remove)
     }
 }
 
@@ -152,16 +208,44 @@ pub fn human_bytes(b: u64) -> String {
 impl Render for PluginsPage {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let total: u64 = self.rows.iter().map(|r| r.bytes).sum();
-        let summary = if self.loading { "Looking for plugins…".to_string() } else { format!("{} found · {} with what they downloaded", self.rows.len(), human_bytes(total)) };
+        let summary = if self.loading {
+            "Looking for plugins…".to_string()
+        } else {
+            format!("{} found · {} with what they downloaded", self.rows.len(), human_bytes(total))
+        };
         let actions = h_flex()
             .gap(px(theme::SM))
-            .child(Button::new("plugins-install").small().primary().icon(IconName::Plus).label("Install from file…").on_click(cx.listener(|p, _, _, cx| p.pick_file(cx))))
-            .child(Button::new("plugins-refresh").small().outline().icon(IconName::RefreshCw).label("Refresh").disabled(self.loading).on_click(cx.listener(|p, _, _, cx| p.refresh(cx))));
-        let rows: Vec<_> = self.rows.clone().iter().enumerate().map(|(i, r)| self.row(i, r, cx).into_any_element()).collect();
+            .child(
+                Button::new("plugins-install")
+                    .small()
+                    .primary()
+                    .icon(IconName::Plus)
+                    .label("Install from file…")
+                    .on_click(cx.listener(|p, _, _, cx| p.pick_file(cx))),
+            )
+            .child(
+                Button::new("plugins-refresh")
+                    .small()
+                    .outline()
+                    .icon(IconName::RefreshCw)
+                    .label("Refresh")
+                    .disabled(self.loading)
+                    .on_click(cx.listener(|p, _, _, cx| p.refresh(cx))),
+            );
+        let rows: Vec<_> =
+            self.rows.clone().iter().enumerate().map(|(i, r)| self.row(i, r, cx).into_any_element()).collect();
         let list = if rows.is_empty() && !self.loading {
             div()
                 .h(px(220.))
-                .child(EmptyState::new(IconName::Blocks, "No plugins", format!("Plugins are programs named {}…; install one from a file, or put it in {}.", self.manager.kind.prefix, self.manager.kind.user_dir.display())))
+                .child(EmptyState::new(
+                    IconName::Blocks,
+                    "No plugins",
+                    format!(
+                        "Plugins are programs named {}…; install one from a file, or put it in {}.",
+                        self.manager.kind.prefix,
+                        self.manager.kind.user_dir.display()
+                    ),
+                ))
                 .into_any_element()
         } else {
             v_flex().gap(px(theme::SM)).children(rows).into_any_element()
@@ -169,8 +253,17 @@ impl Render for PluginsPage {
         v_flex()
             .w_full()
             .gap(px(theme::MD))
-            .child(h_flex().gap(px(theme::SM)).items_center().flex_wrap().child(div().flex_1().min_w_0().text_sm().text_color(color::text_muted()).child(summary)).child(actions))
-            .children(self.message.clone().map(|(err, m)| div().text_sm().text_color(if err { color::danger() } else { color::text_muted() }).child(m)))
+            .child(
+                h_flex()
+                    .gap(px(theme::SM))
+                    .items_center()
+                    .flex_wrap()
+                    .child(div().flex_1().min_w_0().text_sm().text_color(color::text_muted()).child(summary))
+                    .child(actions),
+            )
+            .children(self.message.clone().map(|(err, m)| {
+                div().text_sm().text_color(if err { color::danger() } else { color::text_muted() }).child(m)
+            }))
             .child(Section::new("Installed").child(list))
     }
 }

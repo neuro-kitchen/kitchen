@@ -130,7 +130,10 @@ pub struct Interface {
 impl Interface {
     /// As an operation `id` from `source`.
     pub fn spec(&self, id: impl Into<String>, source: OpSource) -> OpSpec {
-        let mut spec = OpSpec::new(id, self.title.clone()).family(self.family.clone()).summary(self.summary.clone()).margin(self.context);
+        let mut spec = OpSpec::new(id, self.title.clone())
+            .family(self.family.clone())
+            .summary(self.summary.clone())
+            .margin(self.context);
         spec.inputs = self.inputs.clone();
         spec.outputs = self.outputs.clone();
         spec.params = self.params.clone();
@@ -163,19 +166,31 @@ impl Interface {
                 if let Some(t) = a.strip_prefix("port:") {
                     return PortType::new(t);
                 }
-                let words: Vec<String> = a.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(str::to_lowercase).collect();
-                if let Some(t) = opts.types.iter().find(|t| words.iter().any(|w| w == t.as_str() || w.trim_end_matches('s') == t.as_str())) {
+                let words: Vec<String> =
+                    a.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(str::to_lowercase).collect();
+                if let Some(t) = opts
+                    .types
+                    .iter()
+                    .find(|t| words.iter().any(|w| w == t.as_str() || w.trim_end_matches('s') == t.as_str()))
+                {
                     return t.clone();
                 }
             }
             let n = name.to_lowercase();
-            opts.types.iter().find(|t| n == t.as_str() || n.split('_').any(|w| w == t.as_str())).cloned().unwrap_or_else(|| opts.default_type.clone())
+            opts.types
+                .iter()
+                .find(|t| n == t.as_str() || n.split('_').any(|w| w == t.as_str()))
+                .cloned()
+                .unwrap_or_else(|| opts.default_type.clone())
         };
 
         // Inputs: declared first, then the signature's arrays
         let mut inputs: Vec<PortSpec> = Vec::new();
         for d in &raw.inputs {
-            let (Some(name), Some(ty)) = (d.get("name").and_then(|v| lit(v)).and_then(|l| l.text()), d.get("type").and_then(|v| lit(v)).and_then(|l| l.text())) else {
+            let (Some(name), Some(ty)) = (
+                d.get("name").and_then(|v| lit(v)).and_then(|l| l.text()),
+                d.get("type").and_then(|v| lit(v)).and_then(|l| l.text()),
+            ) else {
                 problems.push("an input is declared with a name and a type".into());
                 continue;
             };
@@ -184,7 +199,8 @@ impl Interface {
             p.optional = optional;
             inputs.push(p);
         }
-        let declared_params: Vec<String> = raw.params.iter().filter_map(|d| d.get("name").and_then(|v| lit(v)).and_then(|l| l.text())).collect();
+        let declared_params: Vec<String> =
+            raw.params.iter().filter_map(|d| d.get("name").and_then(|v| lit(v)).and_then(|l| l.text())).collect();
         let mut params: Vec<ParamSpec> = Vec::new();
         let mut takes_piece = false;
         for a in &raw.args {
@@ -205,7 +221,12 @@ impl Interface {
                     Err(e) => problems.push(e),
                 },
                 // A plain value without a default
-                (None, true) if !declared_params.contains(&a.name) => problems.push(format!("{}: a parameter needs a default (`{}: {} = …`)", a.name, a.name, ann.unwrap_or(""))),
+                (None, true) if !declared_params.contains(&a.name) => problems.push(format!(
+                    "{}: a parameter needs a default (`{}: {} = …`)",
+                    a.name,
+                    a.name,
+                    ann.unwrap_or("")
+                )),
                 (None, true) => {}
                 // An array: an input (optional when it defaults to None)
                 (d, false) => {
@@ -293,7 +314,9 @@ impl Interface {
             });
             match ty {
                 Some(t) => outputs.push(PortSpec::new(t.as_str(), t.as_str())),
-                None if raw.returns.is_none() => outputs.push(PortSpec::new(opts.default_type.as_str(), opts.default_type.as_str())),
+                None if raw.returns.is_none() => {
+                    outputs.push(PortSpec::new(opts.default_type.as_str(), opts.default_type.as_str()))
+                }
                 None => {}
             }
         }
@@ -317,9 +340,19 @@ impl Interface {
     /// What changed from `before` to `self`, one line each (for the confirmation).
     pub fn changes_from(&self, before: &Interface) -> Vec<String> {
         let mut out = Vec::new();
-        let ports = |v: &[PortSpec]| v.iter().map(|p| (p.name.clone(), format!("{}{}", p.ty, if p.optional { " (optional)" } else { "" }))).collect::<BTreeMap<_, _>>();
-        let params = |v: &[ParamSpec]| v.iter().map(|p| (p.name.clone(), serde_json::to_string(p).unwrap_or_default())).collect::<BTreeMap<_, _>>();
-        for (what, a, b) in [("input", ports(&before.inputs), ports(&self.inputs)), ("output", ports(&before.outputs), ports(&self.outputs)), ("parameter", params(&before.params), params(&self.params))] {
+        let ports = |v: &[PortSpec]| {
+            v.iter()
+                .map(|p| (p.name.clone(), format!("{}{}", p.ty, if p.optional { " (optional)" } else { "" })))
+                .collect::<BTreeMap<_, _>>()
+        };
+        let params = |v: &[ParamSpec]| {
+            v.iter().map(|p| (p.name.clone(), serde_json::to_string(p).unwrap_or_default())).collect::<BTreeMap<_, _>>()
+        };
+        for (what, a, b) in [
+            ("input", ports(&before.inputs), ports(&self.inputs)),
+            ("output", ports(&before.outputs), ports(&self.outputs)),
+            ("parameter", params(&before.params), params(&self.params)),
+        ] {
             for (k, v) in &b {
                 match a.get(k) {
                     None => out.push(format!("new {what} {k}")),
@@ -343,12 +376,20 @@ impl Interface {
 
 fn is_scalar(annotation: &str) -> bool {
     let a = annotation.trim_start_matches("typing.");
-    matches!(a, "float" | "int" | "bool" | "str") || a.starts_with("Literal[") || a.starts_with("Optional[float") || a.starts_with("Optional[int")
+    matches!(a, "float" | "int" | "bool" | "str")
+        || a.starts_with("Literal[")
+        || a.starts_with("Optional[float")
+        || a.starts_with("Optional[int")
 }
 
 /// `name = 3 (lo..hi) unit` — a parameter from its default and annotation.
 fn param_from(name: &str, default: &Lit, annotation: Option<&str>) -> Result<ParamSpec, String> {
-    if let Some(choices) = annotation.and_then(|a| a.trim_start_matches("typing.").strip_prefix("Literal[")).and_then(|r| r.strip_suffix(']')).and_then(|inner| lit(&format!("[{inner}]"))).and_then(|l| l.texts()) {
+    if let Some(choices) = annotation
+        .and_then(|a| a.trim_start_matches("typing.").strip_prefix("Literal["))
+        .and_then(|r| r.strip_suffix(']'))
+        .and_then(|inner| lit(&format!("[{inner}]")))
+        .and_then(|l| l.texts())
+    {
         let mut p = ParamSpec::choice(name, &choices.iter().map(String::as_str).collect::<Vec<_>>());
         if let Some(d) = default.text() {
             p.default = ParamValue::Text(d);
@@ -426,8 +467,13 @@ pub fn lit(text: &str) -> Option<Lit> {
         "False" => return Some(Lit::Bool(false)),
         _ => {}
     }
-    if let Some(inner) = t.strip_prefix('[').and_then(|r| r.strip_suffix(']')).or_else(|| t.strip_prefix('(').and_then(|r| r.strip_suffix(')'))) {
-        let items: Option<Vec<Lit>> = split_top(inner, ',').iter().filter(|s| !s.trim().is_empty()).map(|s| lit(s)).collect();
+    if let Some(inner) = t
+        .strip_prefix('[')
+        .and_then(|r| r.strip_suffix(']'))
+        .or_else(|| t.strip_prefix('(').and_then(|r| r.strip_suffix(')')))
+    {
+        let items: Option<Vec<Lit>> =
+            split_top(inner, ',').iter().filter(|s| !s.trim().is_empty()).map(|s| lit(s)).collect();
         return items.map(Lit::List);
     }
     for q in ['"', '\''] {
@@ -519,7 +565,9 @@ fn decl(args: &str, order: &[&str]) -> BTreeMap<String, String> {
             continue;
         }
         // `name=value`, but not `==` and not an `=` inside a string
-        let eq = a.find('=').filter(|i| a[..*i].chars().all(|c| c.is_alphanumeric() || c == '_' || c == ' ') && !a[*i + 1..].starts_with('='));
+        let eq = a.find('=').filter(|i| {
+            a[..*i].chars().all(|c| c.is_alphanumeric() || c == '_' || c == ' ') && !a[*i + 1..].starts_with('=')
+        });
         match eq {
             Some(i) => {
                 out.insert(a[..i].trim().to_string(), a[i + 1..].trim().to_string());
@@ -578,11 +626,20 @@ fn read_header(text: &str, language: Language, opts: &Options, raw: &mut RawSign
     for line in text.lines() {
         let Some(comment) = line.trim_start().strip_prefix(language.comment()) else { continue };
         let comment = comment.trim();
-        let Some(rest) = opts.aliases.iter().find_map(|a| comment.strip_prefix(a.as_str()).and_then(|r| r.strip_prefix(':'))) else { continue };
+        let Some(rest) =
+            opts.aliases.iter().find_map(|a| comment.strip_prefix(a.as_str()).and_then(|r| r.strip_prefix(':')))
+        else {
+            continue;
+        };
         any = true;
         let rest = rest.trim();
         let op = raw.op.get_or_insert_with(BTreeMap::new);
-        if let Some((k, v)) = rest.split_once('=').filter(|(k, _)| matches!(k.trim(), "name" | "family" | "description" | "halo" | "before" | "after" | "node" | "command" | "hint" | "args")) {
+        if let Some((k, v)) = rest.split_once('=').filter(|(k, _)| {
+            matches!(
+                k.trim(),
+                "name" | "family" | "description" | "halo" | "before" | "after" | "node" | "command" | "hint" | "args"
+            )
+        }) {
             let (k, v) = (k.trim(), v.trim());
             match k {
                 "halo" | "before" | "after" => {
@@ -614,7 +671,11 @@ fn read_header(text: &str, language: Language, opts: &Options, raw: &mut RawSign
             let mut words = t.split_whitespace();
             let ty = words.next().unwrap_or("");
             let optional = words.any(|w| w == "optional");
-            raw.inputs.push(BTreeMap::from([("name".to_string(), q(n)), ("type".to_string(), q(ty)), ("optional".to_string(), if optional { "True".into() } else { "False".into() })]));
+            raw.inputs.push(BTreeMap::from([
+                ("name".to_string(), q(n)),
+                ("type".to_string(), q(ty)),
+                ("optional".to_string(), if optional { "True".into() } else { "False".into() }),
+            ]));
         } else if let Some(r) = rest.strip_prefix("output") {
             let r = r.trim();
             let (n, t) = r.split_once(':').unwrap_or((r, r));
@@ -650,7 +711,11 @@ fn read_header(text: &str, language: Language, opts: &Options, raw: &mut RawSign
             raw.params.push(d);
         }
     }
-    if raw.op.as_ref().is_some_and(BTreeMap::is_empty) && raw.inputs.is_empty() && raw.outputs.is_empty() && raw.params.is_empty() {
+    if raw.op.as_ref().is_some_and(BTreeMap::is_empty)
+        && raw.inputs.is_empty()
+        && raw.outputs.is_empty()
+        && raw.params.is_empty()
+    {
         raw.op = Some(BTreeMap::new());
     }
     any
@@ -704,7 +769,13 @@ fn read_decorated(text: &str, opts: &Options) -> Option<RawSignature> {
         }
         if is_op {
             if let Some(def) = read_def_at(&rest) {
-                return Some(RawSignature { function: def.function, args: def.args, returns: def.returns, doc: def.doc, ..raw });
+                return Some(RawSignature {
+                    function: def.function,
+                    args: def.args,
+                    returns: def.returns,
+                    doc: def.doc,
+                    ..raw
+                });
             }
         }
         i = j.max(i + 1);
@@ -907,7 +978,10 @@ pub fn run(inputs: &Inputs, params: &Params) -> Result<Array, String> { todo!() 
         assert_eq!(lit("'a,b'"), Some(Lit::Str("a,b".into())));
         assert_eq!(lit("[\"x\", 'y']"), Some(Lit::List(vec![Lit::Str("x".into()), Lit::Str("y".into())])));
         assert_eq!(lit("np.pi"), None);
-        assert_eq!(split_top(r#"a: Literal["x", "y"] = "x", b=(1, 2)"#, ','), [r#"a: Literal["x", "y"] = "x""#, "b=(1, 2)"]);
+        assert_eq!(
+            split_top(r#"a: Literal["x", "y"] = "x", b=(1, 2)"#, ','),
+            [r#"a: Literal["x", "y"] = "x""#, "b=(1, 2)"]
+        );
         assert_eq!(pretty("local_contrast_boost"), "Local contrast boost");
     }
 }

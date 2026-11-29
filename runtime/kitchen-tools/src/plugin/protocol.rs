@@ -77,6 +77,9 @@ mod tests {
         let e = Event::Progress { stage: "encoding".into(), fraction: Some(0.5) };
         assert!(!e.line().contains('\n'));
         assert_eq!(serde_json::from_str::<Event>(&e.line()).unwrap(), e);
-        assert_eq!(serde_json::from_str::<Event>(r#"{"event":"done","result":{"n":3}}"#).unwrap(), Event::Done { result: serde_json::json!({"n": 3}) });
+        assert_eq!(
+            serde_json::from_str::<Event>(r#"{"event":"done","result":{"n":3}}"#).unwrap(),
+            Event::Done { result: serde_json::json!({"n": 3}) }
+        );
     }
 }

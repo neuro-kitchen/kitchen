@@ -11,13 +11,20 @@ use kitchen_client::{Answer, Caller, Job, Local, Produced, Request, Runner, Runt
 use kitchen_contract::{Catalog, Type};
 use kitchen_network::auth::{Authority, ClientIdentity};
 use kitchen_network::pair::{ClientPairing, PairReply, Permission};
-use kitchen_server::{Http, Remote, RemoteOptions, Server, ServerOptions, CALL_PATH, PAIR_FINISH_PATH, PAIR_START_PATH};
+use kitchen_server::{
+    CALL_PATH, Http, PAIR_FINISH_PATH, PAIR_START_PATH, Remote, RemoteOptions, Server, ServerOptions,
+};
 use prost::Message;
 
 struct Nothing;
 
 impl Runner for Nothing {
-    fn run(&self, _: &Job, _: &kitchen_client::Cancel, _: &mut dyn FnMut(usize, usize)) -> Result<Vec<Produced>, String> {
+    fn run(
+        &self,
+        _: &Job,
+        _: &kitchen_client::Cancel,
+        _: &mut dyn FnMut(usize, usize),
+    ) -> Result<Vec<Produced>, String> {
         Err("nothing to run".into())
     }
 }
@@ -40,8 +47,12 @@ fn serve(dir: &std::path::Path, authority: Arc<Authority>, http: Http) -> (Remot
     std::thread::spawn(move || {
         let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
         rt.block_on(async move {
-            let server = Server::bind(ServerOptions { http, ..ServerOptions::loopback("test") }, authority, runtime).unwrap();
-            let options = RemoteOptions { url: server.url("127.0.0.1").unwrap(), certificate_sha256: server.serve_info().certificate_sha256.clone() };
+            let server =
+                Server::bind(ServerOptions { http, ..ServerOptions::loopback("test") }, authority, runtime).unwrap();
+            let options = RemoteOptions {
+                url: server.url("127.0.0.1").unwrap(),
+                certificate_sha256: server.serve_info().certificate_sha256.clone(),
+            };
             tx.send((options, server.http_url("localhost").unwrap().unwrap_or_default())).unwrap();
             server.run().await;
         });
@@ -75,14 +86,24 @@ fn a_computer_comes_in_by_its_certificate_over_webtransport() {
     assert!(Remote::connect_with_certificate(&options, &lab).is_err());
 }
 
-async fn post(stream: impl hyper::rt::Read + hyper::rt::Write + Unpin + Send + 'static, http2: bool, path: &str, content_type: &str, token: Option<&str>, body: Vec<u8>) -> (hyper::StatusCode, hyper::HeaderMap, Bytes) {
-    let mut builder = hyper::Request::post(format!("https://localhost{path}")).header("content-type", content_type).header("host", "localhost");
+async fn post(
+    stream: impl hyper::rt::Read + hyper::rt::Write + Unpin + Send + 'static,
+    http2: bool,
+    path: &str,
+    content_type: &str,
+    token: Option<&str>,
+    body: Vec<u8>,
+) -> (hyper::StatusCode, hyper::HeaderMap, Bytes) {
+    let mut builder = hyper::Request::post(format!("https://localhost{path}"))
+        .header("content-type", content_type)
+        .header("host", "localhost");
     if let Some(token) = token {
         builder = builder.header("authorization", format!("Bearer {token}"));
     }
     let request = builder.body(Full::new(Bytes::from(body))).unwrap();
     let response = if http2 {
-        let (mut sender, connection) = hyper::client::conn::http2::handshake(TokioExecutor::new(), stream).await.unwrap();
+        let (mut sender, connection) =
+            hyper::client::conn::http2::handshake(TokioExecutor::new(), stream).await.unwrap();
         tokio::spawn(connection);
         sender.send_request(request).await.unwrap()
     } else {
@@ -113,9 +134,17 @@ async fn a_computer_comes_in_by_its_certificate_over_grpc() {
     let connect = |client: Option<&ClientIdentity>| {
         let mut roots = rustls::RootCertStore::empty();
         roots.add(rustls::pki_types::CertificateDer::from(authority.ca_certificate().to_vec())).unwrap();
-        let builder = rustls::ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider())).with_safe_default_protocol_versions().unwrap().with_root_certificates(roots);
+        let builder = rustls::ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+            .with_safe_default_protocol_versions()
+            .unwrap()
+            .with_root_certificates(roots);
         let mut config = match client {
-            Some(i) => builder.with_client_auth_cert(vec![i.certificate.clone().into()], rustls::pki_types::PrivateKeyDer::Pkcs8(i.private_key.clone().into())).unwrap(),
+            Some(i) => builder
+                .with_client_auth_cert(
+                    vec![i.certificate.clone().into()],
+                    rustls::pki_types::PrivateKeyDer::Pkcs8(i.private_key.clone().into()),
+                )
+                .unwrap(),
             None => builder.with_no_client_auth(),
         };
         config.alpn_protocols = vec![b"h2".to_vec()];
@@ -127,12 +156,21 @@ async fn a_computer_comes_in_by_its_certificate_over_grpc() {
     };
 
     // No token: the certificate says who
-    let (status, headers, body) = post(connect(Some(&lab)).await, true, CALL_PATH, "application/grpc", None, grpc(&Request::RunCancel { run: "run-0".into() })).await;
+    let (status, headers, body) = post(
+        connect(Some(&lab)).await,
+        true,
+        CALL_PATH,
+        "application/grpc",
+        None,
+        grpc(&Request::RunCancel { run: "run-0".into() }),
+    )
+    .await;
     assert_eq!(status, hyper::StatusCode::OK, "{headers:?}");
     assert!(matches!(kitchen_wire::parse_answer(&body[5..]).unwrap(), Err(RuntimeError::NotFound(_))));
 
     // Neither a certificate nor a token
-    let (_, headers, _) = post(connect(None).await, true, CALL_PATH, "application/grpc", None, grpc(&Request::Types)).await;
+    let (_, headers, _) =
+        post(connect(None).await, true, CALL_PATH, "application/grpc", None, grpc(&Request::Types)).await;
     assert_eq!(headers["grpc-status"], "16");
 }
 
@@ -146,25 +184,39 @@ async fn a_page_pairs_over_plain_http_then_calls_with_its_token() {
     let tcp = || async { TokioIo::new(tokio::net::TcpStream::connect(addr.clone()).await.unwrap()) };
 
     let (pairing, hello) = ClientPairing::start(&code.display(), "tablet").unwrap();
-    let (status, _, body) = post(tcp().await, false, PAIR_START_PATH, "application/json", None, serde_json::to_vec(&hello).unwrap()).await;
+    let (status, _, body) =
+        post(tcp().await, false, PAIR_START_PATH, "application/json", None, serde_json::to_vec(&hello).unwrap()).await;
     assert_eq!(status, hyper::StatusCode::OK);
     let started: serde_json::Value = serde_json::from_slice(&body).unwrap();
     let reply: PairReply = serde_json::from_value(started["reply"].clone()).unwrap();
     let (waiting, proof) = pairing.token(reply).unwrap();
     let finish = serde_json::json!({ "pairing": started["pairing"], "proof": proof });
-    let (status, _, body) = post(tcp().await, false, PAIR_FINISH_PATH, "application/json", None, serde_json::to_vec(&finish).unwrap()).await;
+    let (status, _, body) =
+        post(tcp().await, false, PAIR_FINISH_PATH, "application/json", None, serde_json::to_vec(&finish).unwrap())
+            .await;
     assert_eq!(status, hyper::StatusCode::OK);
     let paired = waiting.finish(serde_json::from_slice(&body).unwrap()).unwrap();
     assert_eq!(paired.permission, Permission::Read);
 
     // Its token works; the pairing cannot be finished twice
-    let (_, _, body) = post(tcp().await, false, CALL_PATH, "application/proto", Some(&paired.token), kitchen_wire::encode_request(&Caller::new("x", "page"), &Request::Types).encode_to_vec()).await;
+    let (_, _, body) = post(
+        tcp().await,
+        false,
+        CALL_PATH,
+        "application/proto",
+        Some(&paired.token),
+        kitchen_wire::encode_request(&Caller::new("x", "page"), &Request::Types).encode_to_vec(),
+    )
+    .await;
     assert!(matches!(kitchen_wire::parse_answer(&body).unwrap(), Ok(Answer::Types { .. })));
-    let (status, _, _) = post(tcp().await, false, PAIR_FINISH_PATH, "application/json", None, serde_json::to_vec(&finish).unwrap()).await;
+    let (status, _, _) =
+        post(tcp().await, false, PAIR_FINISH_PATH, "application/json", None, serde_json::to_vec(&finish).unwrap())
+            .await;
     assert_eq!(status, hyper::StatusCode::NOT_FOUND);
 
     // A wrong code is refused at the start
     let (_, wrong) = ClientPairing::start("00-0000-0000", "eve").unwrap();
-    let (status, _, _) = post(tcp().await, false, PAIR_START_PATH, "application/json", None, serde_json::to_vec(&wrong).unwrap()).await;
+    let (status, _, _) =
+        post(tcp().await, false, PAIR_START_PATH, "application/json", None, serde_json::to_vec(&wrong).unwrap()).await;
     assert_eq!(status, hyper::StatusCode::FORBIDDEN);
 }

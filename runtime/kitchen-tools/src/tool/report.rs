@@ -30,7 +30,10 @@ impl RunReport {
                 return Err(format!("{}: no output port {}", operation.name, out.name));
             };
             if port.ty != out.ty || port.format != out.format {
-                return Err(format!("{}.{}: wrote {} in {}, declared {} in {}", operation.name, out.name, out.ty, out.format, port.ty, port.format));
+                return Err(format!(
+                    "{}.{}: wrote {} in {}, declared {} in {}",
+                    operation.name, out.name, out.ty, out.format, port.ty, port.format
+                ));
             }
             if !out.path.starts_with(output_dir) {
                 return Err(format!(

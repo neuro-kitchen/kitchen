@@ -25,9 +25,9 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use crate::Script;
 use crate::interface::Interface;
 use crate::probe::ProbeResult;
-use crate::Script;
 
 /// What a confirmation is bound to, if anything.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -102,8 +102,12 @@ impl Status {
             Status::Failed { error, line: None } => format!("Does not load: {error}"),
             Status::Mismatch(m) => format!("Runs differently from what it says: {}", m.join("; ")),
             Status::Checked { changes: None } => "Checked".into(),
-            Status::Checked { changes: Some(c) } if c.is_empty() => "Edited since you confirmed it; its inputs and settings are the same. Confirm again".into(),
-            Status::Checked { changes: Some(c) } => format!("Changed since you confirmed it: {}. Confirm again", c.join(", ")),
+            Status::Checked { changes: Some(c) } if c.is_empty() => {
+                "Edited since you confirmed it; its inputs and settings are the same. Confirm again".into()
+            }
+            Status::Checked { changes: Some(c) } => {
+                format!("Changed since you confirmed it: {}. Confirm again", c.join(", "))
+            }
             Status::Confirmed => "Confirmed".into(),
         }
     }
@@ -135,8 +139,12 @@ impl Approvals {
     /// The confirmations saved at `path` (none if it does not exist yet).
     pub fn load(path: &Path) -> std::io::Result<Self> {
         let file: File = match std::fs::read_to_string(path) {
-            Ok(text) => serde_json::from_str(&text).map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, format!("{}: {e}", path.display())))?,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => File { policy: ConfirmPolicy::default(), scripts: BTreeMap::new() },
+            Ok(text) => serde_json::from_str(&text).map_err(|e| {
+                std::io::Error::new(std::io::ErrorKind::InvalidData, format!("{}: {e}", path.display()))
+            })?,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                File { policy: ConfirmPolicy::default(), scripts: BTreeMap::new() }
+            }
             Err(e) => return Err(e),
         };
         Ok(Self { path: Some(path.to_path_buf()), policy: file.policy, by_script: file.scripts })
@@ -148,7 +156,8 @@ impl Approvals {
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir)?;
         }
-        let text = serde_json::to_string_pretty(&File { policy: self.policy, scripts: self.by_script.clone() }).map_err(std::io::Error::other)?;
+        let text = serde_json::to_string_pretty(&File { policy: self.policy, scripts: self.by_script.clone() })
+            .map_err(std::io::Error::other)?;
         std::fs::write(path, text + "\n")
     }
 
@@ -163,7 +172,11 @@ impl Approvals {
 
     /// Where `script` stands, given the probe of its current version (if run).
     pub fn status(&self, script: &Script, probe: Option<&ProbeResult>) -> Status {
-        let Some(interface) = &script.interface else { return Status::Unreadable(vec!["no operation: decorate a function with @op, or add `kitchen:` header lines".into()]) };
+        let Some(interface) = &script.interface else {
+            return Status::Unreadable(vec![
+                "no operation: decorate a function with @op, or add `kitchen:` header lines".into(),
+            ]);
+        };
         if !script.problems.is_empty() {
             return Status::Unreadable(script.problems.clone());
         }
@@ -196,7 +209,12 @@ impl Approvals {
 
     /// Confirms `script` as it is now, by `by`. Refused unless it is checked (a passing probe of
     /// this version).
-    pub fn confirm(&mut self, script: &Script, probe: Option<&ProbeResult>, by: impl Into<String>) -> Result<(), String> {
+    pub fn confirm(
+        &mut self,
+        script: &Script,
+        probe: Option<&ProbeResult>,
+        by: impl Into<String>,
+    ) -> Result<(), String> {
         match self.status(script, probe) {
             Status::Checked { .. } | Status::Confirmed => {}
             other => return Err(other.line()),
@@ -241,7 +259,8 @@ mod tests {
         let checked = a.status(&s, Some(&passed(&s)));
         assert!(a.can_run(&checked) && checked.can_preview());
         assert_eq!(checked.line(), "Checked");
-        let failed = ProbeResult { hash: s.hash.clone(), ok: false, error: Some("SyntaxError".into()), ..Default::default() };
+        let failed =
+            ProbeResult { hash: s.hash.clone(), ok: false, error: Some("SyntaxError".into()), ..Default::default() };
         assert!(!a.can_run(&a.status(&s, Some(&failed))));
     }
 
@@ -264,7 +283,10 @@ mod tests {
         assert_eq!(a.status(&body, Some(&passed(&body))), Status::Checked { changes: Some(vec![]) });
         // An interface edit says what changed
         let wider = script(&V1.replace("amount: float = 1.0", "amount: float = 1.0, radius: int = 2"));
-        assert_eq!(a.status(&wider, Some(&passed(&wider))), Status::Checked { changes: Some(vec!["new parameter radius".into()]) });
+        assert_eq!(
+            a.status(&wider, Some(&passed(&wider))),
+            Status::Checked { changes: Some(vec!["new parameter radius".into()]) }
+        );
     }
 
     #[test]
@@ -275,14 +297,23 @@ mod tests {
         let body = script(&V1.replace("return image", "return image * 1"));
         assert_eq!(a.status(&body, Some(&passed(&body))), Status::Confirmed);
         let wider = script(&V1.replace("1.0", "2.0"));
-        assert!(matches!(a.status(&wider, Some(&passed(&wider))), Status::Checked { .. }), "a new default is an interface change");
+        assert!(
+            matches!(a.status(&wider, Some(&passed(&wider))), Status::Checked { .. }),
+            "a new default is an interface change"
+        );
     }
 
     #[test]
     fn failures_and_mismatches_block_confirmation_and_saves_round_trip() {
         let mut a = Approvals::new();
         let s = script(V1);
-        let failed = ProbeResult { hash: s.hash.clone(), ok: false, error: Some("ImportError: scipy".into()), line: Some(1), ..Default::default() };
+        let failed = ProbeResult {
+            hash: s.hash.clone(),
+            ok: false,
+            error: Some("ImportError: scipy".into()),
+            line: Some(1),
+            ..Default::default()
+        };
         assert_eq!(a.status(&s, Some(&failed)).line(), "Does not load (line 1): ImportError: scipy");
         assert!(a.confirm(&s, Some(&failed), "ana").is_err());
         let differs = ProbeResult { mismatches: vec!["as it runs, parameter amount changed".into()], ..passed(&s) };

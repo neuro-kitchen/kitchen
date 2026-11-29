@@ -6,8 +6,8 @@ use std::rc::Rc;
 use gpui_kit::component::h_flex;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, Bounds, DispatchPhase, InteractiveElement as _, IntoElement, MouseButton, MouseMoveEvent, MouseUpEvent, ParentElement as _, Pixels,
-    SharedString, Styled as _, TestSupportExt as _, Window, canvas, div, px, relative,
+    App, Bounds, DispatchPhase, InteractiveElement as _, IntoElement, MouseButton, MouseMoveEvent, MouseUpEvent,
+    ParentElement as _, Pixels, SharedString, Styled as _, TestSupportExt as _, Window, canvas, div, px, relative,
 };
 
 use crate::theme::{self, color};
@@ -29,13 +29,20 @@ const THUMB: f32 = 12.;
 /// value; a drag follows the pointer (even off the track) and ends on release, when `on_change`
 /// gets `true`. It keeps no state: the caller holds the value, and `id` (owned, unique in the
 /// window) names the drag in progress. The track's element id is `{id}-track`.
-pub fn slider(id: impl Into<String>, value: f32, (min, max): (f32, f32), fmt: impl Fn(f32) -> String, on_change: impl Fn(f32, bool, &mut Window, &mut App) + 'static) -> impl IntoElement {
+pub fn slider(
+    id: impl Into<String>,
+    value: f32,
+    (min, max): (f32, f32),
+    fmt: impl Fn(f32) -> String,
+    on_change: impl Fn(f32, bool, &mut Window, &mut App) + 'static,
+) -> impl IntoElement {
     let on_change: OnSlide = Rc::new(on_change);
     let id: String = id.into();
     let t = ((value - min) / (max - min).max(1e-12)).clamp(0.0, 1.0);
     let active = SLIDING.with(|s| s.borrow().as_ref().is_some_and(|(k, _, _)| *k == id));
     let bounds = Rc::new(Cell::new(Bounds::<Pixels>::default()));
-    let to_value = move |x: f32, left: f32, width: f32| min + ((x - left) / width.max(1.0)).clamp(0.0, 1.0) * (max - min);
+    let to_value =
+        move |x: f32, left: f32, width: f32| min + ((x - left) / width.max(1.0)).clamp(0.0, 1.0) * (max - min);
     // While dragging, the window's pointer events drive it
     let (b1, id1, ch1) = (bounds.clone(), id.clone(), on_change.clone());
     let listener = canvas(
@@ -49,7 +56,9 @@ pub fn slider(id: impl Into<String>, value: f32, (min, max): (f32, f32), fmt: im
                 if phase != DispatchPhase::Bubble {
                     return;
                 }
-                let Some((_, left, width)) = SLIDING.with(|s| s.borrow().clone()).filter(|(k, _, _)| *k == id) else { return };
+                let Some((_, left, width)) = SLIDING.with(|s| s.borrow().clone()).filter(|(k, _, _)| *k == id) else {
+                    return;
+                };
                 if e.pressed_button != Some(MouseButton::Left) {
                     SLIDING.with(|s| *s.borrow_mut() = None);
                     ch(to_value(e.position.x.as_f32(), left, width), true, window, cx);
@@ -91,7 +100,9 @@ pub fn slider(id: impl Into<String>, value: f32, (min, max): (f32, f32), fmt: im
         })
         // The track, its filled part (a mark: ≥ 3:1 on the panel), the thumb
         .child(div().absolute().left_0().right_0().top(px(bar_top)).h(px(4.)).rounded_full().bg(color::control()))
-        .child(div().absolute().left_0().top(px(bar_top)).h(px(4.)).w(relative(t)).rounded_full().bg(color::accent_mark()))
+        .child(
+            div().absolute().left_0().top(px(bar_top)).h(px(4.)).w(relative(t)).rounded_full().bg(color::accent_mark()),
+        )
         .child(
             div()
                 .absolute()

@@ -27,10 +27,17 @@ impl Sequence {
             .map_err(|e| VideoError::io(dir, e))?
             .flatten()
             .map(|e| e.path())
-            .filter(|p| p.extension().and_then(|e| e.to_str()).is_some_and(|e| EXTENSIONS.contains(&e.to_ascii_lowercase().as_str())))
+            .filter(|p| {
+                p.extension()
+                    .and_then(|e| e.to_str())
+                    .is_some_and(|e| EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()))
+            })
             .collect();
         files.sort_by(|a, b| natural_key(a).cmp(&natural_key(b)));
-        let first = files.first().ok_or_else(|| VideoError::Unsupported { path: dir.to_path_buf(), hint: "no PNG, JPEG or TIFF frames in this folder".into() })?;
+        let first = files.first().ok_or_else(|| VideoError::Unsupported {
+            path: dir.to_path_buf(),
+            hint: "no PNG, JPEG or TIFF frames in this folder".into(),
+        })?;
         let (width, height) = image::image_dimensions(first).map_err(|e| VideoError::io(first, e))?;
         let times = match read_timestamps(&dir.join(TIMESTAMPS))? {
             Some(t) if t.len() == files.len() => FrameTimes::from_times(t),
@@ -43,7 +50,10 @@ impl Sequence {
             None => FrameTimes::constant(files.len(), rate.unwrap_or(30.0), 0.0),
         };
         let ext = first.extension().and_then(|e| e.to_str()).unwrap_or("").to_uppercase();
-        Ok(Self { info: VideoInfo { path: dir.to_path_buf(), width, height, times, format: format!("{ext} sequence") }, files })
+        Ok(Self {
+            info: VideoInfo { path: dir.to_path_buf(), width, height, times, format: format!("{ext} sequence") },
+            files,
+        })
     }
 }
 
@@ -56,7 +66,13 @@ impl VideoSource for Sequence {
         let path = self.files.get(index).ok_or(VideoError::NoFrame { index, frames: self.files.len() })?;
         let image = image::open(path).map_err(|e| VideoError::io(path, e))?.into_rgba8();
         let (width, height) = image.dimensions();
-        Ok(Frame { index, time: self.info.times.time(index).unwrap_or(0.0), width, height, rgba: Arc::new(image.into_raw()) })
+        Ok(Frame {
+            index,
+            time: self.info.times.time(index).unwrap_or(0.0),
+            width,
+            height,
+            rgba: Arc::new(image.into_raw()),
+        })
     }
 }
 
@@ -70,7 +86,12 @@ fn read_timestamps(path: &Path) -> VideoResult<Option<Vec<f64>>> {
         match last.parse::<f64>() {
             Ok(t) => out.push(t),
             Err(_) if i == 0 || line.trim().is_empty() => {}
-            Err(_) => return Err(VideoError::Unsupported { path: path.to_path_buf(), hint: format!("line {}: not a time in seconds", i + 1) }),
+            Err(_) => {
+                return Err(VideoError::Unsupported {
+                    path: path.to_path_buf(),
+                    hint: format!("line {}: not a time in seconds", i + 1),
+                });
+            }
         }
     }
     Ok(Some(out))
@@ -106,7 +127,9 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         for i in [1, 2, 10] {
-            image::RgbImage::from_pixel(4, 3, image::Rgb([i as u8, 0, 0])).save(dir.join(format!("frame_{i}.png"))).unwrap();
+            image::RgbImage::from_pixel(4, 3, image::Rgb([i as u8, 0, 0]))
+                .save(dir.join(format!("frame_{i}.png")))
+                .unwrap();
         }
         let mut s = Sequence::open(&dir, Some(100.0)).unwrap();
         assert_eq!((s.info().width, s.info().height, s.info().frames()), (4, 3, 3));

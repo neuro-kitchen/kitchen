@@ -100,7 +100,10 @@ impl Catalog {
     /// The ops a screen's offers can run: every required input filled by one of `offers` (the
     /// runtime's `ops` with `fillable_by`, [standard §6.1](../../../standard/spec/06-runtime-api.md)).
     pub fn fillable_by(&self, offers: &[Type]) -> Vec<&OpSpec> {
-        self.specs.values().filter(|s| s.inputs.iter().filter(|p| !p.optional).all(|p| offers.iter().any(|o| o.feeds(&p.ty)))).collect()
+        self.specs
+            .values()
+            .filter(|s| s.inputs.iter().filter(|p| !p.optional).all(|p| offers.iter().any(|o| o.feeds(&p.ty))))
+            .collect()
     }
 
     /// The operations whose title, id, family or line contains every word of `query` (case
@@ -125,16 +128,39 @@ mod tests {
 
     fn catalog() -> Catalog {
         let mut c = Catalog::new(["image", "mask", "table"].map(Type::new));
-        c.add(OpSpec::new("blur", "Gaussian blur").family("Filter").input(PortSpec::new("image", "image")).output(PortSpec::new("image", "image")).param(ParamSpec::number("sigma", 2.0))).unwrap();
-        c.add(OpSpec::new("otsu", "Otsu threshold").family("Threshold").input(PortSpec::new("image", "image")).output(PortSpec::new("mask", "mask"))).unwrap();
-        c.add(OpSpec::new("count", "Count objects").summary("Counts the objects of a mask").input(PortSpec::new("mask", "mask")).output(PortSpec::new("counts", "table"))).unwrap();
+        c.add(
+            OpSpec::new("blur", "Gaussian blur")
+                .family("Filter")
+                .input(PortSpec::new("image", "image"))
+                .output(PortSpec::new("image", "image"))
+                .param(ParamSpec::number("sigma", 2.0)),
+        )
+        .unwrap();
+        c.add(
+            OpSpec::new("otsu", "Otsu threshold")
+                .family("Threshold")
+                .input(PortSpec::new("image", "image"))
+                .output(PortSpec::new("mask", "mask")),
+        )
+        .unwrap();
+        c.add(
+            OpSpec::new("count", "Count objects")
+                .summary("Counts the objects of a mask")
+                .input(PortSpec::new("mask", "mask"))
+                .output(PortSpec::new("counts", "table")),
+        )
+        .unwrap();
         c
     }
 
     #[test]
     fn refuses_unknown_types() {
         let mut c = catalog();
-        let err = c.add(OpSpec::new("hp", "High-pass").input(PortSpec::new("x", "signal")).output(PortSpec::new("x", "signal"))).unwrap_err();
+        let err = c
+            .add(
+                OpSpec::new("hp", "High-pass").input(PortSpec::new("x", "signal")).output(PortSpec::new("x", "signal")),
+            )
+            .unwrap_err();
         assert!(err.contains("signal") && err.contains("image, mask, table"), "{err}");
         assert_eq!(c.len(), 3);
     }
@@ -154,7 +180,9 @@ mod tests {
     #[test]
     fn a_screen_lists_the_ops_its_offers_can_run() {
         let c = catalog();
-        let fill = |offers: &[&str]| -> Vec<String> { c.fillable_by(&offers.iter().map(Type::new).collect::<Vec<_>>()).iter().map(|s| s.id.clone()).collect() };
+        let fill = |offers: &[&str]| -> Vec<String> {
+            c.fillable_by(&offers.iter().map(Type::new).collect::<Vec<_>>()).iter().map(|s| s.id.clone()).collect()
+        };
         assert_eq!(fill(&["image"]), ["blur", "otsu"]);
         assert_eq!(fill(&["mask"]), ["count"]);
         assert!(fill(&["table"]).is_empty());

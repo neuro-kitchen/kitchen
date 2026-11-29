@@ -14,7 +14,6 @@
 //! The manager's Settings page is kitchen-shell's (`plugins_view::PluginsPage`): the runtime
 //! draws nothing.
 
-
 pub mod client;
 pub mod discover;
 pub mod manager;
@@ -72,7 +71,9 @@ impl PluginInfo {
     pub fn compatible(&self) -> Result<(), String> {
         match self.protocol {
             PROTOCOL => Ok(()),
-            p if p > PROTOCOL => Err(format!("{} speaks protocol {p}; this app speaks {PROTOCOL}: update the app", self.name)),
+            p if p > PROTOCOL => {
+                Err(format!("{} speaks protocol {p}; this app speaks {PROTOCOL}: update the app", self.name))
+            }
             p => Err(format!("{} speaks protocol {p}; this app speaks {PROTOCOL}: update the plugin", self.name)),
         }
     }

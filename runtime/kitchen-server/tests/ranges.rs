@@ -16,15 +16,32 @@ use zarrs::storage::ReadableWritableListableStorage;
 struct Segment;
 
 impl Runner for Segment {
-    fn run(&self, job: &Job, _: &kitchen_client::Cancel, _: &mut dyn FnMut(usize, usize)) -> Result<Vec<Produced>, String> {
+    fn run(
+        &self,
+        job: &Job,
+        _: &kitchen_client::Cancel,
+        _: &mut dyn FnMut(usize, usize),
+    ) -> Result<Vec<Produced>, String> {
         let dir = job.out_dir.join("labels.zarr");
-        let store: ReadableWritableListableStorage = Arc::new(zarrs::filesystem::FilesystemStore::new(&dir).map_err(|e| e.to_string())?);
-        zarrs::group::GroupBuilder::new().build(store.clone(), "/").map_err(|e| e.to_string())?.store_metadata().map_err(|e| e.to_string())?;
-        let array = ArrayBuilder::new(vec![64, 96], vec![16, 16], zarrs::array::data_type::uint16(), 0u16).build(store, "/0").map_err(|e| e.to_string())?;
+        let store: ReadableWritableListableStorage =
+            Arc::new(zarrs::filesystem::FilesystemStore::new(&dir).map_err(|e| e.to_string())?);
+        zarrs::group::GroupBuilder::new()
+            .build(store.clone(), "/")
+            .map_err(|e| e.to_string())?
+            .store_metadata()
+            .map_err(|e| e.to_string())?;
+        let array = ArrayBuilder::new(vec![64, 96], vec![16, 16], zarrs::array::data_type::uint16(), 0u16)
+            .build(store, "/0")
+            .map_err(|e| e.to_string())?;
         array.store_metadata().map_err(|e| e.to_string())?;
         let values: Vec<u16> = (0..64u16).flat_map(|y| (0..96u16).map(move |x| 100 * y + x)).collect();
         array.store_array_subset(&array.subset_all(), values).map_err(|e| e.to_string())?;
-        Ok(vec![Produced { name: "labels".into(), path: dir, ty: Type::new("labels"), format: Format::parse("ome-zarr").unwrap() }])
+        Ok(vec![Produced {
+            name: "labels".into(),
+            path: dir,
+            ty: Type::new("labels"),
+            format: Format::parse("ome-zarr").unwrap(),
+        }])
     }
 }
 
@@ -38,7 +55,13 @@ fn a_zarr_result_is_read_by_region_over_webtransport() {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let mut catalog = Catalog::new(["image", "labels"].map(Type::new));
-    catalog.add(OpSpec::new("lucem:segment", "Segment").input(PortSpec::new("image", "image")).output(PortSpec::new("labels", "labels"))).unwrap();
+    catalog
+        .add(
+            OpSpec::new("lucem:segment", "Segment")
+                .input(PortSpec::new("image", "image"))
+                .output(PortSpec::new("labels", "labels")),
+        )
+        .unwrap();
     let local = Arc::new(Local::new("lucem", catalog, &dir, Arc::new(Segment), 2).unwrap());
     let authority = Arc::new(Authority::open_or_create(&dir.join("authority")).unwrap());
     let (_, token) = authority.enroll_token("ana", Permission::Control).unwrap();
@@ -49,7 +72,11 @@ fn a_zarr_result_is_read_by_region_over_webtransport() {
         let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
         rt.block_on(async move {
             let server = Server::bind(ServerOptions::loopback("test"), authority, runtime).unwrap();
-            tx.send(RemoteOptions { url: server.url("127.0.0.1").unwrap(), certificate_sha256: server.serve_info().certificate_sha256.clone() }).unwrap();
+            tx.send(RemoteOptions {
+                url: server.url("127.0.0.1").unwrap(),
+                certificate_sha256: server.serve_info().certificate_sha256.clone(),
+            })
+            .unwrap();
             server.run().await;
         });
     });
@@ -59,8 +86,17 @@ fn a_zarr_result_is_read_by_region_over_webtransport() {
     // Run segment: its labels kept by reference, a Zarr folder
     let image = dir.join("slide.tif");
     std::fs::write(&image, "pixels").unwrap();
-    let filling: BTreeMap<String, Source> = [("image".into(), Source::Path { path: image, ty: Type::new("image"), format: Format::parse("tiff").unwrap() })].into();
-    let record = remote.wait(&me, &remote.run(&me, Target::Op { op: "lucem:segment".into(), params: BTreeMap::new() }, filling).unwrap()).unwrap();
+    let filling: BTreeMap<String, Source> = [(
+        "image".into(),
+        Source::Path { path: image, ty: Type::new("image"), format: Format::parse("tiff").unwrap() },
+    )]
+    .into();
+    let record = remote
+        .wait(
+            &me,
+            &remote.run(&me, Target::Op { op: "lucem:segment".into(), params: BTreeMap::new() }, filling).unwrap(),
+        )
+        .unwrap();
     assert_eq!(record.status, RunStatus::Succeeded);
     let labels = record.outputs["labels"].clone();
 
@@ -77,14 +113,30 @@ fn a_zarr_result_is_read_by_region_over_webtransport() {
 
     // Compressed on the wire, the same elements out
     for compression in ["lz4", "zstd"] {
-        let ask = Request::ResultRange { id: labels.clone(), array: "0".into(), start: vec![0, 0], size: vec![64, 96], compression: compression.into() };
-        let Answer::Region { data, compression: how, .. } = remote.call(&me, ask).unwrap() else { panic!("not a region") };
+        let ask = Request::ResultRange {
+            id: labels.clone(),
+            array: "0".into(),
+            start: vec![0, 0],
+            size: vec![64, 96],
+            compression: compression.into(),
+        };
+        let Answer::Region { data, compression: how, .. } = remote.call(&me, ask).unwrap() else {
+            panic!("not a region")
+        };
         assert_eq!(how, compression);
         assert_eq!(u16s(&data)[96 * 63 + 95], 6395);
     }
 
     // Outside the array; a compression nobody knows
-    assert!(matches!(remote.range(&me, &labels, "0", &[60, 0], &[8, 1]), Err(RuntimeError::Invalid(why)) if why.contains("outside")));
-    let ask = Request::ResultRange { id: labels, array: "0".into(), start: vec![0, 0], size: vec![1, 1], compression: "brotli".into() };
+    assert!(
+        matches!(remote.range(&me, &labels, "0", &[60, 0], &[8, 1]), Err(RuntimeError::Invalid(why)) if why.contains("outside"))
+    );
+    let ask = Request::ResultRange {
+        id: labels,
+        array: "0".into(),
+        start: vec![0, 0],
+        size: vec![1, 1],
+        compression: "brotli".into(),
+    };
     assert!(matches!(remote.call(&me, ask), Err(RuntimeError::Invalid(_))));
 }

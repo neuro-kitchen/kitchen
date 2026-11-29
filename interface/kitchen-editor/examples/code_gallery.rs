@@ -57,7 +57,9 @@ pub fn workspace(registry: &Registry, window: &mut Window, cx: &mut App) -> Enti
     let dir = dir();
     write(&dir);
     let types = ["image", "mask", "labels", "table"].map(String::from).to_vec();
-    let ws = cx.new(|cx| CodeWorkspace::new(dir, types, |_| json!({"image": "slide-01.ome.zarr", "selection": null}), window, cx));
+    let ws = cx.new(|cx| {
+        CodeWorkspace::new(dir, types, |_| json!({"image": "slide-01.ome.zarr", "selection": null}), window, cx)
+    });
     let r = registry.clone();
     let weak = ws.downgrade();
     ws.update(cx, |w, _| w.register(&r, weak.clone()));
@@ -78,7 +80,14 @@ pub fn open(options: WindowOptions, cx: &mut App) -> (AnyWindowHandle, Entity<Sh
     let mut ws = None;
     let (window, shell) = gpui_kit::open_window(options, cx, |window, cx| {
         let code = workspace(&registry, window, cx);
-        let spec = ShellSpec::new("Code", registry.clone(), vec![WorkspaceSpec::new("code", "Code", IconName::SquareTerminal, code.clone()).hint("Scripts as commands and pipeline steps")]);
+        let spec = ShellSpec::new(
+            "Code",
+            registry.clone(),
+            vec![
+                WorkspaceSpec::new("code", "Code", IconName::SquareTerminal, code.clone())
+                    .hint("Scripts as commands and pipeline steps"),
+            ],
+        );
         ws = Some(code);
         cx.new(|cx| Shell::new(spec, window, cx))
     })

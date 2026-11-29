@@ -21,11 +21,23 @@ fn changes_show_what_moved_and_proposals_apply_per_hunk(cx: &mut TestAppContext)
     let events = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
     let ev = events.clone();
     cx.update(|cx| cx.subscribe(&panel, move |_, e: &ChangesEvent, _| ev.borrow_mut().push(e.clone())).detach());
-    cx.update_window(window, |_, window, cx| g.registry.run("project.run_step", Value::Null, window, cx)).unwrap().unwrap();
+    cx.update_window(window, |_, window, cx| g.registry.run("project.run_step", Value::Null, window, cx))
+        .unwrap()
+        .unwrap();
     frame(cx, window);
-    let (session, project) = cx.update(|cx| (panel.read(cx).diff_of("session.json").cloned().unwrap(), panel.read(cx).diff_of("project.json").cloned().unwrap()));
+    let (session, project) = cx.update(|cx| {
+        (
+            panel.read(cx).diff_of("session.json").cloned().unwrap(),
+            panel.read(cx).diff_of("project.json").cloned().unwrap(),
+        )
+    });
     assert!(session.added() > 0 && session.json);
-    let summary: Vec<String> = project.lines.iter().filter(|l| l.kind == kitchen_ui::diff::LineKind::Summary).map(|l| l.text.clone()).collect();
+    let summary: Vec<String> = project
+        .lines
+        .iter()
+        .filter(|l| l.kind == kitchen_ui::diff::LineKind::Summary)
+        .map(|l| l.text.clone())
+        .collect();
     assert_eq!(summary.len(), 1, "the long array is one summary line: {summary:?}");
     assert!(summary[0].contains("2,539") && summary[0].contains("2,712"), "{}", summary[0]);
     let count = cx.update(|cx| panel.read(cx).changed_lines());
@@ -43,7 +55,9 @@ fn changes_show_what_moved_and_proposals_apply_per_hunk(cx: &mut TestAppContext)
     cx.update(|cx| panel.update(cx, |p, cx| p.set_baseline(Baseline::LastSave, cx))).unwrap();
 
     // An agent proposes a change to pipeline.json: hunks reviewed one by one
-    cx.update_window(window, |_, window, cx| g.registry.run("project.propose", Value::Null, window, cx)).unwrap().unwrap();
+    cx.update_window(window, |_, window, cx| g.registry.run("project.propose", Value::Null, window, cx))
+        .unwrap()
+        .unwrap();
     frame(cx, window);
     let view = cx.update(|cx| panel.read(cx).proposal()).expect("a proposal is under review");
     let hunks = cx.update(|cx| view.read(cx).decisions().len());
@@ -55,7 +69,8 @@ fn changes_show_what_moved_and_proposals_apply_per_hunk(cx: &mut TestAppContext)
     }
     let accepted = cx.update(|cx| panel.update(cx, |p, cx| p.apply_proposal(cx))).unwrap();
     assert_eq!(accepted, 1);
-    let written: Value = serde_json::from_str(&std::fs::read_to_string(g.project.join("pipeline.json")).unwrap()).expect("the file is still valid JSON");
+    let written: Value = serde_json::from_str(&std::fs::read_to_string(g.project.join("pipeline.json")).unwrap())
+        .expect("the file is still valid JSON");
     assert_eq!(written["nodes"][0]["sigma"], 1.5, "the accepted hunk is in");
     assert_eq!(written["nodes"].as_array().unwrap().len(), 4, "the rejected node is not");
     assert!(cx.update(|cx| panel.read(cx).proposal().is_none()));

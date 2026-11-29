@@ -74,7 +74,11 @@ impl ExternalEditor {
         } else {
             ("xdg-open", &["{file}"])
         };
-        ExternalEditor { name: "the system's editor".into(), program: program.into(), args: args.iter().map(|a| a.to_string()).collect() }
+        ExternalEditor {
+            name: "the system's editor".into(),
+            program: program.into(),
+            args: args.iter().map(|a| a.to_string()).collect(),
+        }
     }
 
     /// The arguments for `file` at `line` (1-based).
@@ -92,7 +96,9 @@ impl ExternalEditor {
             .stderr(Stdio::null())
             .spawn()
             .map(|_| ())
-            .map_err(|e| format!("{} ({}): {e}. Choose the editor in Settings, or set KITCHEN_EDITOR.", self.name, self.program))
+            .map_err(|e| {
+                format!("{} ({}): {e}. Choose the editor in Settings, or set KITCHEN_EDITOR.", self.name, self.program)
+            })
     }
 }
 
@@ -104,7 +110,11 @@ pub fn resolve(setting: Option<&str>) -> ExternalEditor {
 }
 
 /// [`resolve`] with the environment and the `PATH` given (tests).
-pub fn resolve_with(setting: Option<&str>, env: &dyn Fn(&str) -> Option<String>, on_path: &dyn Fn(&str) -> bool) -> ExternalEditor {
+pub fn resolve_with(
+    setting: Option<&str>,
+    env: &dyn Fn(&str) -> Option<String>,
+    on_path: &dyn Fn(&str) -> bool,
+) -> ExternalEditor {
     if let Some(e) = setting.and_then(ExternalEditor::from_command) {
         return e;
     }
@@ -118,13 +128,18 @@ pub fn resolve_with(setting: Option<&str>, env: &dyn Fn(&str) -> Option<String>,
         let only_program = split_words(&command).len() == 1;
         return if only_program { ExternalEditor::known(&e.program).unwrap_or(e) } else { e };
     }
-    KNOWN.iter().find(|(p, ..)| on_path(p)).and_then(|(p, ..)| ExternalEditor::known(p)).unwrap_or_else(ExternalEditor::system)
+    KNOWN
+        .iter()
+        .find(|(p, ..)| on_path(p))
+        .and_then(|(p, ..)| ExternalEditor::known(p))
+        .unwrap_or_else(ExternalEditor::system)
 }
 
 /// Whether `program` is on the `PATH`.
 pub fn on_path(program: &str) -> bool {
     let Some(paths) = std::env::var_os("PATH") else { return false };
-    let exts: Vec<String> = if cfg!(windows) { vec![".exe".into(), ".cmd".into(), ".bat".into()] } else { vec![String::new()] };
+    let exts: Vec<String> =
+        if cfg!(windows) { vec![".exe".into(), ".cmd".into(), ".bat".into()] } else { vec![String::new()] };
     std::env::split_paths(&paths).any(|dir| exts.iter().any(|ext| dir.join(format!("{program}{ext}")).is_file()))
 }
 
@@ -239,7 +254,10 @@ mod tests {
         assert_eq!(resolve_with(None, &none, &nothing).name, "the system's editor");
         // Quoted program paths stay whole; a command without {file} gets it last
         let e = ExternalEditor::from_command("\"/Applications/My Editor\" --wait").unwrap();
-        assert_eq!((e.program.as_str(), e.args_for(Path::new("x.rs"), 1)), ("/Applications/My Editor", vec!["--wait".to_string(), "x.rs".into()]));
+        assert_eq!(
+            (e.program.as_str(), e.args_for(Path::new("x.rs"), 1)),
+            ("/Applications/My Editor", vec!["--wait".to_string(), "x.rs".into()])
+        );
     }
 
     #[test]

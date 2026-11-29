@@ -16,15 +16,32 @@ use zarrs::storage::ReadableWritableListableStorage;
 struct Segment;
 
 impl Runner for Segment {
-    fn run(&self, job: &Job, _: &kitchen_client::Cancel, _: &mut dyn FnMut(usize, usize)) -> Result<Vec<Produced>, String> {
+    fn run(
+        &self,
+        job: &Job,
+        _: &kitchen_client::Cancel,
+        _: &mut dyn FnMut(usize, usize),
+    ) -> Result<Vec<Produced>, String> {
         let dir = job.out_dir.join("labels.zarr");
-        let store: ReadableWritableListableStorage = Arc::new(zarrs::filesystem::FilesystemStore::new(&dir).map_err(|e| e.to_string())?);
-        zarrs::group::GroupBuilder::new().build(store.clone(), "/").map_err(|e| e.to_string())?.store_metadata().map_err(|e| e.to_string())?;
-        let array = ArrayBuilder::new(vec![64, 96], vec![16, 16], zarrs::array::data_type::uint16(), 0u16).build(store, "/0").map_err(|e| e.to_string())?;
+        let store: ReadableWritableListableStorage =
+            Arc::new(zarrs::filesystem::FilesystemStore::new(&dir).map_err(|e| e.to_string())?);
+        zarrs::group::GroupBuilder::new()
+            .build(store.clone(), "/")
+            .map_err(|e| e.to_string())?
+            .store_metadata()
+            .map_err(|e| e.to_string())?;
+        let array = ArrayBuilder::new(vec![64, 96], vec![16, 16], zarrs::array::data_type::uint16(), 0u16)
+            .build(store, "/0")
+            .map_err(|e| e.to_string())?;
         array.store_metadata().map_err(|e| e.to_string())?;
         let values: Vec<u16> = (0..64u16).flat_map(|y| (0..96u16).map(move |x| 100 * y + x)).collect();
         array.store_array_subset(&array.subset_all(), values).map_err(|e| e.to_string())?;
-        Ok(vec![Produced { name: "labels".into(), path: dir, ty: Type::new("labels"), format: Format::parse("ome-zarr").unwrap() }])
+        Ok(vec![Produced {
+            name: "labels".into(),
+            path: dir,
+            ty: Type::new("labels"),
+            format: Format::parse("ome-zarr").unwrap(),
+        }])
     }
 }
 
@@ -34,10 +51,17 @@ async fn main() {
     let dir = std::env::temp_dir().join(format!("kitchen-web-check-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let mut catalog = Catalog::new(["image", "labels"].map(Type::new));
-    catalog.add(OpSpec::new("lucem:segment", "Segment").input(PortSpec::new("image", "image")).output(PortSpec::new("labels", "labels"))).unwrap();
+    catalog
+        .add(
+            OpSpec::new("lucem:segment", "Segment")
+                .input(PortSpec::new("image", "image"))
+                .output(PortSpec::new("labels", "labels")),
+        )
+        .unwrap();
     let runtime: Arc<dyn Runtime> = Arc::new(Local::new("lucem", catalog, &dir, Arc::new(Segment), 2).unwrap());
     let authority = Arc::new(Authority::open_or_create(&dir.join("authority")).unwrap());
-    let codes: Vec<String> = (0..2).map(|_| authority.new_pairing_code(Permission::Control).unwrap().display()).collect();
+    let codes: Vec<String> =
+        (0..2).map(|_| authority.new_pairing_code(Permission::Control).unwrap().display()).collect();
     let image = dir.join("slide.tif");
     std::fs::write(&image, "pixels").unwrap();
     let options = ServerOptions { web_root: Some(web_root.into()), ..ServerOptions::loopback("web check") };

@@ -172,7 +172,8 @@ impl Palette {
 /// One theme's accent from `base` ([`Palette::from_rgb`]).
 fn derive(base: Hsla, dark: bool) -> Accent {
     let pick = |pair: (u32, u32)| rgb_hsla(if dark { pair.0 } else { pair.1 });
-    let (panel, raised, control, hover) = (pick(neutrals::PANEL), pick(neutrals::RAISED), pick(neutrals::CONTROL), pick(neutrals::HOVER));
+    let (panel, raised, control, hover) =
+        (pick(neutrals::PANEL), pick(neutrals::RAISED), pick(neutrals::CONTROL), pick(neutrals::HOVER));
     // Lighter on dark panels, darker on light ones: the direction that always converges
     let step = if dark { 0.01 } else { -0.01 };
     let start = Hsla { s: if dark { base.s * 0.75 } else { base.s }, a: 1.0, ..base };
@@ -191,7 +192,10 @@ fn derive(base: Hsla, dark: bool) -> Accent {
     let fill = reach(&|c| contrast(c, panel) >= 2.0 && contrast(best_text_on(c), c) >= 4.5);
     let on_fill = best_text_on(fill);
     let fill_hover = Hsla { l: (fill.l + if on_fill.l > 0.5 { -0.06 } else { 0.06 }).clamp(0.0, 1.0), ..fill };
-    let mark = reach(&|c| [panel, raised].iter().all(|b| contrast(c, *b) >= 4.5) && [control, hover].iter().all(|b| contrast(c, *b) >= 3.0));
+    let mark = reach(&|c| {
+        [panel, raised].iter().all(|b| contrast(c, *b) >= 4.5)
+            && [control, hover].iter().all(|b| contrast(c, *b) >= 3.0)
+    });
     Accent { fill: hsla_rgb(fill), fill_hover: hsla_rgb(fill_hover), on_fill: hsla_rgb(on_fill), mark: hsla_rgb(mark) }
 }
 
@@ -228,17 +232,36 @@ mod tests {
     /// checked for every look in `color::tests`); here also: hue kept, fill apart from the panel.
     #[test]
     fn arbitrary_colours_pass_in_both_themes() {
-        let picks = [("pale yellow", 0xfffacd), ("near-black navy", 0x0a1030), ("pure red", 0xff0000), ("white", 0xffffff), ("black", 0x000000), ("lime", 0xc6f26b), ("mid grey", 0x808080)];
+        let picks = [
+            ("pale yellow", 0xfffacd),
+            ("near-black navy", 0x0a1030),
+            ("pure red", 0xff0000),
+            ("white", 0xffffff),
+            ("black", 0x000000),
+            ("lime", 0xc6f26b),
+            ("mid grey", 0x808080),
+        ];
         for (name, rgb) in picks {
             let p = Palette::from_rgb(name, rgb);
             for dark in [true, false] {
                 let a = p.accent(dark);
                 let panel = rgb_hsla(if dark { neutrals::PANEL.0 } else { neutrals::PANEL.1 });
                 let (fill, mark) = (rgb_hsla(a.fill), rgb_hsla(a.mark));
-                assert!(contrast(fill, panel) >= 2.0, "{name} dark={dark}: fill on panel {:.2}:1", contrast(fill, panel));
+                assert!(
+                    contrast(fill, panel) >= 2.0,
+                    "{name} dark={dark}: fill on panel {:.2}:1",
+                    contrast(fill, panel)
+                );
                 assert!(contrast(rgb_hsla(a.on_fill), fill) >= 4.5, "{name} dark={dark}: text on fill");
-                assert!(contrast(rgb_hsla(a.on_fill), rgb_hsla(a.fill_hover)) >= 4.5, "{name} dark={dark}: text on hover");
-                assert!(contrast(mark, panel) >= 4.5, "{name} dark={dark}: mark on panel {:.2}:1", contrast(mark, panel));
+                assert!(
+                    contrast(rgb_hsla(a.on_fill), rgb_hsla(a.fill_hover)) >= 4.5,
+                    "{name} dark={dark}: text on hover"
+                );
+                assert!(
+                    contrast(mark, panel) >= 4.5,
+                    "{name} dark={dark}: mark on panel {:.2}:1",
+                    contrast(mark, panel)
+                );
                 // Hue kept (when the colour has one)
                 let src = rgb_hsla(rgb);
                 if src.s > 0.2 && (0.1..0.9).contains(&fill.l) {

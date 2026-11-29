@@ -21,8 +21,8 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{Disableable as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AppContext as _, Context, Entity, EventEmitter, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Window, div, px,
+    AppContext as _, Context, Entity, EventEmitter, FontWeight, InteractiveElement as _, IntoElement,
+    ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 use kitchen_ui::diff::{ARRAY_SUMMARY, CONTEXT, Diff};
 use kitchen_ui::theme::{self, color};
@@ -89,9 +89,22 @@ impl ChangesPanel {
             .enumerate()
             .map(|(i, path)| {
                 let (current, modified) = read(&path);
-                let name: SharedString = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default().into();
-                let view = cx.new(|_| DiffView::new(SharedString::from(format!("changes-{i}")), Diff::default()).title(name.clone()));
-                Watched { saved: current.clone(), session: current.clone(), head: None, diff: Diff::default(), current, modified, path, name, view }
+                let name: SharedString =
+                    path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default().into();
+                let view = cx.new(|_| {
+                    DiffView::new(SharedString::from(format!("changes-{i}")), Diff::default()).title(name.clone())
+                });
+                Watched {
+                    saved: current.clone(),
+                    session: current.clone(),
+                    head: None,
+                    diff: Diff::default(),
+                    current,
+                    modified,
+                    path,
+                    name,
+                    view,
+                }
             })
             .collect();
         let mut panel = Self { files, baseline: Baseline::LastSave, proposal: None, message: None, last_count: 0 };
@@ -136,7 +149,11 @@ impl ChangesPanel {
         for i in 0..self.files.len() {
             let f = &self.files[i];
             let base = self.base(f).to_string();
-            let diff = if is_json(&f.path) { Diff::json(&base, &f.current, CONTEXT, ARRAY_SUMMARY) } else { Diff::text(&base, &f.current, CONTEXT) };
+            let diff = if is_json(&f.path) {
+                Diff::json(&base, &f.current, CONTEXT, ARRAY_SUMMARY)
+            } else {
+                Diff::text(&base, &f.current, CONTEXT)
+            };
             if diff != self.files[i].diff {
                 self.files[i].view.update(cx, |v, cx| v.set_diff(diff.clone(), cx));
                 self.files[i].diff = diff;
@@ -212,12 +229,15 @@ impl ChangesPanel {
         let f = &self.files[file];
         let json = is_json(&f.path);
         if json {
-            serde_json::from_str::<serde_json::Value>(new_text).map_err(|e| format!("the proposed {name} is not JSON: {e}"))?;
+            serde_json::from_str::<serde_json::Value>(new_text)
+                .map_err(|e| format!("the proposed {name} is not JSON: {e}"))?;
         }
         let (old, new) = (normalise(&f.current, json), normalise(new_text, json));
         let diff = Diff::text(&old, &new, CONTEXT);
         let hunks = diff.hunks.len();
-        let view = cx.new(|_| DiffView::new("proposal", diff).title(SharedString::from(format!("Proposed: {name}"))).reviewable(true));
+        let view = cx.new(|_| {
+            DiffView::new("proposal", diff).title(SharedString::from(format!("Proposed: {name}"))).reviewable(true)
+        });
         cx.observe(&view, |_, _, cx| cx.notify()).detach();
         self.proposal = Some(Proposal { file, old, new, view });
         self.message = None;
@@ -243,7 +263,8 @@ impl ChangesPanel {
             std::fs::write(&path, &text).map_err(|e| format!("{}: {e}", path.display()))?;
         }
         let rejected = decisions.len() - accepted;
-        self.message = Some((false, format!("{}: {accepted} change(s) applied, {rejected} rejected", self.files[p.file].name)));
+        self.message =
+            Some((false, format!("{}: {accepted} change(s) applied, {rejected} rejected", self.files[p.file].name)));
         cx.emit(ChangesEvent::Applied { file: path, accepted, rejected });
         self.refresh(cx);
         cx.notify();
@@ -273,7 +294,14 @@ impl Render for ChangesPanel {
                 });
             },
         );
-        let badge = div().px(px(theme::SM)).rounded(px(theme::RADIUS_SM)).bg(if count > 0 { color::accent() } else { color::control() }).text_color(if count > 0 { color::on_accent() } else { color::text_muted() }).text_xs().font_weight(FontWeight::SEMIBOLD).child(count.to_string());
+        let badge = div()
+            .px(px(theme::SM))
+            .rounded(px(theme::RADIUS_SM))
+            .bg(if count > 0 { color::accent() } else { color::control() })
+            .text_color(if count > 0 { color::on_accent() } else { color::text_muted() })
+            .text_xs()
+            .font_weight(FontWeight::SEMIBOLD)
+            .child(count.to_string());
         let header = h_flex()
             .flex_none()
             .gap(px(theme::SM))
@@ -292,29 +320,68 @@ impl Render for ChangesPanel {
                 .rounded(px(theme::RADIUS_LG))
                 .border_1()
                 .border_color(color::accent_mark())
-                .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child(format!("An agent proposes a change to {}", self.files[p.file].name)))
-                .child(div().text_xs().text_color(color::text_muted()).child(format!("{decided} of {total} hunks decided; undecided hunks are not applied.")))
+                .child(
+                    div()
+                        .text_sm()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(format!("An agent proposes a change to {}", self.files[p.file].name)),
+                )
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(color::text_muted())
+                        .child(format!("{decided} of {total} hunks decided; undecided hunks are not applied.")),
+                )
                 .child(p.view.clone())
                 .child(
                     h_flex()
                         .gap(px(theme::SM))
-                        .child(Button::new("proposal-apply").small().primary().icon(IconName::Check).label("Apply accepted").disabled(decided == 0).on_click(cx.listener(|p, _, _, cx| {
-                            if let Err(e) = p.apply_proposal(cx) {
-                                p.message = Some((true, e));
-                            }
-                        })))
-                        .child(Button::new("proposal-discard").small().outline().label("Discard").on_click(cx.listener(|p, _, _, cx| p.discard_proposal(cx)))),
+                        .child(
+                            Button::new("proposal-apply")
+                                .small()
+                                .primary()
+                                .icon(IconName::Check)
+                                .label("Apply accepted")
+                                .disabled(decided == 0)
+                                .on_click(cx.listener(|p, _, _, cx| {
+                                    if let Err(e) = p.apply_proposal(cx) {
+                                        p.message = Some((true, e));
+                                    }
+                                })),
+                        )
+                        .child(
+                            Button::new("proposal-discard")
+                                .small()
+                                .outline()
+                                .label("Discard")
+                                .on_click(cx.listener(|p, _, _, cx| p.discard_proposal(cx))),
+                        ),
                 )
         });
         let changed: Vec<_> = self.files.iter().filter(|f| !f.diff.is_empty()).map(|f| f.view.clone()).collect();
-        let unchanged: Vec<SharedString> = self.files.iter().filter(|f| f.diff.is_empty()).map(|f| f.name.clone()).collect();
+        let unchanged: Vec<SharedString> =
+            self.files.iter().filter(|f| f.diff.is_empty()).map(|f| f.name.clone()).collect();
         let body = if changed.is_empty() && self.proposal.is_none() {
-            div().h(px(220.)).child(EmptyState::new(IconName::GitCompare, "No changes", format!("{} match {}.", unchanged.join(", "), self.baseline.title().to_lowercase()))).into_any_element()
+            div()
+                .h(px(220.))
+                .child(EmptyState::new(
+                    IconName::GitCompare,
+                    "No changes",
+                    format!("{} match {}.", unchanged.join(", "), self.baseline.title().to_lowercase()),
+                ))
+                .into_any_element()
         } else {
             v_flex()
                 .gap(px(theme::MD))
                 .children(changed)
-                .when(!unchanged.is_empty(), |d| d.child(div().text_xs().text_color(color::text_muted()).child(format!("Unchanged: {}", unchanged.join(", ")))))
+                .when(!unchanged.is_empty(), |d| {
+                    d.child(
+                        div()
+                            .text_xs()
+                            .text_color(color::text_muted())
+                            .child(format!("Unchanged: {}", unchanged.join(", "))),
+                    )
+                })
                 .into_any_element()
         };
         v_flex()
@@ -324,7 +391,9 @@ impl Render for ChangesPanel {
             .p(px(theme::LG))
             .gap(px(theme::MD))
             .child(header)
-            .children(self.message.clone().map(|(err, m)| div().text_sm().text_color(if err { color::danger() } else { color::text_muted() }).child(m)))
+            .children(self.message.clone().map(|(err, m)| {
+                div().text_sm().text_color(if err { color::danger() } else { color::text_muted() }).child(m)
+            }))
             .children(proposal)
             .child(body)
     }

@@ -18,8 +18,8 @@ use std::collections::HashMap;
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Context, EventEmitter, FontWeight, Hsla, InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _,
-    TestSupportExt as _, Window, div, px, relative,
+    Context, EventEmitter, FontWeight, Hsla, InteractiveElement as _, IntoElement, ParentElement as _, Render,
+    SharedString, StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window, div, px, relative,
 };
 
 use crate::theme::{self, color};
@@ -89,7 +89,10 @@ impl Episode {
             t.1 += (a.end - a.start).max(1.0);
         }
         let kind = by_kind.into_iter().max_by(|a, b| a.1.total_cmp(&b.1)).map(|k| k.0).unwrap_or_default();
-        let (title, (n, _)) = by_title.into_iter().max_by(|a, b| (a.1.0, a.1.1).partial_cmp(&(b.1.0, b.1.1)).unwrap_or(std::cmp::Ordering::Equal)).unwrap_or_default();
+        let (title, (n, _)) = by_title
+            .into_iter()
+            .max_by(|a, b| (a.1.0, a.1.1).partial_cmp(&(b.1.0, b.1.1)).unwrap_or(std::cmp::Ordering::Equal))
+            .unwrap_or_default();
         let title = if n > 1 { format!("{title} ×{n}").into() } else { title };
         Episode { start, end, lane: items.first().map(|a| a.lane.clone()).unwrap_or_default(), kind, title, items }
     }
@@ -166,9 +169,16 @@ pub fn episodes(items: &[Activity], target: usize, gap: f64) -> Vec<Episode> {
         let groups = &mut per_lane[l];
         // Into the neighbour closer in time
         let gap_before = (i > 0).then(|| groups[i][0].start - groups[i - 1].last().map_or(0.0, |a| a.end));
-        let gap_after = (i + 1 < groups.len()).then(|| groups[i + 1][0].start - groups[i].last().map_or(0.0, |a| a.end));
+        let gap_after =
+            (i + 1 < groups.len()).then(|| groups[i + 1][0].start - groups[i].last().map_or(0.0, |a| a.end));
         let into = match (gap_before, gap_after) {
-            (Some(b), Some(a)) => if b <= a { i - 1 } else { i + 1 },
+            (Some(b), Some(a)) => {
+                if b <= a {
+                    i - 1
+                } else {
+                    i + 1
+                }
+            }
             (Some(_), None) => i - 1,
             _ => i + 1,
         };
@@ -184,7 +194,8 @@ pub fn episodes(items: &[Activity], target: usize, gap: f64) -> Vec<Episode> {
 
 /// The colours of the kinds: a set of hues readable on both themes, given out in order of first
 /// appearance so a kind keeps its colour while the view lives.
-const KIND_HUES: [u32; 10] = [0x5b8def, 0xf2b134, 0x2fb67c, 0xd9479b, 0x1fb5c9, 0x8b6cf0, 0xef6f4a, 0x8a96a8, 0x9bc53d, 0xc98bdb];
+const KIND_HUES: [u32; 10] =
+    [0x5b8def, 0xf2b134, 0x2fb67c, 0xd9479b, 0x1fb5c9, 0x8b6cf0, 0xef6f4a, 0x8a96a8, 0x9bc53d, 0xc98bdb];
 
 /// The time of day of `t` (seconds since 1970) in the local time zone: "09:19".
 pub fn clock(t: f64) -> String {
@@ -235,7 +246,18 @@ impl EventEmitter<TimelineEvent> for Timeline {}
 impl Timeline {
     /// An empty timeline titled `title`, summarising to about eight episodes.
     pub fn new(title: impl Into<SharedString>) -> Self {
-        Self { title: title.into(), activities: Vec::new(), shown: Vec::new(), summary: true, target: 8, gap: 120.0, idle: 300.0, hovered: None, selected: None, colors: HashMap::new() }
+        Self {
+            title: title.into(),
+            activities: Vec::new(),
+            shown: Vec::new(),
+            summary: true,
+            target: 8,
+            gap: 120.0,
+            idle: 300.0,
+            hovered: None,
+            selected: None,
+            colors: HashMap::new(),
+        }
     }
 
     /// Sets what happened (instants last until the next activity in their lane, at most five
@@ -244,7 +266,8 @@ impl Timeline {
         let keep = self.selected.and_then(|i| self.shown.get(i)).map(|e| (e.lane.clone(), e.start));
         self.activities = fill_ends(&items, self.idle, now);
         self.rebuild();
-        self.selected = keep.and_then(|(lane, start)| self.shown.iter().position(|e| e.lane == lane && e.start == start));
+        self.selected =
+            keep.and_then(|(lane, start)| self.shown.iter().position(|e| e.lane == lane && e.start == start));
         cx.notify();
     }
 
@@ -287,7 +310,8 @@ impl Timeline {
     }
 
     fn rebuild(&mut self) {
-        self.shown = if self.summary { episodes(&self.activities, self.target, self.gap) } else { each(&self.activities) };
+        self.shown =
+            if self.summary { episodes(&self.activities, self.target, self.gap) } else { each(&self.activities) };
         for a in &self.activities {
             if !self.colors.contains_key(&a.kind) {
                 let hue = KIND_HUES[self.colors.len() % KIND_HUES.len()];
@@ -323,7 +347,14 @@ impl Timeline {
             .items_center()
             .child(div().size(px(10.)).rounded_full().bg(dot))
             .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child(e.title.clone()))
-            .child(div().text_xs().text_color(color::text_muted()).child(format!("{} · {} · {} – {} · {}", e.lane, e.kind, clock(e.start), clock(e.end), duration(e.duration()))));
+            .child(div().text_xs().text_color(color::text_muted()).child(format!(
+                "{} · {} · {} – {} · {}",
+                e.lane,
+                e.kind,
+                clock(e.start),
+                clock(e.end),
+                duration(e.duration())
+            )));
         let cards = e.items.iter().enumerate().map(|(i, a)| {
             v_flex()
                 .id(SharedString::from(format!("timeline-card-{i}")))
@@ -335,15 +366,54 @@ impl Timeline {
                 .border_1()
                 .border_color(color::border())
                 .bg(color::raised())
-                .child(h_flex().gap(px(theme::XS)).items_center().child(div().size(px(8.)).rounded_full().bg(self.color(&a.kind))).child(div().flex_1().min_w_0().truncate().text_sm().font_weight(FontWeight::SEMIBOLD).child(a.title.clone())).child(div().text_xs().text_color(color::text_muted()).child(clock(a.start))))
-                .when(!a.source.is_empty(), |d| d.child(div().text_xs().text_color(color::text_muted()).child(format!("From {}", a.source))))
-                .when(!a.by.is_empty(), |d| d.child(div().text_xs().text_color(color::text_muted()).child(format!("For {}", a.by))))
-                .when(!a.detail.is_empty(), |d| d.child(div().text_xs().font_family("monospace").text_color(color::text_muted()).line_clamp(3).child(a.detail.clone())))
+                .child(
+                    h_flex()
+                        .gap(px(theme::XS))
+                        .items_center()
+                        .child(div().size(px(8.)).rounded_full().bg(self.color(&a.kind)))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .truncate()
+                                .text_sm()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child(a.title.clone()),
+                        )
+                        .child(div().text_xs().text_color(color::text_muted()).child(clock(a.start))),
+                )
+                .when(!a.source.is_empty(), |d| {
+                    d.child(div().text_xs().text_color(color::text_muted()).child(format!("From {}", a.source)))
+                })
+                .when(!a.by.is_empty(), |d| {
+                    d.child(div().text_xs().text_color(color::text_muted()).child(format!("For {}", a.by)))
+                })
+                .when(!a.detail.is_empty(), |d| {
+                    d.child(
+                        div()
+                            .text_xs()
+                            .font_family("monospace")
+                            .text_color(color::text_muted())
+                            .line_clamp(3)
+                            .child(a.detail.clone()),
+                    )
+                })
                 .when(!a.assets.is_empty(), |d| {
-                    d.child(h_flex().flex_wrap().gap(px(theme::XS)).children(a.assets.iter().map(|s| div().px(px(theme::XS)).rounded(px(theme::RADIUS_SM)).bg(color::control()).text_xs().truncate().max_w(px(240.)).child(s.clone()))))
+                    d.child(h_flex().flex_wrap().gap(px(theme::XS)).children(a.assets.iter().map(|s| {
+                        div()
+                            .px(px(theme::XS))
+                            .rounded(px(theme::RADIUS_SM))
+                            .bg(color::control())
+                            .text_xs()
+                            .truncate()
+                            .max_w(px(240.))
+                            .child(s.clone())
+                    })))
                 })
         });
-        v_flex().gap(px(theme::SM)).child(head).child(h_flex().id("timeline-cards").gap(px(theme::SM)).overflow_x_scroll().pb(px(theme::XS)).children(cards))
+        v_flex().gap(px(theme::SM)).child(head).child(
+            h_flex().id("timeline-cards").gap(px(theme::SM)).overflow_x_scroll().pb(px(theme::XS)).children(cards),
+        )
     }
 }
 
@@ -365,13 +435,24 @@ impl Render for Timeline {
             .child(div().flex_1().text_xs().text_color(color::text_muted()).child(if self.activities.is_empty() {
                 "Nothing yet: what you and the agent do shows here".to_string()
             } else {
-                format!("{} episodes from {} actions · {} – {}", self.shown.len(), self.activities.len(), clock(t0), clock(t1))
+                format!(
+                    "{} episodes from {} actions · {} – {}",
+                    self.shown.len(),
+                    self.activities.len(),
+                    clock(t0),
+                    clock(t1)
+                )
             }))
             .child(div().w(px(150.)).child({
                 let me = cx.entity().downgrade();
-                MenuSelect::new("timeline-detail", vec!["Summary".into(), "Every action".into()], Some(if self.summary { 0 } else { 1 }), move |i, _, cx| {
-                    let _ = me.update(cx, |t, cx| t.set_summary(i == 0, cx));
-                })
+                MenuSelect::new(
+                    "timeline-detail",
+                    vec!["Summary".into(), "Every action".into()],
+                    Some(if self.summary { 0 } else { 1 }),
+                    move |i, _, cx| {
+                        let _ = me.update(cx, |t, cx| t.set_summary(i == 0, cx));
+                    },
+                )
             }));
         let lanes = self.lanes().into_iter().map(|lane| {
             let bars = self.shown.iter().enumerate().filter(|(_, e)| e.lane == lane).map(|(i, e)| {
@@ -381,7 +462,16 @@ impl Render for Timeline {
                 let (hovered, selected) = (self.hovered == Some(i), self.selected == Some(i));
                 let fill = self.color(&e.kind);
                 let label = (width > 0.07).then(|| {
-                    div().absolute().left(relative(left)).w(relative(width)).top_0().px(px(2.)).truncate().text_xs().text_color(fill).child(e.title.clone())
+                    div()
+                        .absolute()
+                        .left(relative(left))
+                        .w(relative(width))
+                        .top_0()
+                        .px(px(2.))
+                        .truncate()
+                        .text_xs()
+                        .text_color(fill)
+                        .child(e.title.clone())
                 });
                 let bar = div()
                     .id(SharedString::from(format!("timeline-bar-{i}")))
@@ -395,7 +485,13 @@ impl Render for Timeline {
                     .when(selected, |d| d.border_2().border_color(color::text()))
                     .cursor_pointer()
                     .on_hover(cx.listener(move |t, on: &bool, _, cx| {
-                        t.hovered = if *on { Some(i) } else if t.hovered == Some(i) { None } else { t.hovered };
+                        t.hovered = if *on {
+                            Some(i)
+                        } else if t.hovered == Some(i) {
+                            None
+                        } else {
+                            t.hovered
+                        };
                         cx.notify();
                     }))
                     .on_click(cx.listener(move |t, _, _, cx| {
@@ -408,16 +504,44 @@ impl Render for Timeline {
             h_flex()
                 .h(px(LANE_H))
                 .items_end()
-                .child(div().w(px(LANE_LABEL_W)).flex_none().pb(px(theme::XS)).text_xs().text_color(color::text_muted()).child(lane.clone()))
-                .child(div().relative().flex_1().h_full().border_b_1().border_color(color::border()).children(bars.flatten().flatten()))
+                .child(
+                    div()
+                        .w(px(LANE_LABEL_W))
+                        .flex_none()
+                        .pb(px(theme::XS))
+                        .text_xs()
+                        .text_color(color::text_muted())
+                        .child(lane.clone()),
+                )
+                .child(
+                    div()
+                        .relative()
+                        .flex_1()
+                        .h_full()
+                        .border_b_1()
+                        .border_color(color::border())
+                        .children(bars.flatten().flatten()),
+                )
         });
         // The hours (or minutes) under the bars
         let step = tick_step(span);
         let first = (t0 / step).ceil() * step;
         let ticks = (0..12).map(|k| first + k as f64 * step).take_while(|t| *t <= t1).map(|t| {
-            div().absolute().left(relative(x(t))).top_0().pl(px(2.)).border_l_1().border_color(color::border()).text_xs().text_color(color::text_muted()).child(clock(t))
+            div()
+                .absolute()
+                .left(relative(x(t)))
+                .top_0()
+                .pl(px(2.))
+                .border_l_1()
+                .border_color(color::border())
+                .text_xs()
+                .text_color(color::text_muted())
+                .child(clock(t))
         });
-        let axis = h_flex().h(px(18.)).child(div().w(px(LANE_LABEL_W)).flex_none()).child(div().relative().flex_1().h_full().children(ticks));
+        let axis = h_flex()
+            .h(px(18.))
+            .child(div().w(px(LANE_LABEL_W)).flex_none())
+            .child(div().relative().flex_1().h_full().children(ticks));
         // The card of the episode under the pointer
         let hover = self.hovered.and_then(|i| self.shown.get(i)).map(|e| {
             let left = x(e.start).min(0.75);
@@ -435,10 +559,33 @@ impl Render for Timeline {
                         .border_color(color::border())
                         .bg(color::raised())
                         .shadow_lg()
-                        .child(h_flex().gap(px(theme::XS)).items_center().child(div().size(px(8.)).rounded_full().bg(self.color(&e.kind))).child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child(e.kind.clone())).child(div().text_xs().text_color(color::text_muted()).child(format!("{} · {}", clock(e.start), duration(e.duration())))))
+                        .child(
+                            h_flex()
+                                .gap(px(theme::XS))
+                                .items_center()
+                                .child(div().size(px(8.)).rounded_full().bg(self.color(&e.kind)))
+                                .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child(e.kind.clone()))
+                                .child(div().text_xs().text_color(color::text_muted()).child(format!(
+                                    "{} · {}",
+                                    clock(e.start),
+                                    duration(e.duration())
+                                ))),
+                        )
                         .child(div().text_sm().truncate().child(e.title.clone()))
-                        .child(div().text_xs().text_color(color::text_muted()).child(format!("{} action{} · {}", e.items.len(), if e.items.len() == 1 { "" } else { "s" }, e.lane)))
-                        .children(e.items.first().filter(|a| !a.detail.is_empty()).map(|a| div().text_xs().font_family("monospace").text_color(color::text_muted()).line_clamp(2).child(a.detail.clone()))),
+                        .child(div().text_xs().text_color(color::text_muted()).child(format!(
+                            "{} action{} · {}",
+                            e.items.len(),
+                            if e.items.len() == 1 { "" } else { "s" },
+                            e.lane
+                        )))
+                        .children(e.items.first().filter(|a| !a.detail.is_empty()).map(|a| {
+                            div()
+                                .text_xs()
+                                .font_family("monospace")
+                                .text_color(color::text_muted())
+                                .line_clamp(2)
+                                .child(a.detail.clone())
+                        })),
                 ),
             )
         });
@@ -452,7 +599,15 @@ impl Render for Timeline {
             .child(header)
             .child(v_flex().children(lanes).child(axis).children(hover))
             .children(context)
-            .when(self.selected.is_none() && !self.shown.is_empty(), |d| d.child(div().pt(px(theme::LG)).text_xs().text_color(color::text_muted()).child("Click a bar to see what was done in it, where it came from and what it produced.")))
+            .when(self.selected.is_none() && !self.shown.is_empty(), |d| {
+                d.child(
+                    div()
+                        .pt(px(theme::LG))
+                        .text_xs()
+                        .text_color(color::text_muted())
+                        .child("Click a bar to see what was done in it, where it came from and what it produced."),
+                )
+            })
     }
 }
 
@@ -467,7 +622,11 @@ mod tests {
     /// Instants last until the next activity in their lane, and never past the idle limit.
     #[test]
     fn instants_last_until_the_next_one() {
-        let filled = fill_ends(&[act(0.0, "You", "A", "a"), act(60.0, "You", "B", "b"), act(10.0, "Agent", "C", "c")], 300.0, 1000.0);
+        let filled = fill_ends(
+            &[act(0.0, "You", "A", "a"), act(60.0, "You", "B", "b"), act(10.0, "Agent", "C", "c")],
+            300.0,
+            1000.0,
+        );
         let end = |t: &str| filled.iter().find(|a| a.title == t).unwrap().end;
         assert_eq!(end("a"), 60.0);
         assert_eq!(end("b"), 360.0, "the idle limit");

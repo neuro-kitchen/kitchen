@@ -28,7 +28,8 @@ fn check<T: JsonSchema>(file: &str) -> Option<String> {
     if std::env::var_os("UPDATE_SCHEMAS").is_some() {
         std::fs::write(&path, serde_json::to_string_pretty(&schema).unwrap() + "\n").unwrap();
     }
-    let committed: Option<serde_json::Value> = std::fs::read_to_string(&path).ok().and_then(|t| serde_json::from_str(&t).ok());
+    let committed: Option<serde_json::Value> =
+        std::fs::read_to_string(&path).ok().and_then(|t| serde_json::from_str(&t).ok());
     (committed.map(sorted).as_ref() != Some(&schema)).then(|| format!("{} is stale", path.display()))
 }
 

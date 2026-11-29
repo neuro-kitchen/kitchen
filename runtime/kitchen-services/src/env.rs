@@ -65,7 +65,11 @@ impl PythonEnv {
         let at = |root: PathBuf, source| venv_python(&root).map(|python| PythonEnv { root, python, source });
         scripts
             .and_then(|d| at(d.join(".venv"), PythonSource::Project))
-            .or_else(|| std::env::var_os("VIRTUAL_ENV").filter(|v| !v.is_empty()).and_then(|v| at(PathBuf::from(v), PythonSource::Active)))
+            .or_else(|| {
+                std::env::var_os("VIRTUAL_ENV")
+                    .filter(|v| !v.is_empty())
+                    .and_then(|v| at(PathBuf::from(v), PythonSource::Active))
+            })
             .or_else(|| at(default_root.to_path_buf(), PythonSource::Default))
     }
 
@@ -76,7 +80,8 @@ impl PythonEnv {
         c.env("VIRTUAL_ENV", &self.root);
         if let Some(bin) = self.python.parent() {
             let path = std::env::var_os("PATH").unwrap_or_default();
-            let joined = std::env::join_paths(std::iter::once(bin.to_path_buf()).chain(std::env::split_paths(&path))).unwrap_or(path);
+            let joined = std::env::join_paths(std::iter::once(bin.to_path_buf()).chain(std::env::split_paths(&path)))
+                .unwrap_or(path);
             c.env("PATH", joined);
         }
         c.env_remove("PYTHONHOME");
@@ -94,7 +99,16 @@ impl PythonEnv {
 
     /// The packages installed (their names, sorted), from the `*.dist-info` folders.
     pub fn packages(&self) -> Vec<String> {
-        let lib = if cfg!(windows) { vec![self.root.join("Lib").join("site-packages")] } else { std::fs::read_dir(self.root.join("lib")).into_iter().flatten().flatten().map(|e| e.path().join("site-packages")).collect() };
+        let lib = if cfg!(windows) {
+            vec![self.root.join("Lib").join("site-packages")]
+        } else {
+            std::fs::read_dir(self.root.join("lib"))
+                .into_iter()
+                .flatten()
+                .flatten()
+                .map(|e| e.path().join("site-packages"))
+                .collect()
+        };
         let mut out: Vec<String> = lib
             .iter()
             .flat_map(|d| std::fs::read_dir(d).into_iter().flatten().flatten())
@@ -116,7 +130,8 @@ pub fn uv() -> Option<PathBuf> {
         return Some(p);
     }
     let exe = if cfg!(windows) { "uv.exe" } else { "uv" };
-    let on_path = std::env::var_os("PATH").and_then(|p| std::env::split_paths(&p).map(|d| d.join(exe)).find(|c| c.is_file()));
+    let on_path =
+        std::env::var_os("PATH").and_then(|p| std::env::split_paths(&p).map(|d| d.join(exe)).find(|c| c.is_file()));
     on_path.or_else(|| {
         let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(PathBuf::from)?;
         [home.join(".local/bin").join(exe), home.join(".cargo/bin").join(exe)].into_iter().find(|c| c.is_file())
@@ -126,12 +141,15 @@ pub fn uv() -> Option<PathBuf> {
 /// The `pyproject.toml` written for a new environment: a project of scripts, not a package.
 fn pyproject(name: &str, packages: &[&str]) -> String {
     let deps = packages.iter().map(|p| format!("    \"{p}\",")).collect::<Vec<_>>().join("\n");
-    format!("[project]\nname = \"{name}\"\nversion = \"0.0.0\"\ndescription = \"The packages this project's Python scripts use\"\nrequires-python = \">=3.10\"\ndependencies = [\n{deps}\n]\n\n[tool.uv]\npackage = false\n")
+    format!(
+        "[project]\nname = \"{name}\"\nversion = \"0.0.0\"\ndescription = \"The packages this project's Python scripts use\"\nrequires-python = \">=3.10\"\ndependencies = [\n{deps}\n]\n\n[tool.uv]\npackage = false\n"
+    )
 }
 
 fn run(cmd: &mut Command, what: &str) -> Result<String, String> {
     let out = cmd.output().map_err(|e| format!("{what}: {e}"))?;
-    let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr)).trim().to_string();
+    let text =
+        format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr)).trim().to_string();
     if out.status.success() { Ok(text) } else { Err(format!("{what} failed: {text}")) }
 }
 
@@ -139,7 +157,8 @@ fn run(cmd: &mut Command, what: &str) -> Result<String, String> {
 /// there is none (with `packages`, the app's own needs such as NumPy), then `uv sync` (the
 /// `.venv` matching `uv.lock`, made when missing). Returns uv's report.
 pub fn sync_python(dir: &Path, name: &str, packages: &[&str]) -> Result<String, String> {
-    let uv = uv().ok_or("uv is not installed (https://docs.astral.sh/uv): it makes and syncs the project's environment")?;
+    let uv =
+        uv().ok_or("uv is not installed (https://docs.astral.sh/uv): it makes and syncs the project's environment")?;
     std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     let project = dir.join("pyproject.toml");
     if !project.exists() {
@@ -210,7 +229,8 @@ mod tests {
         std::fs::create_dir_all(&bin).unwrap();
         std::fs::write(bin.join(if cfg!(windows) { "python.exe" } else { "python" }), "").unwrap();
         std::fs::write(venv.join("pyvenv.cfg"), "home = /usr/bin\nversion_info = 3.13.1\n").unwrap();
-        let site = if cfg!(windows) { venv.join("Lib/site-packages") } else { venv.join("lib/python3.13/site-packages") };
+        let site =
+            if cfg!(windows) { venv.join("Lib/site-packages") } else { venv.join("lib/python3.13/site-packages") };
         std::fs::create_dir_all(site.join("numpy-2.3.1.dist-info")).unwrap();
         std::fs::create_dir_all(site.join("scikit_image-0.25.2.dist-info")).unwrap();
         let env = PythonEnv::find(Some(&d), &d.join("default")).expect("the project's venv");
