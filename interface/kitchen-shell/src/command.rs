@@ -13,7 +13,9 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
 use gpui_kit::component::{Icon, Sizable as _, v_flex};
-use gpui_kit::{Action, App, Context, IntoElement, KeyBinding, ParentElement as _, SharedString, Styled as _, Window, div};
+use gpui_kit::{
+    Action, App, Context, IntoElement, KeyBinding, ParentElement as _, SharedString, Styled as _, Window, div,
+};
 use kitchen_ui::theme::color;
 use schemars::JsonSchema;
 use serde::de::DeserializeOwned;
@@ -67,11 +69,22 @@ pub struct CommandSpec {
 
 impl CommandSpec {
     /// A plain command: no arguments, no result.
-    pub fn new(id: impl Into<SharedString>, title: impl Into<SharedString>, icon: IconName, run: impl Fn(&mut Window, &mut App) + 'static) -> Self {
-        Self::raw(id, title, icon, None, Rc::new(move |_, window, cx| {
-            run(window, cx);
-            Ok(Value::Null)
-        }))
+    pub fn new(
+        id: impl Into<SharedString>,
+        title: impl Into<SharedString>,
+        icon: IconName,
+        run: impl Fn(&mut Window, &mut App) + 'static,
+    ) -> Self {
+        Self::raw(
+            id,
+            title,
+            icon,
+            None,
+            Rc::new(move |_, window, cx| {
+                run(window, cx);
+                Ok(Value::Null)
+            }),
+        )
     }
 
     /// A command taking arguments `A` (their JSON Schema comes from `A`, and a call whose
@@ -83,16 +96,28 @@ impl CommandSpec {
         run: impl Fn(A, &mut Window, &mut App) -> Result<Value, String> + 'static,
     ) -> Self {
         let schema = serde_json::to_value(schemars::schema_for!(A)).ok();
-        Self::raw(id, title, icon, schema, Rc::new(move |args, window, cx| {
-            // A command whose arguments are all optional also runs with none
-            let args = if args.is_null() { Value::Object(Default::default()) } else { args };
-            let a: A = serde_json::from_value(args).map_err(|e| format!("arguments: {e}"))?;
-            run(a, window, cx)
-        }))
+        Self::raw(
+            id,
+            title,
+            icon,
+            schema,
+            Rc::new(move |args, window, cx| {
+                // A command whose arguments are all optional also runs with none
+                let args = if args.is_null() { Value::Object(Default::default()) } else { args };
+                let a: A = serde_json::from_value(args).map_err(|e| format!("arguments: {e}"))?;
+                run(a, window, cx)
+            }),
+        )
     }
 
     /// A command from its parts: `args` is its JSON Schema (or `None`), `run` gets the raw JSON.
-    pub fn raw(id: impl Into<SharedString>, title: impl Into<SharedString>, icon: IconName, args: Option<Value>, run: RunFn) -> Self {
+    pub fn raw(
+        id: impl Into<SharedString>,
+        title: impl Into<SharedString>,
+        icon: IconName,
+        args: Option<Value>,
+        run: RunFn,
+    ) -> Self {
         Self {
             id: id.into(),
             title: title.into(),
@@ -363,7 +388,15 @@ impl Registry {
 
     /// Runs `id` with `args` for `actor`, started from `via` (menu, key, search, title bar, agent),
     /// and records it in the activity log ([`crate::activity`]), refused or not.
-    pub fn run_as(&self, actor: crate::activity::Actor, via: &str, id: &str, args: Value, window: &mut Window, cx: &mut App) -> Result<Value, String> {
+    pub fn run_as(
+        &self,
+        actor: crate::activity::Actor,
+        via: &str,
+        id: &str,
+        args: Value,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Result<Value, String> {
         let Some(c) = self.get(id) else { return Err(format!("no command {id:?}")) };
         let result = (c.enabled)(cx).and_then(|_| (c.run)(args.clone(), window, cx));
         crate::activity::command(actor, id, &c.title, &c.group, via, &args, &result);
@@ -401,18 +434,35 @@ impl Registry {
             button = button.tooltip(menu.hint.clone());
         }
         // Long menus (an entry per image or channel) scroll
-        button.dropdown_menu(move |m, window, cx| registry.fill_menu(m.min_w(gpui_kit::px(240.)).scrollable(true).max_h(gpui_kit::px(560.)), &items, window, cx)).into_any_element()
+        button
+            .dropdown_menu(move |m, window, cx| {
+                registry.fill_menu(
+                    m.min_w(gpui_kit::px(240.)).scrollable(true).max_h(gpui_kit::px(560.)),
+                    &items,
+                    window,
+                    cx,
+                )
+            })
+            .into_any_element()
     }
 
     /// Adds `items` to `menu` (as [`Registry::menu_button`] does).
-    pub fn fill_menu(&self, mut menu: PopupMenu, items: &[MenuItem], window: &mut Window, cx: &mut Context<PopupMenu>) -> PopupMenu {
+    pub fn fill_menu(
+        &self,
+        mut menu: PopupMenu,
+        items: &[MenuItem],
+        window: &mut Window,
+        cx: &mut Context<PopupMenu>,
+    ) -> PopupMenu {
         for item in items {
             menu = match item {
                 MenuItem::Separator => menu.separator(),
                 MenuItem::Label(text) => menu.label(text.clone()),
                 MenuItem::Submenu { title, icon, items } => {
                     let (registry, items) = (self.clone(), items.clone());
-                    menu.submenu_with_icon(icon.map(Icon::new), title.clone(), window, cx, move |m, window, cx| registry.fill_menu(m, &items, window, cx))
+                    menu.submenu_with_icon(icon.map(Icon::new), title.clone(), window, cx, move |m, window, cx| {
+                        registry.fill_menu(m, &items, window, cx)
+                    })
                 }
                 MenuItem::Command(id) => match self.get(id) {
                     Some(c) => menu.item(self.menu_item(&c, cx)),
@@ -433,20 +483,34 @@ impl Registry {
     }
 
     /// An entry running `c` with `args` under `title`.
-    fn run_item(&self, c: &CommandSpec, title: &SharedString, icon: IconName, args: &Value, checked: bool, cx: &App) -> PopupMenuItem {
+    fn run_item(
+        &self,
+        c: &CommandSpec,
+        title: &SharedString,
+        icon: IconName,
+        args: &Value,
+        checked: bool,
+        cx: &App,
+    ) -> PopupMenuItem {
         match (c.enabled)(cx) {
             Ok(()) => {
                 let (registry, id, args) = (self.clone(), c.id.clone(), args.clone());
-                PopupMenuItem::new(title.clone()).icon(Icon::new(icon)).checked(checked).on_click(move |_, window, cx| {
-                    if let Err(e) = registry.run_as(crate::activity::Actor::Person, "menu", &id, args.clone(), window, cx) {
-                        eprintln!("{id}: {e}");
-                    }
-                })
+                PopupMenuItem::new(title.clone()).icon(Icon::new(icon)).checked(checked).on_click(
+                    move |_, window, cx| {
+                        if let Err(e) =
+                            registry.run_as(crate::activity::Actor::Person, "menu", &id, args.clone(), window, cx)
+                        {
+                            eprintln!("{id}: {e}");
+                        }
+                    },
+                )
             }
             Err(why) => {
                 let title = title.clone();
                 PopupMenuItem::element(move |_, _| {
-                    v_flex().child(div().text_color(color::text_disabled()).child(title.clone())).child(div().text_xs().text_color(color::text_muted()).child(why.clone()))
+                    v_flex()
+                        .child(div().text_color(color::text_disabled()).child(title.clone()))
+                        .child(div().text_xs().text_color(color::text_muted()).child(why.clone()))
                 })
                 .icon(Icon::new(icon))
                 .disabled(true)
@@ -461,16 +525,22 @@ impl Registry {
                 let (registry, id) = (self.clone(), c.id.clone());
                 let checked = c.checked.as_ref().is_some_and(|f| f(cx));
                 // The action shows the key; the handler runs the command (it wins over the action)
-                PopupMenuItem::new(c.title.clone()).icon(Icon::new(c.icon)).checked(checked).action(action).on_click(move |_, window, cx| {
-                    if let Err(e) = registry.run_as(crate::activity::Actor::Person, "menu", &id, Value::Null, window, cx) {
-                        eprintln!("{id}: {e}");
-                    }
-                })
+                PopupMenuItem::new(c.title.clone()).icon(Icon::new(c.icon)).checked(checked).action(action).on_click(
+                    move |_, window, cx| {
+                        if let Err(e) =
+                            registry.run_as(crate::activity::Actor::Person, "menu", &id, Value::Null, window, cx)
+                        {
+                            eprintln!("{id}: {e}");
+                        }
+                    },
+                )
             }
             Err(why) => {
                 let title = c.title.clone();
                 PopupMenuItem::element(move |_, _| {
-                    v_flex().child(div().text_color(color::text_disabled()).child(title.clone())).child(div().text_xs().text_color(color::text_muted()).child(why.clone()))
+                    v_flex()
+                        .child(div().text_color(color::text_disabled()).child(title.clone()))
+                        .child(div().text_xs().text_color(color::text_muted()).child(why.clone()))
                 })
                 .icon(Icon::new(c.icon))
                 .disabled(true)
@@ -542,13 +612,23 @@ mod tests {
 
     #[test]
     fn menus_list_their_commands() {
-        let m = MenuSpec::new("File", vec![MenuItem::command("file.open"), MenuItem::Separator, MenuItem::submenu("Recent", vec![MenuItem::command("file.recent.1")])]);
+        let m = MenuSpec::new(
+            "File",
+            vec![
+                MenuItem::command("file.open"),
+                MenuItem::Separator,
+                MenuItem::submenu("Recent", vec![MenuItem::command("file.recent.1")]),
+            ],
+        );
         assert_eq!(m.command_ids(), vec![SharedString::from("file.open"), SharedString::from("file.recent.1")]);
     }
 
     #[test]
     fn a_registry_replaces_a_command_with_the_same_id() {
-        let r = Registry::new(vec![CommandSpec::new("a", "A", IconName::Plus, |_, _| {}), CommandSpec::new("b", "B", IconName::Plus, |_, _| {})]);
+        let r = Registry::new(vec![
+            CommandSpec::new("a", "A", IconName::Plus, |_, _| {}),
+            CommandSpec::new("b", "B", IconName::Plus, |_, _| {}),
+        ]);
         r.add(CommandSpec::new("a", "A again", IconName::Plus, |_, _| {}));
         assert_eq!(r.len(), 2);
         assert_eq!(r.get("a").unwrap().title.as_ref(), "A again");
@@ -564,7 +644,9 @@ mod tests {
 
     #[test]
     fn typed_commands_publish_their_schema() {
-        let c = CommandSpec::with_args::<Threshold>("t", "Threshold", IconName::Plus, |a, _, _| Ok(serde_json::json!(a.level)));
+        let c = CommandSpec::with_args::<Threshold>("t", "Threshold", IconName::Plus, |a, _, _| {
+            Ok(serde_json::json!(a.level))
+        });
         let schema = c.args.unwrap();
         assert_eq!(schema["properties"]["level"]["type"], "number");
         assert_eq!(schema["required"][0], "level");

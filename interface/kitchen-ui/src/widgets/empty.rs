@@ -2,7 +2,9 @@
 
 use gpui_kit::component::{Icon, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{AnyElement, App, FontWeight, IntoElement, ParentElement, RenderOnce, SharedString, Styled as _, Window, div, px};
+use gpui_kit::{
+    AnyElement, App, FontWeight, IntoElement, ParentElement, RenderOnce, SharedString, Styled as _, Window, div, px,
+};
 
 use crate::theme::{self, color};
 
@@ -41,7 +43,13 @@ impl RenderOnce for EmptyState {
             .child(self.icon.size(px(32.)).text_color(color::text_muted()))
             .child(div().pt(px(theme::XS)).text_lg().font_weight(FontWeight::SEMIBOLD).text_center().child(self.title))
             // A readable line length; long words wrap instead of overflowing
-            .child(div().max_w(px(460.)).text_sm().text_center().text_color(color::text_muted()).child(self.description))
-            .when(has_actions, |d| d.child(h_flex().pt(px(theme::SM)).gap(px(theme::SM)).flex_wrap().justify_center().children(self.actions)))
+            .child(
+                div().max_w(px(460.)).text_sm().text_center().text_color(color::text_muted()).child(self.description),
+            )
+            .when(has_actions, |d| {
+                d.child(
+                    h_flex().pt(px(theme::SM)).gap(px(theme::SM)).flex_wrap().justify_center().children(self.actions),
+                )
+            })
     }
 }

@@ -231,14 +231,24 @@ pub struct Plan {
 impl Pipeline {
     /// An empty pipeline of `app`.
     pub fn new(app: impl Into<String>) -> Self {
-        Self { version: PIPELINE_VERSION, app: app.into(), sources: BTreeMap::new(), nodes: BTreeMap::new(), edges: Vec::new(), outputs: BTreeMap::new() }
+        Self {
+            version: PIPELINE_VERSION,
+            app: app.into(),
+            sources: BTreeMap::new(),
+            nodes: BTreeMap::new(),
+            edges: Vec::new(),
+            outputs: BTreeMap::new(),
+        }
     }
 
     /// Reads a pipeline from JSON; a newer format is refused with what to do.
     pub fn from_json(text: &str) -> Result<Pipeline, String> {
         let g: Pipeline = serde_json::from_str(text).map_err(|e| e.to_string())?;
         if g.version > PIPELINE_VERSION {
-            return Err(format!("format {} is newer than this app reads ({PIPELINE_VERSION}): update the app", g.version));
+            return Err(format!(
+                "format {} is newer than this app reads ({PIPELINE_VERSION}): update the app",
+                g.version
+            ));
         }
         Ok(g)
     }
@@ -277,7 +287,13 @@ impl Pipeline {
         let mut ops = BTreeMap::new();
         for (id, node) in &self.nodes {
             let Some(spec) = catalog.get(&node.op) else {
-                problems.push(Problem::at(id, format!("no operation {:?} in this app (another app's op runs in a chain, on the orchestrator)", node.op)));
+                problems.push(Problem::at(
+                    id,
+                    format!(
+                        "no operation {:?} in this app (another app's op runs in a chain, on the orchestrator)",
+                        node.op
+                    ),
+                ));
                 continue;
             };
             ops.insert(id.clone(), node.op.clone());
@@ -340,12 +356,19 @@ impl Pipeline {
             let Some(spec) = catalog.get(&node.op) else { continue };
             let mut map = BTreeMap::new();
             for out in &spec.outputs {
-                let feed = spec.inputs.iter().filter_map(|p| inputs.get(id).and_then(|i| i.get(&p.name)).filter(|_| p.ty == out.ty)).next();
+                let feed = spec
+                    .inputs
+                    .iter()
+                    .filter_map(|p| inputs.get(id).and_then(|i| i.get(&p.name)).filter(|_| p.ty == out.ty))
+                    .next();
                 match feed {
                     Some(f) => {
                         map.insert(out.name.clone(), f.clone());
                     }
-                    None => problems.push(Problem::at(id, format!("cannot be turned off: no input gives {} for {}", out.ty, out.name))),
+                    None => problems.push(Problem::at(
+                        id,
+                        format!("cannot be turned off: no input gives {} for {}", out.ty, out.name),
+                    )),
                 }
             }
             forwards.insert(id.clone(), map);
@@ -361,7 +384,14 @@ impl Pipeline {
         // Order: depth first from the outputs; a node met again while open is a loop
         let mut order = Vec::new();
         let mut state: BTreeMap<String, u8> = BTreeMap::new();
-        fn visit(id: &str, inputs: &BTreeMap<String, BTreeMap<String, Endpoint>>, nodes: &BTreeMap<String, Node>, state: &mut BTreeMap<String, u8>, order: &mut Vec<String>, problems: &mut Vec<Problem>) {
+        fn visit(
+            id: &str,
+            inputs: &BTreeMap<String, BTreeMap<String, Endpoint>>,
+            nodes: &BTreeMap<String, Node>,
+            state: &mut BTreeMap<String, u8>,
+            order: &mut Vec<String>,
+            problems: &mut Vec<Problem>,
+        ) {
             if !nodes.contains_key(id) {
                 return;
             }
@@ -416,7 +446,11 @@ impl Pipeline {
         let mut need_out: BTreeMap<String, Margin> = BTreeMap::new();
         let mut at_sources = Margin::NONE;
         for id in order.iter().rev() {
-            let own = if forwards.contains_key(id) { Margin::NONE } else { catalog.get(&self.nodes[id].op).map(|s| s.margin).unwrap_or_default() };
+            let own = if forwards.contains_key(id) {
+                Margin::NONE
+            } else {
+                catalog.get(&self.nodes[id].op).map(|s| s.margin).unwrap_or_default()
+            };
             let need_in = own.then(need_out.get(id).copied().unwrap_or_default());
             let feeds: Vec<&Endpoint> = match forwards.get(id) {
                 Some(f) => f.values().collect(),
@@ -435,7 +469,17 @@ impl Pipeline {
         let inputs = order.iter().map(|id| (id.clone(), inputs.remove(id).unwrap_or_default())).collect();
         let params = order.iter().filter_map(|id| params.remove(id).map(|p| (id.clone(), p))).collect();
         let ops = order.iter().filter_map(|id| ops.remove(id).map(|o| (id.clone(), o))).collect();
-        Ok(Plan { order, ops, inputs, params, forwards, sources, outputs: self.outputs.clone(), margin: at_sources, readers })
+        Ok(Plan {
+            order,
+            ops,
+            inputs,
+            params,
+            forwards,
+            sources,
+            outputs: self.outputs.clone(),
+            margin: at_sources,
+            readers,
+        })
     }
 }
 
@@ -447,10 +491,32 @@ mod tests {
 
     fn catalog() -> Catalog {
         let mut c = Catalog::new(["image", "mask", "table"].map(Type::new));
-        c.add(OpSpec::new("blur", "Blur").input(PortSpec::new("image", "image")).output(PortSpec::new("image", "image")).param(ParamSpec::number("sigma", 2.0).range(0.2, 20.0)).margin(Margin::around(6, 2))).unwrap();
-        c.add(OpSpec::new("otsu", "Otsu").input(PortSpec::new("image", "image")).output(PortSpec::new("mask", "mask")).margin(Margin::around(1, 2))).unwrap();
-        c.add(OpSpec::new("and", "And").input(PortSpec::new("a", "mask")).input(PortSpec::new("b", "mask").optional()).output(PortSpec::new("mask", "mask"))).unwrap();
-        c.add(OpSpec::new("count", "Count").input(PortSpec::new("mask", "mask")).output(PortSpec::new("counts", "table"))).unwrap();
+        c.add(
+            OpSpec::new("blur", "Blur")
+                .input(PortSpec::new("image", "image"))
+                .output(PortSpec::new("image", "image"))
+                .param(ParamSpec::number("sigma", 2.0).range(0.2, 20.0))
+                .margin(Margin::around(6, 2)),
+        )
+        .unwrap();
+        c.add(
+            OpSpec::new("otsu", "Otsu")
+                .input(PortSpec::new("image", "image"))
+                .output(PortSpec::new("mask", "mask"))
+                .margin(Margin::around(1, 2)),
+        )
+        .unwrap();
+        c.add(
+            OpSpec::new("and", "And")
+                .input(PortSpec::new("a", "mask"))
+                .input(PortSpec::new("b", "mask").optional())
+                .output(PortSpec::new("mask", "mask")),
+        )
+        .unwrap();
+        c.add(
+            OpSpec::new("count", "Count").input(PortSpec::new("mask", "mask")).output(PortSpec::new("counts", "table")),
+        )
+        .unwrap();
         c
     }
 
@@ -467,7 +533,13 @@ mod tests {
         g.nodes.insert("and".into(), Node::new("and"));
         g.nodes.insert("count".into(), Node::new("count"));
         g.nodes.insert("blur2".into(), Node::new("blur"));
-        for (a, b) in [("nuclei", "blur.image"), ("blur.image", "otsu.image"), ("otsu.mask", "and.a"), ("and.mask", "count.mask"), ("nuclei", "blur2.image")] {
+        for (a, b) in [
+            ("nuclei", "blur.image"),
+            ("blur.image", "otsu.image"),
+            ("otsu.mask", "and.a"),
+            ("and.mask", "count.mask"),
+            ("nuclei", "blur2.image"),
+        ] {
             g.connect(e(a), e(b));
         }
         g.outputs.insert("counts".into(), e("count.counts"));
@@ -495,7 +567,12 @@ mod tests {
         g.edges.retain(|x| x.1 != e("and.a")); // and.a open
         let problems = g.check(&catalog()).unwrap_err();
         let text: Vec<String> = problems.iter().map(|p| p.to_string()).collect();
-        for want in ["ghost: no operation", "blur: sigma is at most 20", "count: mask takes mask, but nuclei gives image", "and: a is not connected"] {
+        for want in [
+            "ghost: no operation",
+            "blur: sigma is at most 20",
+            "count: mask takes mask, but nuclei gives image",
+            "and: a is not connected",
+        ] {
             assert!(text.iter().any(|t| t.starts_with(want)), "{want:?} in {text:?}");
         }
     }

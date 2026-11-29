@@ -108,7 +108,11 @@ mask = "threshold.mask"
         let from_toml: Pipeline = parse(PIPELINE_TOML, DocFormat::Toml).unwrap();
         let from_json: Pipeline = parse(PIPELINE_JSON, DocFormat::Json).unwrap();
         assert_eq!(from_toml, from_json);
-        assert_eq!(content_id(PIPELINE_TOML, DocFormat::Toml).unwrap(), content_id(PIPELINE_JSON, DocFormat::Json).unwrap(), "the format never changes an id");
+        assert_eq!(
+            content_id(PIPELINE_TOML, DocFormat::Toml).unwrap(),
+            content_id(PIPELINE_JSON, DocFormat::Json).unwrap(),
+            "the format never changes an id"
+        );
     }
 
     #[test]

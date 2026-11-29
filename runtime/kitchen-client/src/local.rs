@@ -17,7 +17,10 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, RwLock};
 
-use kitchen_contract::{CONTRACT_VERSION, Catalog, ContentId, Format, OpRef, OpSpec, ParamValue, RunKey, RunRecord, RunStatus, Type, check_params, types};
+use kitchen_contract::{
+    CONTRACT_VERSION, Catalog, ContentId, Format, OpRef, OpSpec, ParamValue, RunKey, RunRecord, RunStatus, Type,
+    check_params, types,
+};
 use kitchen_store::Workspace;
 
 use crate::calls::{Answer, Caller, OpsFilter, Request, ResultsFilter, RunState, RuntimeError, Source, Target};
@@ -100,7 +103,13 @@ pub const MAX_REGION_BYTES: usize = 48 << 20;
 impl Local {
     /// The runtime of `app` (`dspk`) with its `catalog`, its store in `folder`'s workspace
     /// (`.<app>/`), `runner` for what runs, and `workers` compute threads (at least one).
-    pub fn new(app: &str, catalog: Catalog, folder: &std::path::Path, runner: Arc<dyn Runner>, workers: usize) -> Result<Self, RuntimeError> {
+    pub fn new(
+        app: &str,
+        catalog: Catalog,
+        folder: &std::path::Path,
+        runner: Arc<dyn Runner>,
+        workers: usize,
+    ) -> Result<Self, RuntimeError> {
         let store = Workspace::open(folder, app).map_err(|e| RuntimeError::Io(e.to_string()))?;
         let (tx, rx) = channel::<Work>();
         let rx = Arc::new(Mutex::new(rx));
@@ -119,7 +128,15 @@ impl Local {
                 })
                 .map_err(|e| RuntimeError::Io(e.to_string()))?;
         }
-        Ok(Self { app: app.into(), catalog: RwLock::new(catalog), store, runner, runs: Arc::new(Mutex::new(HashMap::new())), work: Mutex::new(tx), next: AtomicU64::new(1) })
+        Ok(Self {
+            app: app.into(),
+            catalog: RwLock::new(catalog),
+            store,
+            runner,
+            runs: Arc::new(Mutex::new(HashMap::new())),
+            work: Mutex::new(tx),
+            next: AtomicU64::new(1),
+        })
     }
 
     /// Where result `id` is kept, a Zarr folder. Not re-identified (a range read is a tile, not a
@@ -163,7 +180,8 @@ impl Local {
 
     fn results(&self, filter: &ResultsFilter) -> Reply<Vec<kitchen_contract::ResultRecord>> {
         let io = |e: kitchen_store::StoreError| RuntimeError::Io(e.to_string());
-        let mut kept: Vec<kitchen_contract::ResultRecord> = self.store.results().map_err(io)?.into_iter().map(|k| k.record).collect();
+        let mut kept: Vec<kitchen_contract::ResultRecord> =
+            self.store.results().map_err(io)?.into_iter().map(|k| k.record).collect();
         if let Some(from) = &filter.from {
             let made = self.store.made_from(from).map_err(io)?;
             kept.retain(|r| made.contains(&r.id));
@@ -188,17 +206,30 @@ impl Local {
         match target {
             Target::Op { op, params } => {
                 let catalog = self.catalog.read().unwrap_or_else(|e| e.into_inner());
-                let spec = catalog.get(op).ok_or_else(|| RuntimeError::NotFound(format!("no op {op:?} in {} (another app's op runs in a chain, on the orchestrator)", self.app)))?;
+                let spec = catalog.get(op).ok_or_else(|| {
+                    RuntimeError::NotFound(format!(
+                        "no op {op:?} in {} (another app's op runs in a chain, on the orchestrator)",
+                        self.app
+                    ))
+                })?;
                 if !spec.available {
-                    return Err(RuntimeError::Invalid(format!("{op} cannot run here: {}", spec.unavailable.clone().unwrap_or_default())));
+                    return Err(RuntimeError::Invalid(format!(
+                        "{op} cannot run here: {}",
+                        spec.unavailable.clone().unwrap_or_default()
+                    )));
                 }
-                let params = check_params(&spec.params, params).map_err(|p| RuntimeError::Invalid(format!("{op}: {}", p.join("; "))))?;
+                let params = check_params(&spec.params, params)
+                    .map_err(|p| RuntimeError::Invalid(format!("{op}: {}", p.join("; "))))?;
                 Ok((OpRef { id: op.clone(), version: spec.version_key() }, params, spec.effects))
             }
             Target::Pipeline { pipeline } => {
                 let catalog = self.catalog.read().unwrap_or_else(|e| e.into_inner());
-                pipeline.check(&catalog).map_err(|p| RuntimeError::Invalid(p.iter().map(|x| x.to_string()).collect::<Vec<_>>().join("; ")))?;
-                let id = kitchen_contract::ContentId::of_json(&serde_json::to_value(pipeline).map_err(|e| RuntimeError::Invalid(e.to_string()))?);
+                pipeline.check(&catalog).map_err(|p| {
+                    RuntimeError::Invalid(p.iter().map(|x| x.to_string()).collect::<Vec<_>>().join("; "))
+                })?;
+                let id = kitchen_contract::ContentId::of_json(
+                    &serde_json::to_value(pipeline).map_err(|e| RuntimeError::Invalid(e.to_string()))?,
+                );
                 let effects = pipeline.nodes.values().any(|n| catalog.get(&n.op).is_some_and(|s| s.effects));
                 Ok((OpRef { id: "pipeline".into(), version: id.into() }, BTreeMap::new(), effects))
             }
@@ -206,14 +237,22 @@ impl Local {
     }
 
     /// The id and the path of each source of a filling (a path is kept as a source result).
-    fn inputs(&self, filling: &BTreeMap<String, Source>) -> Reply<(BTreeMap<String, ContentId>, BTreeMap<String, PathBuf>)> {
+    fn inputs(
+        &self,
+        filling: &BTreeMap<String, Source>,
+    ) -> Reply<(BTreeMap<String, ContentId>, BTreeMap<String, PathBuf>)> {
         let mut ids = BTreeMap::new();
         let mut paths = BTreeMap::new();
         for (name, source) in filling {
             let (id, path) = match source {
-                Source::Result { id } => (id.clone(), self.store.locate(id).map_err(|e| RuntimeError::NotFound(e.to_string()))?),
+                Source::Result { id } => {
+                    (id.clone(), self.store.locate(id).map_err(|e| RuntimeError::NotFound(e.to_string()))?)
+                }
                 Source::Path { path, ty, format } => {
-                    let kept = self.store.keep(path, ty.clone(), format.clone(), None, false).map_err(|e| RuntimeError::Io(e.to_string()))?;
+                    let kept = self
+                        .store
+                        .keep(path, ty.clone(), format.clone(), None, false)
+                        .map_err(|e| RuntimeError::Io(e.to_string()))?;
                     (kept.record.id, kept.path)
                 }
             };
@@ -223,11 +262,18 @@ impl Local {
         Ok((ids, paths))
     }
 
-    fn start(&self, caller: &Caller, target: Target, filling: BTreeMap<String, Source>, options: BTreeMap<String, serde_json::Value>) -> Reply<String> {
+    fn start(
+        &self,
+        caller: &Caller,
+        target: Target,
+        filling: BTreeMap<String, Source>,
+        options: BTreeMap<String, serde_json::Value>,
+    ) -> Reply<String> {
         let (op, params, effects) = self.resolve(&target)?;
         let (input_ids, input_paths) = self.inputs(&filling)?;
         let run_key = RunKey::of(&op.id, &op.version, &params, &input_ids);
-        let run = format!("run-{}-{}", jiff::Timestamp::now().as_millisecond(), self.next.fetch_add(1, Ordering::Relaxed));
+        let run =
+            format!("run-{}-{}", jiff::Timestamp::now().as_millisecond(), self.next.fetch_add(1, Ordering::Relaxed));
 
         // An identical run already done: its outputs stand in (decision 0016: never with effects)
         if !effects {
@@ -241,7 +287,10 @@ impl Local {
                 record.ended = Some(record.started.clone());
                 record.metrics = [("reused".to_string(), serde_json::json!(earlier.run))].into();
                 self.store.record_run(&record).map_err(|e| RuntimeError::Io(e.to_string()))?;
-                self.runs.lock().unwrap_or_else(|e| e.into_inner()).insert(run.clone(), Entry { state: RunState::Ended { record: Box::new(record) }, cancel: Cancel::default() });
+                self.runs.lock().unwrap_or_else(|e| e.into_inner()).insert(
+                    run.clone(),
+                    Entry { state: RunState::Ended { record: Box::new(record) }, cancel: Cancel::default() },
+                );
                 return Ok(run);
             }
         }
@@ -249,8 +298,18 @@ impl Local {
         let out_dir = self.store.root().join("outputs").join(&run);
         std::fs::create_dir_all(&out_dir).map_err(|e| RuntimeError::Io(format!("{}: {e}", out_dir.display())))?;
         let cancel = Cancel::default();
-        self.runs.lock().unwrap_or_else(|e| e.into_inner()).insert(run.clone(), Entry { state: RunState::Queued, cancel: cancel.clone() });
-        let job = Job { run: run.clone(), target, params: params.clone(), inputs: input_paths, out_dir, options: options.clone() };
+        self.runs
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(run.clone(), Entry { state: RunState::Queued, cancel: cancel.clone() });
+        let job = Job {
+            run: run.clone(),
+            target,
+            params: params.clone(),
+            inputs: input_paths,
+            out_dir,
+            options: options.clone(),
+        };
         let record = RunRecord {
             contract: CONTRACT_VERSION.into(),
             run: run.clone(),
@@ -263,19 +322,34 @@ impl Local {
             started: String::new(),
             ended: None,
             status: RunStatus::Succeeded,
-            environment: [("app".to_string(), serde_json::json!(self.app)), ("options".to_string(), serde_json::json!(options))].into(),
+            environment: [
+                ("app".to_string(), serde_json::json!(self.app)),
+                ("options".to_string(), serde_json::json!(options)),
+            ]
+            .into(),
             metrics: BTreeMap::new(),
             run_key,
         };
         let (runner, runs, store) = (self.runner.clone(), self.runs.clone(), self.store.clone());
         let work: Work = Box::new(move || execute(job, record, cancel, runner, runs, store));
-        self.work.lock().unwrap_or_else(|e| e.into_inner()).send(work).map_err(|_| RuntimeError::Io("the compute workers stopped".into()))?;
+        self.work
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .send(work)
+            .map_err(|_| RuntimeError::Io("the compute workers stopped".into()))?;
         Ok(run)
     }
 }
 
 /// Runs one job on a compute worker, then keeps its outputs and writes its record.
-fn execute(job: Job, mut record: RunRecord, cancel: Cancel, runner: Arc<dyn Runner>, runs: Arc<Mutex<HashMap<String, Entry>>>, store: Workspace) {
+fn execute(
+    job: Job,
+    mut record: RunRecord,
+    cancel: Cancel,
+    runner: Arc<dyn Runner>,
+    runs: Arc<Mutex<HashMap<String, Entry>>>,
+    store: Workspace,
+) {
     let set = |state: RunState| {
         if let Some(e) = runs.lock().unwrap_or_else(|e| e.into_inner()).get_mut(&job.run) {
             e.state = state;
@@ -319,16 +393,27 @@ impl Runtime for Local {
             Request::Hello { contract, .. } => {
                 let major = |v: &str| v.split('.').next().unwrap_or("").to_string();
                 if major(&contract) != major(CONTRACT_VERSION) {
-                    return Err(RuntimeError::Unsupported(format!("contract {contract}; this runtime speaks {CONTRACT_VERSION}")));
+                    return Err(RuntimeError::Unsupported(format!(
+                        "contract {contract}; this runtime speaks {CONTRACT_VERSION}"
+                    )));
                 }
-                Ok(Answer::Welcome { contract: CONTRACT_VERSION.into(), capabilities: vec!["recipes".into(), "batches".into(), "lineage".into()], apps: vec![self.app.clone()] })
+                Ok(Answer::Welcome {
+                    contract: CONTRACT_VERSION.into(),
+                    capabilities: vec!["recipes".into(), "batches".into(), "lineage".into()],
+                    apps: vec![self.app.clone()],
+                })
             }
             Request::Types => {
                 let catalog = self.catalog.read().unwrap_or_else(|e| e.into_inner());
                 let mut out = types::shared();
                 for t in catalog.types() {
                     if !out.iter().any(|d| &d.name == t) {
-                        out.push(kitchen_contract::TypeDescription { name: t.clone(), summary: format!("{}'s type", self.app), formats: vec![], axes: vec![] });
+                        out.push(kitchen_contract::TypeDescription {
+                            name: t.clone(),
+                            summary: format!("{}'s type", self.app),
+                            formats: vec![],
+                            axes: vec![],
+                        });
                     }
                 }
                 Ok(Answer::Types { types: out })
@@ -338,7 +423,11 @@ impl Runtime for Local {
                 let catalog = self.catalog.read().unwrap_or_else(|e| e.into_inner());
                 Ok(match pipeline.check(&catalog) {
                     Ok(plan) => Answer::Checked { order: plan.order, margin: plan.margin, problems: vec![] },
-                    Err(problems) => Answer::Checked { order: vec![], margin: kitchen_contract::Margin::NONE, problems: problems.iter().map(|p| p.to_string()).collect() },
+                    Err(problems) => Answer::Checked {
+                        order: vec![],
+                        margin: kitchen_contract::Margin::NONE,
+                        problems: problems.iter().map(|p| p.to_string()).collect(),
+                    },
                 })
             }
             Request::Run { target, fillings, options } => {
@@ -358,7 +447,8 @@ impl Runtime for Local {
                     Some(e) => Ok(Answer::Run { state: e.state.clone() }),
                     None => {
                         drop(runs);
-                        let record = self.store.run(&run).map_err(|_| RuntimeError::NotFound(format!("no run {run}")))?;
+                        let record =
+                            self.store.run(&run).map_err(|_| RuntimeError::NotFound(format!("no run {run}")))?;
                         Ok(Answer::Run { state: RunState::Ended { record: Box::new(record) } })
                     }
                 }
@@ -373,19 +463,25 @@ impl Runtime for Local {
             Request::ResultRead { id } => {
                 let path = self.store.locate(&id).map_err(|e| RuntimeError::NotFound(e.to_string()))?;
                 if path.is_dir() {
-                    return Err(RuntimeError::Invalid(format!("{} is a folder: read its arrays by range (result.array, result.range)", id.short())));
+                    return Err(RuntimeError::Invalid(format!(
+                        "{} is a folder: read its arrays by range (result.array, result.range)",
+                        id.short()
+                    )));
                 }
                 Ok(Answer::Bytes { bytes: std::fs::read(&path).map_err(|e| RuntimeError::Io(e.to_string()))? })
             }
             Request::ResultArray { id, array } => {
-                let info = kitchen_store::array_info(&self.folder_of(&id)?, &array).map_err(|e| RuntimeError::Invalid(e.to_string()))?;
+                let info = kitchen_store::array_info(&self.folder_of(&id)?, &array)
+                    .map_err(|e| RuntimeError::Invalid(e.to_string()))?;
                 Ok(Answer::Array { dtype: info.dtype, shape: info.shape, chunks: info.chunks })
             }
             Request::ResultRange { id, array, start, size, compression } => {
                 if !["", "none", "lz4", "zstd"].contains(&compression.as_str()) {
                     return Err(RuntimeError::Invalid(format!("compression {compression:?}: none, lz4 or zstd")));
                 }
-                let (dtype, data) = kitchen_store::read_region(&self.folder_of(&id)?, &array, &start, &size, MAX_REGION_BYTES).map_err(|e| RuntimeError::Invalid(e.to_string()))?;
+                let (dtype, data) =
+                    kitchen_store::read_region(&self.folder_of(&id)?, &array, &start, &size, MAX_REGION_BYTES)
+                        .map_err(|e| RuntimeError::Invalid(e.to_string()))?;
                 Ok(Answer::Region { dtype, start, size, data, compression })
             }
             Request::ResultExport { id, path } => {

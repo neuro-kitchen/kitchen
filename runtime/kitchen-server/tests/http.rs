@@ -6,23 +6,33 @@ use std::sync::Arc;
 
 use bytes::Bytes;
 use http_body_util::{BodyExt, Full};
-use hyper::header::HeaderMap;
 use hyper::StatusCode;
+use hyper::header::HeaderMap;
 use hyper_util::rt::{TokioExecutor, TokioIo};
 use kitchen_client::{Answer, Caller, Job, Local, Produced, Request, Runner, Runtime, RuntimeError, Source, Target};
 use kitchen_contract::{Catalog, Format, OpSpec, PortSpec, RunStatus, Type};
 use kitchen_network::auth::Authority;
 use kitchen_network::pair::Permission;
-use kitchen_server::{Server, ServerOptions, CALL_PATH};
+use kitchen_server::{CALL_PATH, Server, ServerOptions};
 use prost::Message;
 
 struct Fake;
 
 impl Runner for Fake {
-    fn run(&self, job: &Job, _: &kitchen_client::Cancel, _: &mut dyn FnMut(usize, usize)) -> Result<Vec<Produced>, String> {
+    fn run(
+        &self,
+        job: &Job,
+        _: &kitchen_client::Cancel,
+        _: &mut dyn FnMut(usize, usize),
+    ) -> Result<Vec<Produced>, String> {
         let path = job.out_dir.join("out.txt");
         std::fs::write(&path, "figure").map_err(|e| e.to_string())?;
-        Ok(vec![Produced { name: "figure".into(), path, ty: Type::new("figure"), format: Format::parse("svg").unwrap() }])
+        Ok(vec![Produced {
+            name: "figure".into(),
+            path,
+            ty: Type::new("figure"),
+            format: Format::parse("svg").unwrap(),
+        }])
     }
 }
 
@@ -38,7 +48,13 @@ async fn serve(name: &str) -> Served {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let mut catalog = Catalog::new(["signal", "figure"].map(Type::new));
-    catalog.add(OpSpec::new("dspk:plot", "Plot").input(PortSpec::new("signal", "signal")).output(PortSpec::new("figure", "figure"))).unwrap();
+    catalog
+        .add(
+            OpSpec::new("dspk:plot", "Plot")
+                .input(PortSpec::new("signal", "signal"))
+                .output(PortSpec::new("figure", "figure")),
+        )
+        .unwrap();
     let runtime: Arc<dyn Runtime> = Arc::new(Local::new("dspk", catalog, &dir, Arc::new(Fake), 2).unwrap());
     let authority = Arc::new(Authority::open_or_create(&dir.join("authority")).unwrap());
     let (_, control) = authority.enroll_token("ana", Permission::Control).unwrap();
@@ -59,7 +75,9 @@ struct Reply {
 /// One POST of `body` to the call's path, over HTTP/2 (prior knowledge) or HTTP/1.1.
 async fn post(addr: &str, http2: bool, content_type: &str, token: Option<&str>, body: Vec<u8>) -> Reply {
     let io = TokioIo::new(tokio::net::TcpStream::connect(addr).await.unwrap());
-    let mut builder = hyper::Request::post(format!("http://{addr}{CALL_PATH}")).header("content-type", content_type).header("host", addr);
+    let mut builder = hyper::Request::post(format!("http://{addr}{CALL_PATH}"))
+        .header("content-type", content_type)
+        .header("host", addr);
     if let Some(token) = token {
         builder = builder.header("authorization", format!("Bearer {token}"));
     }
@@ -103,17 +121,28 @@ async fn grpc_grpc_web_and_connect_carry_the_same_calls() {
     let me = Caller::new("someone", "notebook");
 
     // gRPC over HTTP/2: the answer framed, grpc-status 0 in the trailers
-    let reply = post(&s.addr, true, "application/grpc", Some(&s.control), grpc_frame(&request(&me, Request::Types))).await;
+    let reply =
+        post(&s.addr, true, "application/grpc", Some(&s.control), grpc_frame(&request(&me, Request::Types))).await;
     assert_eq!(reply.status, StatusCode::OK);
     assert_eq!(reply.headers["content-type"], "application/grpc+proto");
     assert_eq!(reply.trailers.as_ref().unwrap()["grpc-status"], "0");
-    assert!(matches!(answer(&reply.body[5..]), Ok(Answer::Types { types }) if types.iter().any(|t| t.name == Type::new("signal"))));
+    assert!(
+        matches!(answer(&reply.body[5..]), Ok(Answer::Types { types }) if types.iter().any(|t| t.name == Type::new("signal")))
+    );
 
     // A run over gRPC: recorded as the person the token names, through what the caller said
     let signal = s.dir.join("s.bin");
     std::fs::write(&signal, "signal").unwrap();
-    let filling: BTreeMap<String, Source> = [("signal".into(), Source::Path { path: signal, ty: Type::new("signal"), format: Format::parse("raw").unwrap() })].into();
-    let run = Request::Run { target: Target::Op { op: "dspk:plot".into(), params: BTreeMap::new() }, fillings: vec![filling.clone()], options: BTreeMap::new() };
+    let filling: BTreeMap<String, Source> = [(
+        "signal".into(),
+        Source::Path { path: signal, ty: Type::new("signal"), format: Format::parse("raw").unwrap() },
+    )]
+    .into();
+    let run = Request::Run {
+        target: Target::Op { op: "dspk:plot".into(), params: BTreeMap::new() },
+        fillings: vec![filling.clone()],
+        options: BTreeMap::new(),
+    };
     let reply = post(&s.addr, true, "application/grpc", Some(&s.control), grpc_frame(&request(&me, run.clone()))).await;
     let Ok(Answer::Started { runs, .. }) = answer(&reply.body[5..]) else { panic!("not started") };
     let record = loop {
@@ -128,7 +157,9 @@ async fn grpc_grpc_web_and_connect_carry_the_same_calls() {
     assert_eq!((record.by.as_str(), record.via.as_str()), ("ana", "notebook"));
 
     // gRPC-Web over HTTP/1.1: the trailers as the body's last frame
-    let reply = post(&s.addr, false, "application/grpc-web+proto", Some(&s.control), grpc_frame(&request(&me, Request::Types))).await;
+    let reply =
+        post(&s.addr, false, "application/grpc-web+proto", Some(&s.control), grpc_frame(&request(&me, Request::Types)))
+            .await;
     assert_eq!(reply.status, StatusCode::OK);
     let len = u32::from_be_bytes(reply.body[1..5].try_into().unwrap()) as usize;
     assert!(answer(&reply.body[5..5 + len]).is_ok());
@@ -173,9 +204,13 @@ async fn plain_http_stays_on_loopback_and_tls_comes_from_the_authority() {
     let dir = std::env::temp_dir().join(format!("kitchen-server-http-tls-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let authority = Arc::new(Authority::open_or_create(&dir.join("authority")).unwrap());
-    let runtime: Arc<dyn Runtime> = Arc::new(Local::new("dspk", Catalog::new([Type::new("signal")]), &dir, Arc::new(Fake), 1).unwrap());
+    let runtime: Arc<dyn Runtime> =
+        Arc::new(Local::new("dspk", Catalog::new([Type::new("signal")]), &dir, Arc::new(Fake), 1).unwrap());
     let everywhere = ServerOptions { bind: "0.0.0.0:0".parse().unwrap(), ..ServerOptions::loopback("test") };
-    assert!(Server::bind(everywhere, authority.clone(), runtime.clone()).is_err(), "plain HTTP off loopback is refused");
+    assert!(
+        Server::bind(everywhere, authority.clone(), runtime.clone()).is_err(),
+        "plain HTTP off loopback is refused"
+    );
     let tls = ServerOptions { http: kitchen_server::Http::Authority, ..ServerOptions::loopback("test") };
     let server = Server::bind(tls, authority, runtime).unwrap();
     assert!(server.http_url("localhost").unwrap().unwrap().starts_with("https://localhost:"));
@@ -201,7 +236,8 @@ async fn pages_are_served_isolated_and_never_from_outside_their_folder() {
     std::fs::write(dir.join("web/app.wasm"), b"\0asm").unwrap();
     std::fs::write(dir.join("secret.txt"), "no").unwrap();
     let authority = Arc::new(Authority::open_or_create(&dir.join("authority")).unwrap());
-    let runtime: Arc<dyn Runtime> = Arc::new(Local::new("dspk", Catalog::new([Type::new("signal")]), &dir, Arc::new(Fake), 1).unwrap());
+    let runtime: Arc<dyn Runtime> =
+        Arc::new(Local::new("dspk", Catalog::new([Type::new("signal")]), &dir, Arc::new(Fake), 1).unwrap());
     let options = ServerOptions { web_root: Some(dir.join("web")), ..ServerOptions::loopback("pages") };
     let server = Server::bind(options, authority, runtime).unwrap();
     let hash = server.serve_info().certificate_sha256.clone();

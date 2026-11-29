@@ -7,8 +7,8 @@ use std::sync::atomic::AtomicBool;
 
 use kitchen_downloads::{Artifact, Hub, dir_size};
 
-use crate::plugin::discover::{PluginKind, info};
 use crate::plugin::PluginInfo;
+use crate::plugin::discover::{PluginKind, info};
 
 /// A plugin found, and what the manager knows of it.
 #[derive(Debug, Clone)]
@@ -74,7 +74,12 @@ impl Manager {
     }
 
     /// Downloads a plugin program published as `artifact` (verified by its hash), then installs it.
-    pub fn install_artifact(&self, artifact: &Artifact, progress: &mut dyn FnMut(u64, u64), cancel: Option<&AtomicBool>) -> Result<PluginInfo, String> {
+    pub fn install_artifact(
+        &self,
+        artifact: &Artifact,
+        progress: &mut dyn FnMut(u64, u64),
+        cancel: Option<&AtomicBool>,
+    ) -> Result<PluginInfo, String> {
         let hub = self.hub.as_ref().ok_or("no download cache set")?;
         let file = hub.pull(artifact, progress, cancel)?;
         // The downloaded file keeps the program's name

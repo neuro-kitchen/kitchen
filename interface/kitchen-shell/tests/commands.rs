@@ -23,16 +23,23 @@ fn commands_run_through_the_registry_and_say_why_not(cx: &mut TestAppContext) {
     let r = cx.update_window(window, |_, window, cx| registry.run("file.save", Value::Null, window, cx)).unwrap();
     assert_eq!(r, Err("Nothing changed since the last save".to_string()));
     // Arguments are checked against the command's type
-    let bad = cx.update_window(window, |_, window, cx| registry.run("process.threshold", json!({"level": "high"}), window, cx)).unwrap();
+    let bad = cx
+        .update_window(window, |_, window, cx| registry.run("process.threshold", json!({"level": "high"}), window, cx))
+        .unwrap();
     assert!(bad.unwrap_err().starts_with("arguments:"));
-    let missing = cx.update_window(window, |_, window, cx| registry.run("process.threshold", Value::Null, window, cx)).unwrap();
+    let missing =
+        cx.update_window(window, |_, window, cx| registry.run("process.threshold", Value::Null, window, cx)).unwrap();
     assert!(missing.is_err(), "level is required");
-    let ok = cx.update_window(window, |_, window, cx| registry.run("process.threshold", json!({"level": 0.25}), window, cx)).unwrap();
+    let ok = cx
+        .update_window(window, |_, window, cx| registry.run("process.threshold", json!({"level": 0.25}), window, cx))
+        .unwrap();
     assert_eq!(ok, Ok(json!({"kept_fraction": 0.75})));
     // All-optional arguments run with none
     let blur = cx.update_window(window, |_, window, cx| registry.run("process.blur", Value::Null, window, cx)).unwrap();
     assert_eq!(blur, Ok(json!({"sigma": 2.0})));
-    assert!(cx.update_window(window, |_, window, cx| registry.run("no.such", Value::Null, window, cx)).unwrap().is_err());
+    assert!(
+        cx.update_window(window, |_, window, cx| registry.run("no.such", Value::Null, window, cx)).unwrap().is_err()
+    );
     // Now something changed: saving runs
     cx.update(|cx| assert!(registry.check("file.save", cx).is_ok()));
     // The frame registered its own commands, one per workspace too
@@ -78,7 +85,8 @@ fn keys_and_the_search_run_the_same_commands(cx: &mut TestAppContext) {
     // A search over one kind of command (Process ▸ Find an operation…)
     cx.update_window(window, |_, window, cx| {
         g.shell.update(cx, |s, cx| {
-            let f: kitchen_shell::search::Filter = std::rc::Rc::new(|c: &kitchen_shell::CommandSpec| c.group.as_ref() == "Process");
+            let f: kitchen_shell::search::Filter =
+                std::rc::Rc::new(|c: &kitchen_shell::CommandSpec| c.group.as_ref() == "Process");
             s.open_search_with(Some(("Find an operation".into(), f)), window, cx)
         })
     })
@@ -108,7 +116,12 @@ fn menus_run_commands_with_arguments_and_providers_fill_them(cx: &mut TestAppCon
 
     // A provider makes entries from what the app holds when the menu opens: here one blur per
     // sigma, each a run of the same command with its own arguments
-    registry.provide("demo.blurs", |_| [1.0, 2.0, 4.0].iter().map(|s| MenuItem::run(format!("Blur σ {s}"), "process.blur", json!({"sigma": s})).checked(*s == 2.0)).collect());
+    registry.provide("demo.blurs", |_| {
+        [1.0, 2.0, 4.0]
+            .iter()
+            .map(|s| MenuItem::run(format!("Blur σ {s}"), "process.blur", json!({"sigma": s})).checked(*s == 2.0))
+            .collect()
+    });
     let items = cx.update(|cx| registry.provided("demo.blurs", cx));
     assert_eq!(items.len(), 3);
     let MenuItem::Run { title, command, args, checked, .. } = &items[1] else { panic!("a run entry") };
@@ -122,7 +135,10 @@ fn menus_run_commands_with_arguments_and_providers_fill_them(cx: &mut TestAppCon
     assert_eq!(cx.update(|cx| registry.provided("demo.blurs", cx)), vec![MenuItem::label("none")]);
 
     // A workspace's menu row can change; run entries count as the command they name
-    let menu = MenuSpec::new("Smooth", vec![MenuItem::provided("demo.blurs"), MenuItem::run("Blur σ 8", "process.blur", json!({"sigma": 8.0}))]);
+    let menu = MenuSpec::new(
+        "Smooth",
+        vec![MenuItem::provided("demo.blurs"), MenuItem::run("Blur σ 8", "process.blur", json!({"sigma": 8.0}))],
+    );
     assert_eq!(menu.command_ids(), vec!["process.blur".into()] as Vec<gpui_kit::SharedString>);
     let id = cx.update(|cx| g.shell.read(cx).workspace_id());
     assert!(cx.update(|cx| g.shell.update(cx, |s, cx| s.set_menus(&id, vec![menu.clone()], cx))));
@@ -132,7 +148,10 @@ fn menus_run_commands_with_arguments_and_providers_fill_them(cx: &mut TestAppCon
 
     // An overlay shows over everything and goes away
     let overlay = cx.update(|cx| cx.new(|_| gpui_kit::Empty));
-    cx.update_window(window, |_, window, cx| g.shell.update(cx, |s, cx| s.set_overlay(Some(overlay.into()), window, cx))).unwrap();
+    cx.update_window(window, |_, window, cx| {
+        g.shell.update(cx, |s, cx| s.set_overlay(Some(overlay.into()), window, cx))
+    })
+    .unwrap();
     frame(cx, window);
     assert!(cx.update(|cx| g.shell.read(cx).has_overlay()));
     cx.update_window(window, |_, window, cx| g.shell.update(cx, |s, cx| s.set_overlay(None, window, cx))).unwrap();

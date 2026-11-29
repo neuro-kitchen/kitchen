@@ -135,7 +135,114 @@ impl AppAssets {
 #[cfg(target_family = "wasm")]
 gpui_kit::assets::icon_assets!(
     ComponentIcons,
-    [ALargeSmall, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Asterisk, Ban, BatteryCharging, BatteryFull, BatteryLow, BatteryMedium, BatteryWarning, Battery, Bell, BookOpen, Bot, Building2, Calendar, CaseSensitive, ChartPie, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, ChevronsUpDown, CircleAlert, CircleCheck, CircleUser, CircleX, Close, Copy, Cpu, Dash, Delete, EllipsisVertical, Ellipsis, ExternalLink, EyeOff, Eye, FileText, File, FolderClosed, FolderOpen, Folder, Frame, GalleryVerticalEnd, Github, Globe, HardDrive, HeartOff, Heart, Inbox, Info, Inspector, LayoutDashboard, LoaderCircle, Loader, Map, Maximize, MemoryStick, Menu, Mic, Minimize, Minus, Moon, Network, Palette, PanelBottomOpen, PanelBottom, PanelLeftClose, PanelLeftOpen, PanelLeft, PanelRightClose, PanelRightOpen, PanelRight, Pause, Play, Plus, Redo2, Redo, RefreshCw, Replace, ResizeCorner, RotateCw, Search, Settings2, Settings, SortAscending, SortDescending, SquareTerminal, Square, StarFill, StarOff, Star, Sun, ThumbsDown, ThumbsUp, TriangleAlert, Undo2, Undo, User, WindowClose, WindowMaximize, WindowMinimize, WindowRestore]
+    [
+        ALargeSmall,
+        ArrowDown,
+        ArrowLeft,
+        ArrowRight,
+        ArrowUp,
+        Asterisk,
+        Ban,
+        BatteryCharging,
+        BatteryFull,
+        BatteryLow,
+        BatteryMedium,
+        BatteryWarning,
+        Battery,
+        Bell,
+        BookOpen,
+        Bot,
+        Building2,
+        Calendar,
+        CaseSensitive,
+        ChartPie,
+        Check,
+        ChevronDown,
+        ChevronLeft,
+        ChevronRight,
+        ChevronUp,
+        ChevronsUpDown,
+        CircleAlert,
+        CircleCheck,
+        CircleUser,
+        CircleX,
+        Close,
+        Copy,
+        Cpu,
+        Dash,
+        Delete,
+        EllipsisVertical,
+        Ellipsis,
+        ExternalLink,
+        EyeOff,
+        Eye,
+        FileText,
+        File,
+        FolderClosed,
+        FolderOpen,
+        Folder,
+        Frame,
+        GalleryVerticalEnd,
+        Github,
+        Globe,
+        HardDrive,
+        HeartOff,
+        Heart,
+        Inbox,
+        Info,
+        Inspector,
+        LayoutDashboard,
+        LoaderCircle,
+        Loader,
+        Map,
+        Maximize,
+        MemoryStick,
+        Menu,
+        Mic,
+        Minimize,
+        Minus,
+        Moon,
+        Network,
+        Palette,
+        PanelBottomOpen,
+        PanelBottom,
+        PanelLeftClose,
+        PanelLeftOpen,
+        PanelLeft,
+        PanelRightClose,
+        PanelRightOpen,
+        PanelRight,
+        Pause,
+        Play,
+        Plus,
+        Redo2,
+        Redo,
+        RefreshCw,
+        Replace,
+        ResizeCorner,
+        RotateCw,
+        Search,
+        Settings2,
+        Settings,
+        SortAscending,
+        SortDescending,
+        SquareTerminal,
+        Square,
+        StarFill,
+        StarOff,
+        Star,
+        Sun,
+        ThumbsDown,
+        ThumbsUp,
+        TriangleAlert,
+        Undo2,
+        Undo,
+        User,
+        WindowClose,
+        WindowMaximize,
+        WindowMinimize,
+        WindowRestore
+    ]
 );
 
 impl AssetSource for AppAssets {
@@ -202,7 +309,11 @@ pub fn missing_icons(assets: &dyn AssetSource, used: &BTreeSet<String>) -> Vec<S
 /// is found, so a wrong root fails instead of passing empty). For an app's test.
 pub fn assert_icons_bundled(assets: &dyn AssetSource, roots: &[impl AsRef<Path>]) {
     let used = icon_names_used(roots);
-    assert!(!used.is_empty(), "no icons found in the sources: are the roots right? {:?}", roots.iter().map(|r| r.as_ref().display().to_string()).collect::<Vec<_>>());
+    assert!(
+        !used.is_empty(),
+        "no icons found in the sources: are the roots right? {:?}",
+        roots.iter().map(|r| r.as_ref().display().to_string()).collect::<Vec<_>>()
+    );
     let missing = missing_icons(assets, &used);
     assert!(missing.is_empty(), "icons used but not bundled (add them to the app's icon set): {missing:?}");
 }
@@ -319,7 +430,10 @@ mod tests {
     #[test]
     fn every_icon_used_is_bundled() {
         let root = env!("CARGO_MANIFEST_DIR");
-        assert_icons_bundled(&AppAssets::new(), &[format!("{root}/src/widgets"), format!("{root}/src/param_editor.rs")]);
+        assert_icons_bundled(
+            &AppAssets::new(),
+            &[format!("{root}/src/widgets"), format!("{root}/src/param_editor.rs")],
+        );
     }
 
     #[test]
@@ -335,7 +449,28 @@ mod tests {
     fn the_standard_icons_are_always_shipped() {
         let root = env!("CARGO_MANIFEST_DIR");
         let used = icon_names_used(&[format!("{root}/src/icons.rs")]);
-        let standard: BTreeSet<String> = ["Map", "Table", "ListChecks", "Split", "Workflow", "CodeXml", "PanelsTopLeft", "Menu", "FolderOpen", "SunMoon", "House", "Monitor", "Download", "Clock", "FolderUp", "FileSpreadsheet", "FileImage", "FileCode"].map(String::from).into();
+        let standard: BTreeSet<String> = [
+            "Map",
+            "Table",
+            "ListChecks",
+            "Split",
+            "Workflow",
+            "CodeXml",
+            "PanelsTopLeft",
+            "Menu",
+            "FolderOpen",
+            "SunMoon",
+            "House",
+            "Monitor",
+            "Download",
+            "Clock",
+            "FolderUp",
+            "FileSpreadsheet",
+            "FileImage",
+            "FileCode",
+        ]
+        .map(String::from)
+        .into();
         for name in &standard {
             assert!(used.contains(name), "{name} is named in `standard`");
         }

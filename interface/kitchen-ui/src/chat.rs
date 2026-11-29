@@ -10,8 +10,9 @@ use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, Entity, EventEmitter, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _, Render,
-    ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, TestSupportExt as _, Window, div, px,
+    AnyElement, App, AppContext as _, Context, Entity, EventEmitter, FontWeight, InteractiveElement as _, IntoElement,
+    ParentElement as _, Render, ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription,
+    TestSupportExt as _, Window, div, px,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -143,13 +144,23 @@ impl EventEmitter<ChatEvent> for ChatPane {}
 impl ChatPane {
     /// An empty conversation.
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let prompt = cx.new(|cx| TextareaState::new(window, cx).auto_grow(1, 8).submit_on_enter(true).placeholder("Ask the agent…"));
+        let prompt = cx.new(|cx| {
+            TextareaState::new(window, cx).auto_grow(1, 8).submit_on_enter(true).placeholder("Ask the agent…")
+        });
         let sub = cx.subscribe_in(&prompt, window, |this, _, e: &InputEvent, window, cx| {
             if let InputEvent::PressEnter { shift: false, .. } = e {
                 this.send(window, cx);
             }
         });
-        Self { messages: Vec::new(), rows: Vec::new(), context: ChatContext::default(), running: false, prompt, scroll: ScrollHandle::new(), _subs: vec![sub] }
+        Self {
+            messages: Vec::new(),
+            rows: Vec::new(),
+            context: ChatContext::default(),
+            running: false,
+            prompt,
+            scroll: ScrollHandle::new(),
+            _subs: vec![sub],
+        }
     }
 
     /// The conversation.
@@ -200,7 +211,9 @@ impl ChatPane {
 
     /// Finishes the tool call at `index`: its result and summary, or why it failed.
     pub fn set_tool_result(&mut self, index: usize, result: Result<(Value, String), String>, cx: &mut Context<Self>) {
-        if let (Some(ChatMessage::Tool(call)), Some(RowView::Tool { views, .. })) = (self.messages.get_mut(index), self.rows.get_mut(index)) {
+        if let (Some(ChatMessage::Tool(call)), Some(RowView::Tool { views, .. })) =
+            (self.messages.get_mut(index), self.rows.get_mut(index))
+        {
             match result {
                 Ok((value, summary)) => {
                     call.result = Some(value);
@@ -295,11 +308,22 @@ impl ChatPane {
                 .w_full()
                 .gap(px(theme::XS))
                 .child(caption(IconName::User, "You"))
-                .child(div().w_full().px(px(theme::MD)).py(px(theme::SM)).rounded(px(theme::RADIUS_LG)).bg(color::raised()).child(view.clone()))
+                .child(
+                    div()
+                        .w_full()
+                        .px(px(theme::MD))
+                        .py(px(theme::SM))
+                        .rounded(px(theme::RADIUS_LG))
+                        .bg(color::raised())
+                        .child(view.clone()),
+                )
                 .into_any_element(),
-            (ChatMessage::Agent { .. }, RowView::Text(view)) => {
-                v_flex().w_full().gap(px(theme::XS)).child(caption(IconName::Bot, "Agent")).child(view.clone()).into_any_element()
-            }
+            (ChatMessage::Agent { .. }, RowView::Text(view)) => v_flex()
+                .w_full()
+                .gap(px(theme::XS))
+                .child(caption(IconName::Bot, "Agent"))
+                .child(view.clone())
+                .into_any_element(),
             (ChatMessage::Tool(call), RowView::Tool { open, views }) => {
                 let (icon, icon_color) = match (&call.result, &call.error) {
                     (_, Some(_)) => (IconName::CircleX, color::danger()),
@@ -315,9 +339,21 @@ impl ChatPane {
                     .rounded(px(theme::RADIUS))
                     .cursor_pointer()
                     .hover(|d| d.bg(color::hover()))
-                    .child(Icon::new(if *open { IconName::ChevronDown } else { IconName::ChevronRight }).size(px(14.)).text_color(color::text_muted()))
+                    .child(
+                        Icon::new(if *open { IconName::ChevronDown } else { IconName::ChevronRight })
+                            .size(px(14.))
+                            .text_color(color::text_muted()),
+                    )
                     .child(Icon::new(icon).size(px(14.)).text_color(icon_color))
-                    .child(div().flex_1().min_w_0().truncate().text_sm().text_color(color::text_muted()).child(call.line()))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .text_sm()
+                            .text_color(color::text_muted())
+                            .child(call.line()),
+                    )
                     .on_click(cx.listener(move |this, _, _, cx| this.toggle_tool(i, cx)))
                     .test_support();
                 if !*open {
@@ -332,7 +368,13 @@ impl ChatPane {
                     *views = Some((a, r));
                 }
                 let Some((a, r)) = views.clone() else { return line.into_any_element() };
-                let label = |s: &'static str| div().text_xs().font_weight(FontWeight::SEMIBOLD).text_color(color::text_muted()).child(s.to_uppercase());
+                let label = |s: &'static str| {
+                    div()
+                        .text_xs()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(color::text_muted())
+                        .child(s.to_uppercase())
+                };
                 let error = call.error.clone();
                 v_flex()
                     .w_full()
@@ -346,7 +388,9 @@ impl ChatPane {
                             .child(label("Arguments"))
                             .child(a)
                             .when_some(r, |d, r| d.child(label("Result")).child(r))
-                            .when_some(error, |d, e| d.child(label("Error")).child(div().text_sm().text_color(color::danger()).child(e))),
+                            .when_some(error, |d, e| {
+                                d.child(label("Error")).child(div().text_sm().text_color(color::danger()).child(e))
+                            }),
                     )
                     .into_any_element()
             }
@@ -377,8 +421,15 @@ impl ChatPane {
             out.push(chip("chat-chip-workspace", IconName::Folder, c.workspace.clone(), "Workspace"));
         }
         out.push(match &c.location {
-            Location::Local => chip("chat-chip-location", IconName::HardDrive, "This computer".into(), "The agent runs on this computer"),
-            Location::Remote(host) => chip("chat-chip-location", IconName::Globe, host.clone(), "The agent runs on a remote machine"),
+            Location::Local => chip(
+                "chat-chip-location",
+                IconName::HardDrive,
+                "This computer".into(),
+                "The agent runs on this computer",
+            ),
+            Location::Remote(host) => {
+                chip("chat-chip-location", IconName::Globe, host.clone(), "The agent runs on a remote machine")
+            }
         });
         if !c.model.is_empty() {
             out.push(chip("chat-chip-model", IconName::Cpu, c.model.clone(), "Model"));
@@ -410,9 +461,20 @@ impl Render for ChatPane {
                 .into_any_element()
         };
         let action = if self.running {
-            Button::new("chat-stop").small().icon(IconName::Square).label("Stop").tooltip("Stop the agent").on_click(cx.listener(|this, _, _, cx| this.stop(cx)))
+            Button::new("chat-stop")
+                .small()
+                .icon(IconName::Square)
+                .label("Stop")
+                .tooltip("Stop the agent")
+                .on_click(cx.listener(|this, _, _, cx| this.stop(cx)))
         } else {
-            Button::new("chat-send").small().primary().icon(IconName::ArrowUp).label("Send").tooltip("Send (Enter; Shift+Enter for a new line)").on_click(cx.listener(|this, _, window, cx| this.send(window, cx)))
+            Button::new("chat-send")
+                .small()
+                .primary()
+                .icon(IconName::ArrowUp)
+                .label("Send")
+                .tooltip("Send (Enter; Shift+Enter for a new line)")
+                .on_click(cx.listener(|this, _, window, cx| this.send(window, cx)))
         };
         let footer = v_flex()
             .flex_none()
@@ -423,18 +485,27 @@ impl Render for ChatPane {
             .border_color(color::border())
             .children(self.chips())
             .child(
-                v_flex()
-                    .w_full()
-                    .gap(px(theme::XS))
-                    .child(Textarea::new(&self.prompt).w_full())
-                    .child(
-                        h_flex()
-                            .w_full()
-                            .gap(px(theme::SM))
-                            .child(div().flex_1().min_w_0().truncate().text_xs().text_color(color::text_muted()).child(if self.running { "The agent is working…" } else { "Enter sends · Shift+Enter for a new line" }))
-                            .child(action),
-                    ),
+                v_flex().w_full().gap(px(theme::XS)).child(Textarea::new(&self.prompt).w_full()).child(
+                    h_flex()
+                        .w_full()
+                        .gap(px(theme::SM))
+                        .child(div().flex_1().min_w_0().truncate().text_xs().text_color(color::text_muted()).child(
+                            if self.running {
+                                "The agent is working…"
+                            } else {
+                                "Enter sends · Shift+Enter for a new line"
+                            },
+                        ))
+                        .child(action),
+                ),
             );
-        v_flex().id("chat-pane").size_full().bg(color::panel()).rounded(px(theme::RADIUS_LG)).overflow_hidden().child(body).child(footer)
+        v_flex()
+            .id("chat-pane")
+            .size_full()
+            .bg(color::panel())
+            .rounded(px(theme::RADIUS_LG))
+            .overflow_hidden()
+            .child(body)
+            .child(footer)
     }
 }

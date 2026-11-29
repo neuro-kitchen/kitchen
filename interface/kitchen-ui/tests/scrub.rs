@@ -6,8 +6,8 @@ use std::rc::Rc;
 
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{
-    AnyWindowHandle, AppContext as _, Bounds, Context, IntoElement, ParentElement as _, Point, Render, Styled as _, TestAppContext, Window, WindowBounds,
-    WindowOptions, div, point, px, size,
+    AnyWindowHandle, AppContext as _, Bounds, Context, IntoElement, ParentElement as _, Point, Render, Styled as _,
+    TestAppContext, Window, WindowBounds, WindowOptions, div, point, px, size,
 };
 use kitchen_ui::theme::{self, Look, Palette};
 use kitchen_ui::widgets::scrub_field;
@@ -40,12 +40,13 @@ fn a_scrub_field_steps_when_dragged_and_asks_to_be_typed_when_clicked(cx: &mut T
     let (steps, clicks) = (Rc::new(Cell::new(0)), Rc::new(Cell::new(0)));
     let (s, c) = (steps.clone(), clicks.clone());
     let (window, _field) = cx.update(|cx| {
-            gpui_kit::init(cx);
-            theme::use_look(Look::new(Palette::LIME), cx);
-            let bounds = Bounds { origin: Point::default(), size: size(px(400.), px(200.)) };
-            let options = WindowOptions { window_bounds: Some(WindowBounds::Windowed(bounds)), ..Default::default() };
-            gpui_kit::open_window(options, cx, move |_, cx| cx.new(|_| Field { steps: s, clicks: c })).expect("open test window")
-        });
+        gpui_kit::init(cx);
+        theme::use_look(Look::new(Palette::LIME), cx);
+        let bounds = Bounds { origin: Point::default(), size: size(px(400.), px(200.)) };
+        let options = WindowOptions { window_bounds: Some(WindowBounds::Windowed(bounds)), ..Default::default() };
+        gpui_kit::open_window(options, cx, move |_, cx| cx.new(|_| Field { steps: s, clicks: c }))
+            .expect("open test window")
+    });
     let window: AnyWindowHandle = window.into();
     frame(cx, window);
 

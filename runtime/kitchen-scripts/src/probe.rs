@@ -13,9 +13,9 @@ use std::process::Command;
 
 use serde::Deserialize;
 
+use crate::Script;
 use crate::interface::{Interface, Options, RawSignature};
 use crate::worker::{RustBuild, Tools, support_dir};
-use crate::Script;
 use kitchen_engine::op::Language;
 
 /// What the check found.
@@ -77,7 +77,8 @@ pub fn probe(script: &Script, tools: &Tools, opts: &Options) -> ProbeResult {
             let answer = match answer {
                 Ok(o) => o,
                 Err(e) => {
-                    out.error = Some(format!("{}: {e} (set the Python program in Settings › Tools)", tools.python.display()));
+                    out.error =
+                        Some(format!("{}: {e} (set the Python program in Settings › Tools)", tools.python.display()));
                     return out;
                 }
             };
@@ -93,7 +94,10 @@ pub fn probe(script: &Script, tools: &Tools, opts: &Options) -> ProbeResult {
                     out.error = a.error;
                     out.line = a.line;
                 }
-                Err(_) => out.error = Some(format!("the check did not answer: {}", String::from_utf8_lossy(&answer.stderr).trim())),
+                Err(_) => {
+                    out.error =
+                        Some(format!("the check did not answer: {}", String::from_utf8_lossy(&answer.stderr).trim()))
+                }
             }
         }
         Language::Rust => match RustBuild::new(tools).build(&script.path) {
@@ -121,7 +125,6 @@ pub(crate) fn python_path(dir: &Path) -> std::ffi::OsString {
     std::env::join_paths(paths).unwrap_or_else(|_| dir.as_os_str().to_os_string())
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -136,12 +139,18 @@ mod tests {
         let probed = RawSignature {
             function: "f".into(),
             op: Some(Default::default()),
-            args: vec![RawArg { name: "image".into(), annotation: None, default: None }, RawArg { name: "sigma".into(), annotation: Some("float".into()), default: Some("3.0".into()) }],
+            args: vec![
+                RawArg { name: "image".into(), annotation: None, default: None },
+                RawArg { name: "sigma".into(), annotation: Some("float".into()), default: Some("3.0".into()) },
+            ],
             ..Default::default()
         };
         let m = compare(s.interface.as_ref().unwrap(), &probed, &opts);
         assert_eq!(m, ["as it runs, parameter sigma changed"]);
-        let same = RawSignature { args: vec![probed.args[0].clone(), RawArg { default: Some("2.0".into()), ..probed.args[1].clone() }], ..probed };
+        let same = RawSignature {
+            args: vec![probed.args[0].clone(), RawArg { default: Some("2.0".into()), ..probed.args[1].clone() }],
+            ..probed
+        };
         assert!(compare(s.interface.as_ref().unwrap(), &same, &opts).is_empty());
     }
 
@@ -160,7 +169,11 @@ mod tests {
         let r = probe(&Script::read(&good, &opts).unwrap(), &tools, &opts);
         assert!(r.passed(), "{r:?}");
         let bad = dir.join("bad.py");
-        std::fs::write(&bad, "import lucem\n\n@lucem.op\ndef f(image):\n    return image\n\nraise RuntimeError('at import')\n").unwrap();
+        std::fs::write(
+            &bad,
+            "import lucem\n\n@lucem.op\ndef f(image):\n    return image\n\nraise RuntimeError('at import')\n",
+        )
+        .unwrap();
         let r = probe(&Script::read(&bad, &opts).unwrap(), &tools, &opts);
         assert!(!r.ok && r.error.as_deref().unwrap_or("").contains("at import"), "{r:?}");
         assert_eq!(r.line, Some(7));

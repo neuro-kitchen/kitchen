@@ -83,7 +83,11 @@ impl FrameTimes {
             .enumerate()
             .filter_map(|(i, w)| {
                 let d = w[1] - w[0];
-                (d > 1.5 * m).then(|| Gap { after: i + 1, missing: ((d / m).round() as usize).saturating_sub(1).max(1), seconds: d })
+                (d > 1.5 * m).then(|| Gap {
+                    after: i + 1,
+                    missing: ((d / m).round() as usize).saturating_sub(1).max(1),
+                    seconds: d,
+                })
             })
             .collect()
     }

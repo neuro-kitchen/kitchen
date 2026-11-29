@@ -37,15 +37,18 @@ pub use kitchen_views::container;
 pub mod frame;
 pub mod keys;
 pub mod people_view;
-pub mod plugins_view;
 pub mod picker;
 pub mod picker_view;
+pub mod plugins_view;
 pub mod search;
 
 pub use changes::{Baseline, ChangesEvent, ChangesPanel};
 pub use command::{CommandSpec, MenuItem, MenuProvider, MenuSpec, Registry, RunCommand};
 pub use container::{AddViewDialog, Arrangement, DialogEvent, ViewOption};
-pub use frame::{OpenSpec, Placement, RemoteSpec, SettingsSection, Shell, ShellEvent, ShellSpec, StatusItems, TitleFit, WorkspaceSpec, fit, frame_rounded, resize_edge};
+pub use frame::{
+    OpenSpec, Placement, RemoteSpec, SettingsSection, Shell, ShellEvent, ShellSpec, StatusItems, TitleFit,
+    WorkspaceSpec, fit, frame_rounded, resize_edge,
+};
 pub use picker::{FileKind, Picker};
 pub use picker_view::{FilePickerView, PickerEvent};
 pub use search::{Search, SearchEvent};

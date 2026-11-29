@@ -3,10 +3,10 @@
 //! every app (Design System, "The frame"):
 //!
 //! - **Title bar**, left to right: the app's mark, the general menus (File · Edit · View · Help),
-//!   a divider, then the app's views in one switcher (Explore, Sorting, Curation, Analysis…).
-//!   At the right: search, the project, who works, where the app runs, the shared workspaces as
-//!   icons (Pipeline, Code: the same in every app, [`Placement::Shared`]), the layout toggles and
-//!   the theme. While a shared workspace is open the switcher shows no view as current.
+//!   search, a divider, then the app's views in one switcher (Explore, Sorting, Curation,
+//!   Analysis…). At the right: the project, who works, where the app runs, the shared workspaces
+//!   as icons in a switcher of their own (Pipeline, Code: the same in every app,
+//!   [`Placement::Shared`]), the layout toggles and the theme. While a shared workspace is open the switcher shows no view as current.
 //! - **File** keeps its usual items: Open… (the file picker, [`crate::picker_view`], only when the
 //!   app says what it opens: [`OpenSpec`]), the app's own (Open recent, Save, Export…), Settings
 //!   and Quit.
@@ -42,9 +42,9 @@ use gpui_kit::component::menu::DropdownMenu as _;
 use gpui_kit::component::{Icon, Selectable as _, Sizable as _, TitleBar, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, AnyView, App, AppContext as _, Context, Entity, EventEmitter, FocusHandle, FontWeight, InteractiveElement as _, IntoElement,
-    KeyDownEvent, MouseButton, ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, WeakEntity,
-    Window, div, px,
+    AnyElement, AnyView, App, AppContext as _, Context, Entity, EventEmitter, FocusHandle, FontWeight,
+    InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton, ParentElement as _, Render, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Subscription, WeakEntity, Window, div, px,
 };
 use kitchen_ui::icons::standard;
 use kitchen_ui::theme::{self, Look, color};
@@ -171,7 +171,12 @@ pub struct WorkspaceSpec {
 
 impl WorkspaceSpec {
     /// A workspace `id` titled `title`, showing `view`.
-    pub fn new(id: impl Into<SharedString>, title: impl Into<SharedString>, icon: IconName, view: impl Into<AnyView>) -> Self {
+    pub fn new(
+        id: impl Into<SharedString>,
+        title: impl Into<SharedString>,
+        icon: IconName,
+        view: impl Into<AnyView>,
+    ) -> Self {
         Self {
             id: id.into(),
             title: title.into(),
@@ -189,12 +194,18 @@ impl WorkspaceSpec {
     /// The shared Pipeline workspace: the app's pipeline screen in `view`. The app fills its
     /// Operations and Plugins menus ([`WorkspaceSpec::menus`]).
     pub fn pipeline(view: impl Into<AnyView>) -> Self {
-        WorkspaceSpec::new(PIPELINE_ID, "Pipeline", standard::PIPELINE, view).hint("The steps from raw data to results, as a graph").shared().key(PIPELINE_KEY)
+        WorkspaceSpec::new(PIPELINE_ID, "Pipeline", standard::PIPELINE, view)
+            .hint("The steps from raw data to results, as a graph")
+            .shared()
+            .key(PIPELINE_KEY)
     }
 
     /// The shared Code workspace (kitchen-editor's `CodeWorkspace` in `view`).
     pub fn code(view: impl Into<AnyView>) -> Self {
-        WorkspaceSpec::new(CODE_ID, "Code", standard::CODE, view).hint("Scripts: write them, run them, add them to the pipeline").shared().key(CODE_KEY)
+        WorkspaceSpec::new(CODE_ID, "Code", standard::CODE, view)
+            .hint("Scripts: write them, run them, add them to the pipeline")
+            .shared()
+            .key(CODE_KEY)
     }
 
     /// Makes it shared: an icon at the right of the title bar, not a view in the switcher.
@@ -251,7 +262,11 @@ pub struct SettingsSection {
 
 impl SettingsSection {
     /// A section `title` drawing `body`.
-    pub fn new(title: impl Into<SharedString>, icon: IconName, body: impl Fn(&mut Window, &mut App) -> AnyElement + 'static) -> Self {
+    pub fn new(
+        title: impl Into<SharedString>,
+        icon: IconName,
+        body: impl Fn(&mut Window, &mut App) -> AnyElement + 'static,
+    ) -> Self {
         Self { title: title.into(), icon, body: Rc::new(body) }
     }
 }
@@ -578,7 +593,8 @@ impl Shell {
     /// Opens the file picker (File → Open…); nothing when the app opens no files.
     pub fn open_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(open) = self.open.clone() else { return };
-        let start = open.start.clone().or_else(crate::picker::home_dir).unwrap_or_else(|| std::path::PathBuf::from("/"));
+        let start =
+            open.start.clone().or_else(crate::picker::home_dir).unwrap_or_else(|| std::path::PathBuf::from("/"));
         let picker = Picker::new(open.kinds.clone(), start).with_recent((open.recent)(cx));
         let view = cx.new(|cx| FilePickerView::new(picker, window, cx));
         let sub = cx.subscribe_in(&view, window, move |this, _, e: &PickerEvent, window, cx| {
@@ -672,7 +688,12 @@ impl Shell {
 
     /// Opens the search over the commands `filter` accepts, titled `title` (Process ▸ "Find an
     /// operation…": one kind of command); every command when `None`. Open already: closes it.
-    pub fn open_search_with(&mut self, filter: Option<(SharedString, crate::search::Filter)>, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn open_search_with(
+        &mut self,
+        filter: Option<(SharedString, crate::search::Filter)>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.search.take().is_some() {
             window.focus(&self.focus, cx);
             cx.notify();
@@ -694,7 +715,9 @@ impl Shell {
                 let (registry, id) = (this.registry.clone(), id.clone());
                 let me = cx.entity().downgrade();
                 window.defer(cx, move |window, cx| {
-                    if let Err(e) = registry.run_as(crate::activity::Actor::Person, "search", &id, Value::Null, window, cx) {
+                    if let Err(e) =
+                        registry.run_as(crate::activity::Actor::Person, "search", &id, Value::Null, window, cx)
+                    {
                         let _ = me.update(cx, |s, cx| s.set_status(format!("{id}: {e}"), cx));
                     }
                 });
@@ -728,25 +751,51 @@ impl Shell {
 
     fn title_bar(&self, rounded: bool, fit: TitleFit, cx: &mut Context<Self>) -> impl IntoElement {
         // The general menus; narrow: one button holding them as submenus
-        let menus: Vec<&MenuSpec> = [Some(&self.file_menu), self.edit_menu.as_ref(), Some(&self.view_menu), Some(&self.help_menu)].into_iter().flatten().collect();
+        let menus: Vec<&MenuSpec> =
+            [Some(&self.file_menu), self.edit_menu.as_ref(), Some(&self.view_menu), Some(&self.help_menu)]
+                .into_iter()
+                .flatten()
+                .collect();
         let general = if fit.folded() {
             let registry = self.registry.clone();
-            let items: Rc<Vec<MenuItem>> = Rc::new(menus.iter().map(|m| MenuItem::submenu(m.title.clone(), m.items.clone())).collect());
-            icon_button("title-menu", standard::MENU, "File, Edit, View, Help").dropdown_menu(move |m, window, cx| registry.fill_menu(m, &items, window, cx)).into_any_element()
+            let items: Rc<Vec<MenuItem>> =
+                Rc::new(menus.iter().map(|m| MenuItem::submenu(m.title.clone(), m.items.clone())).collect());
+            icon_button("title-menu", standard::MENU, "File, Edit, View, Help")
+                .dropdown_menu(move |m, window, cx| registry.fill_menu(m, &items, window, cx))
+                .into_any_element()
         } else {
-            h_flex().gap(px(2.)).children(menus.iter().map(|m| self.registry.menu_button(format!("menu-{}", m.title.to_lowercase()), m))).into_any_element()
+            h_flex()
+                .gap(px(2.))
+                .children(
+                    menus.iter().map(|m| self.registry.menu_button(format!("menu-{}", m.title.to_lowercase()), m)),
+                )
+                .into_any_element()
         };
-        let mark = div().id("title-mark").flex_none().px(px(theme::SM)).text_sm().font_weight(FontWeight::SEMIBOLD).text_color(color::accent_mark()).child(if fit.folded() {
-            self.app_name.chars().next().map(String::from).unwrap_or_default()
-        } else {
-            self.app_name.to_string()
-        });
+        let mark = div()
+            .id("title-mark")
+            .flex_none()
+            .px(px(theme::SM))
+            .text_sm()
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(color::accent_mark())
+            .child(if fit.folded() {
+                self.app_name.chars().next().map(String::from).unwrap_or_default()
+            } else {
+                self.app_name.to_string()
+            });
         let divider = div().flex_none().w(px(1.)).h(px(16.)).bg(color::border());
         let workspace_button = |i: usize, w: &WorkspaceSpec, labelled: bool, cx: &mut Context<Self>| {
             let id = w.id.clone();
             let count = w.badge.as_ref().map_or(0, |f| f(cx));
             let pill = (count > 0).then(|| {
-                div().px(px(theme::XS)).rounded(px(theme::RADIUS_SM)).bg(color::accent()).text_color(color::on_accent()).text_xs().font_weight(FontWeight::SEMIBOLD).child(if count > 999 { "999+".to_string() } else { count.to_string() })
+                div()
+                    .px(px(theme::XS))
+                    .rounded(px(theme::RADIUS_SM))
+                    .bg(color::accent())
+                    .text_color(color::on_accent())
+                    .text_xs()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(if count > 999 { "999+".to_string() } else { count.to_string() })
             });
             let key = self.registry.get(&format!("shell.workspace.{}", w.id)).and_then(|c| c.key_label());
             let tip = match (&key, w.hint.is_empty()) {
@@ -755,51 +804,96 @@ impl Shell {
                 (None, false) => format!("{}: {}", w.title, w.hint),
                 (None, true) => w.title.to_string(),
             };
-            let button = Button::new(SharedString::from(format!("workspace-{}", w.id))).small().ghost().icon(w.icon).tooltip(tip);
+            let button = Button::new(SharedString::from(format!("workspace-{}", w.id)))
+                .small()
+                .ghost()
+                .icon(w.icon)
+                .tooltip(tip);
             let button = if labelled { button.label(w.title.clone()) } else { button };
             button.children(pill).selected(i == self.current).on_click(cx.listener(move |this, _, _, cx| {
                 this.set_workspace(&id, cx);
             }))
         };
         // The app's views, one detented switcher; full width: with their names
-        let views: Vec<_> = self.workspaces.iter().enumerate().filter(|(_, w)| w.placement == Placement::View).map(|(i, w)| workspace_button(i, w, fit.labels(), cx)).collect();
-        let switcher = (!views.is_empty()).then(|| h_flex().id("title-views").min_w_0().gap(px(2.)).p(px(2.)).rounded(px(theme::RADIUS)).bg(color::control().opacity(0.6)).children(views));
-        // The shared workspaces: icons in the right corner
-        let shared: Vec<_> = self.workspaces.iter().enumerate().filter(|(_, w)| w.placement == Placement::Shared).map(|(i, w)| workspace_button(i, w, false, cx)).collect();
-        let shared = (!shared.is_empty()).then(|| h_flex().gap(px(2.)).children(shared));
-        let toggles = self.layout_toggles.iter().filter(|_| !fit.folded()).filter_map(|id| self.registry.get(id)).map(|c| {
-            let (registry, id) = (self.registry.clone(), c.id.clone());
-            let tip = match c.key_label() {
-                Some(k) => format!("{} ({k})", c.title),
-                None => c.title.to_string(),
-            };
-            icon_button(SharedString::from(format!("toggle-{}", c.id)), c.icon, tip).selected(c.checked.as_ref().is_some_and(|f| f(cx))).on_click(move |_, window, cx| {
-                let _ = registry.run_as(crate::activity::Actor::Person, "title bar", &id, Value::Null, window, cx);
-            })
-        });
+        let views: Vec<_> = self
+            .workspaces
+            .iter()
+            .enumerate()
+            .filter(|(_, w)| w.placement == Placement::View)
+            .map(|(i, w)| workspace_button(i, w, fit.labels(), cx))
+            .collect();
+        // A switcher's detent: a recessed band behind its buttons, so they read as one control
+        let detent = |id: &'static str| {
+            h_flex().id(id).gap(px(2.)).p(px(2.)).rounded(px(theme::RADIUS)).bg(color::control().opacity(0.6))
+        };
+        let switcher = (!views.is_empty()).then(|| detent("title-views").min_w_0().children(views));
+        // The shared workspaces: icons in the right corner, detented like the views
+        let shared: Vec<_> = self
+            .workspaces
+            .iter()
+            .enumerate()
+            .filter(|(_, w)| w.placement == Placement::Shared)
+            .map(|(i, w)| workspace_button(i, w, false, cx))
+            .collect();
+        let shared = (!shared.is_empty()).then(|| detent("title-shared").flex_none().children(shared));
+        let toggles =
+            self.layout_toggles.iter().filter(|_| !fit.folded()).filter_map(|id| self.registry.get(id)).map(|c| {
+                let (registry, id) = (self.registry.clone(), c.id.clone());
+                let tip = match c.key_label() {
+                    Some(k) => format!("{} ({k})", c.title),
+                    None => c.title.to_string(),
+                };
+                icon_button(SharedString::from(format!("toggle-{}", c.id)), c.icon, tip)
+                    .selected(c.checked.as_ref().is_some_and(|f| f(cx)))
+                    .on_click(move |_, window, cx| {
+                        let _ =
+                            registry.run_as(crate::activity::Actor::Person, "title bar", &id, Value::Null, window, cx);
+                    })
+            });
         // Narrow and medium: the Panels drawer's button, when the workspace has side panes
         let panels = (fit.drawer() && self.workspace().drawer.is_some()).then(|| {
-            icon_button("title-panels", standard::PANELS, "Panels (Ctrl+\\)").selected(self.drawer_open).on_click(cx.listener(|this, _, _, cx| this.toggle_drawer(cx)))
+            icon_button("title-panels", standard::PANELS, "Panels (Ctrl+\\)")
+                .selected(self.drawer_open)
+                .on_click(cx.listener(|this, _, _, cx| this.toggle_drawer(cx)))
         });
-        let search = icon_button("title-search", IconName::Search, "Search commands (Ctrl+K)").on_click(cx.listener(|this, _, window, cx| this.open_search(window, cx)));
+        let search = icon_button("title-search", IconName::Search, "Search commands (Ctrl+K)")
+            .on_click(cx.listener(|this, _, window, cx| this.open_search(window, cx)));
         let remote = self.remote.clone().map(|r| {
             let (registry, items) = (self.registry.clone(), Rc::new(r.menu.clone()));
             let button = Button::new("remote").ghost().small().icon(r.icon);
             // Compact: the icon only, where it runs in the tooltip
-            let button = if fit.labels() { button.label(r.label.clone()).tooltip("Where the app runs: this computer or a server") } else { button.tooltip(format!("Runs on {}: this computer or a server", r.label)) };
+            let button = if fit.labels() {
+                button.label(r.label.clone()).tooltip("Where the app runs: this computer or a server")
+            } else {
+                button.tooltip(format!("Runs on {}: this computer or a server", r.label))
+            };
             button.dropdown_menu(move |m, window, cx| registry.fill_menu(m.label("Run on"), &items, window, cx))
         });
         // Narrow: the layout toggles and the theme in one menu, as commands (checked when on)
         let more = fit.folded().then(|| {
             let registry = self.registry.clone();
-            let items: Rc<Vec<MenuItem>> = Rc::new(self.layout_toggles.iter().map(|id| MenuItem::command(id.clone())).chain([MenuItem::command("shell.theme")]).collect());
-            icon_button("title-more", IconName::Ellipsis, "Panels and theme").dropdown_menu(move |m, window, cx| registry.fill_menu(m, &items, window, cx))
+            let items: Rc<Vec<MenuItem>> = Rc::new(
+                self.layout_toggles
+                    .iter()
+                    .map(|id| MenuItem::command(id.clone()))
+                    .chain([MenuItem::command("shell.theme")])
+                    .collect(),
+            );
+            icon_button("title-more", IconName::Ellipsis, "Panels and theme")
+                .dropdown_menu(move |m, window, cx| registry.fill_menu(m, &items, window, cx))
         });
         let dark = theme::is_dark();
-        let theme_button = (!fit.folded()).then(|| icon_button("title-theme", if dark { IconName::Sun } else { IconName::Moon }, if dark { "Light theme" } else { "Dark theme" }).on_click(cx.listener(|this, _, _, cx| {
-            let l = theme::look();
-            this.set_look(l.with_dark(!l.dark), cx);
-        })));
+        let theme_button = (!fit.folded()).then(|| {
+            icon_button(
+                "title-theme",
+                if dark { IconName::Sun } else { IconName::Moon },
+                if dark { "Light theme" } else { "Dark theme" },
+            )
+            .on_click(cx.listener(|this, _, _, cx| {
+                let l = theme::look();
+                this.set_look(l.with_dark(!l.dark), cx);
+            }))
+        });
         // Who works: their name (compact: the icon, the name in the tooltip); a guest says so
         let person = self.people.as_ref().map(|_| {
             let who = crate::people::current().map(|p| p.name);
@@ -811,10 +905,19 @@ impl Shell {
             let button = Button::new("title-person").ghost().small().icon(IconName::CircleUser);
             let button = if fit.labels() { button.label(label) } else { button };
             let (registry, items) = (self.registry.clone(), Rc::new(vec![MenuItem::Provided("people".into())]));
-            button.tooltip(tip).dropdown_menu(move |m, window, cx| registry.fill_menu(m.label("Who works"), &items, window, cx))
+            button
+                .tooltip(tip)
+                .dropdown_menu(move |m, window, cx| registry.fill_menu(m.label("Who works"), &items, window, cx))
         });
         // Compact and narrower: the project's name is left to the app's status bar
-        let project = fit.labels().then(|| div().min_w_0().text_sm().text_color(color::text_muted()).truncate().child(self.project.clone().unwrap_or_else(|| "No project".into())));
+        let project = fit.labels().then(|| {
+            div()
+                .min_w_0()
+                .text_sm()
+                .text_color(color::text_muted())
+                .truncate()
+                .child(self.project.clone().unwrap_or_else(|| "No project".into()))
+        });
         // GPUI clips to rectangles: the bars round their own corners inside a rounded frame
         TitleBar::new().when(rounded, |t| t.rounded_t(px(WINDOW_RADIUS - 1.0))).child(
             h_flex()
@@ -826,10 +929,10 @@ impl Shell {
                 .children(panels)
                 .child(mark)
                 .child(general)
+                .child(search)
                 .when(switcher.is_some(), |d| d.child(divider))
                 .children(switcher)
                 .child(div().flex_1())
-                .child(search)
                 .children(project)
                 .children(person)
                 .children(remote)
@@ -855,7 +958,9 @@ impl Shell {
             .border_color(color::border())
             // Narrow: the menus scroll sideways rather than wrap
             .when(fit.folded(), |d| d.overflow_x_scroll())
-            .children(w.menus.iter().enumerate().map(|(i, m)| self.registry.menu_button(format!("menu-{}-{i}", w.id), m)))
+            .children(
+                w.menus.iter().enumerate().map(|(i, m)| self.registry.menu_button(format!("menu-{}-{i}", w.id), m)),
+            )
     }
 
     fn status_bar(&self, rounded: bool, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -866,14 +971,33 @@ impl Shell {
             h_flex()
                 .gap(px(theme::XS))
                 .items_center()
-                .child(div().max_w(px(320.)).truncate().text_color(color::accent_mark()).child(format!("{}{}", j.name, pct(j.progress))))
-                .child(icon_button(SharedString::from(format!("job-cancel-{id}")), IconName::Close, format!("Stop: {}", j.name)).xsmall().on_click(cx.listener(move |_, _, _, cx| {
-                    jobs::cancel_id(id);
-                    cx.notify();
-                })))
+                .child(div().max_w(px(320.)).truncate().text_color(color::accent_mark()).child(format!(
+                    "{}{}",
+                    j.name,
+                    pct(j.progress)
+                )))
+                .child(
+                    icon_button(
+                        SharedString::from(format!("job-cancel-{id}")),
+                        IconName::Close,
+                        format!("Stop: {}", j.name),
+                    )
+                    .xsmall()
+                    .on_click(cx.listener(move |_, _, _, cx| {
+                        jobs::cancel_id(id);
+                        cx.notify();
+                    })),
+                )
         });
         let meter = |icon: IconName, text: String, tip: &'static str| {
-            h_flex().id(tip).gap(px(theme::XS)).items_center().text_color(color::text_muted()).child(Icon::new(icon).small()).child(text).tooltip(move |w, cx| gpui_kit::component::tooltip::Tooltip::new(tip).build(w, cx))
+            h_flex()
+                .id(tip)
+                .gap(px(theme::XS))
+                .items_center()
+                .text_color(color::text_muted())
+                .child(Icon::new(icon).small())
+                .child(text)
+                .tooltip(move |w, cx| gpui_kit::component::tooltip::Tooltip::new(tip).build(w, cx))
         };
         h_flex()
             .flex_none()
@@ -892,16 +1016,25 @@ impl Shell {
                 h_flex()
                     .gap(px(theme::MD))
                     .child(meter(IconName::Cpu, format!("{cpu:.0} %"), "CPU in use, all cores"))
-                    .child(meter(IconName::MemoryStick, format!("{:.1} / {:.1} GB", gb(used), gb(total)), "Memory in use / installed"))
+                    .child(meter(
+                        IconName::MemoryStick,
+                        format!("{:.1} / {:.1} GB", gb(used), gb(total)),
+                        "Memory in use / installed",
+                    ))
             }))
     }
 
     fn appearance(&self, cx: &mut Context<Self>) -> AnyElement {
         let look = theme::look();
         let me = cx.entity().downgrade();
-        let mode = MenuSelect::new("settings-theme", vec!["Dark".into(), "Light".into()], Some(if look.dark { 0 } else { 1 }), move |i, _, cx| {
-            let _ = me.update(cx, |s, cx| s.set_look(theme::look().with_dark(i == 0), cx));
-        });
+        let mode = MenuSelect::new(
+            "settings-theme",
+            vec!["Dark".into(), "Light".into()],
+            Some(if look.dark { 0 } else { 1 }),
+            move |i, _, cx| {
+                let _ = me.update(cx, |s, cx| s.set_look(theme::look().with_dark(i == 0), cx));
+            },
+        );
         let me = cx.entity().downgrade();
         let size = stepper("settings-text", format!("{} px", look.font_size), move |step, _, cx| {
             let _ = me.update(cx, |s, cx| {
@@ -914,7 +1047,10 @@ impl Shell {
             .child(row("Theme", div().w_full().child(mode)))
             .child(row("Accent", self.accent.clone()))
             .child(row("Text size", size))
-            .child(div().text_xs().text_color(color::text_muted()).child(format!("The accent defaults to {}'s; any colour is adjusted until text on it and its marks pass contrast.", self.app_name)))
+            .child(div().text_xs().text_color(color::text_muted()).child(format!(
+                "The accent defaults to {}'s; any colour is adjusted until text on it and its marks pass contrast.",
+                self.app_name
+            )))
             .into_any_element()
     }
 
@@ -930,9 +1066,24 @@ impl Shell {
             (_, s) => (self.sections[s - 1].body)(window, cx),
         };
         let close = cx.entity().downgrade();
-        let list = v_flex().w(px(200.)).flex_none().gap(px(2.)).p(px(theme::SM)).border_r_1().border_color(color::border()).children(nav.iter().enumerate().map(|(i, (title, icon))| {
-            Button::new(SharedString::from(format!("settings-section-{i}"))).ghost().small().w_full().justify_start().icon(*icon).label(title.clone()).selected(i == section).on_click(cx.listener(move |this, _, window, cx| this.show_settings(Some(i), window, cx)))
-        }));
+        let list = v_flex()
+            .w(px(200.))
+            .flex_none()
+            .gap(px(2.))
+            .p(px(theme::SM))
+            .border_r_1()
+            .border_color(color::border())
+            .children(nav.iter().enumerate().map(|(i, (title, icon))| {
+                Button::new(SharedString::from(format!("settings-section-{i}")))
+                    .ghost()
+                    .small()
+                    .w_full()
+                    .justify_start()
+                    .icon(*icon)
+                    .label(title.clone())
+                    .selected(i == section)
+                    .on_click(cx.listener(move |this, _, window, cx| this.show_settings(Some(i), window, cx)))
+            }));
         div()
             .id("settings-backdrop")
             .absolute()
@@ -966,11 +1117,28 @@ impl Shell {
                             .border_b_1()
                             .border_color(color::border())
                             .child(div().flex_1().text_base().font_weight(FontWeight::SEMIBOLD).child("Settings"))
-                            .child(icon_button("settings-close", IconName::Close, "Close (Esc)").on_click(move |_, window, cx| {
-                                let _ = close.update(cx, |s, cx| s.show_settings(None, window, cx));
-                            })),
+                            .child(icon_button("settings-close", IconName::Close, "Close (Esc)").on_click(
+                                move |_, window, cx| {
+                                    let _ = close.update(cx, |s, cx| s.show_settings(None, window, cx));
+                                },
+                            )),
                     )
-                    .child(h_flex().flex_1().min_h_0().items_start().child(list).child(v_flex().id("settings-body").flex_1().min_w_0().h_full().overflow_y_scroll().p(px(theme::LG)).gap(px(theme::MD)).child(div().text_base().font_weight(FontWeight::SEMIBOLD).child(nav[section].0.clone())).child(body))),
+                    .child(
+                        h_flex().flex_1().min_h_0().items_start().child(list).child(
+                            v_flex()
+                                .id("settings-body")
+                                .flex_1()
+                                .min_w_0()
+                                .h_full()
+                                .overflow_y_scroll()
+                                .p(px(theme::LG))
+                                .gap(px(theme::MD))
+                                .child(
+                                    div().text_base().font_weight(FontWeight::SEMIBOLD).child(nav[section].0.clone()),
+                                )
+                                .child(body),
+                        ),
+                    ),
             )
             .into_any_element()
     }
@@ -1071,9 +1239,14 @@ fn frame_commands(me: &WeakEntity<Shell>, workspaces: &[WorkspaceSpec], opens_fi
     let mut n = 0;
     for w in workspaces {
         let (m, id) = (me.clone(), w.id.clone());
-        let mut c = CommandSpec::new(format!("shell.workspace.{}", w.id), format!("Go to {}", w.title), w.icon, move |_, cx| {
-            let _ = m.update(cx, |s, cx| s.set_workspace(&id, cx));
-        })
+        let mut c = CommandSpec::new(
+            format!("shell.workspace.{}", w.id),
+            format!("Go to {}", w.title),
+            w.icon,
+            move |_, cx| {
+                let _ = m.update(cx, |s, cx| s.set_workspace(&id, cx));
+            },
+        )
         .group("Workspaces")
         .hint(if w.hint.is_empty() { format!("Show the {} workspace", w.title).into() } else { w.hint.clone() })
         .read_only();
@@ -1089,7 +1262,10 @@ fn frame_commands(me: &WeakEntity<Shell>, workspaces: &[WorkspaceSpec], opens_fi
 }
 
 /// The edge a press at `p` (window px) resizes, within [`RESIZE_BAND`] of a `size` window's edge.
-pub fn resize_edge(p: gpui_kit::Point<gpui_kit::Pixels>, size: gpui_kit::Size<gpui_kit::Pixels>) -> Option<gpui_kit::ResizeEdge> {
+pub fn resize_edge(
+    p: gpui_kit::Point<gpui_kit::Pixels>,
+    size: gpui_kit::Size<gpui_kit::Pixels>,
+) -> Option<gpui_kit::ResizeEdge> {
     use gpui_kit::ResizeEdge as E;
     let band = RESIZE_BAND;
     let (x, y, w, h) = (p.x.as_f32(), p.y.as_f32(), size.width.as_f32(), size.height.as_f32());
@@ -1111,7 +1287,11 @@ pub fn resize_edge(p: gpui_kit::Point<gpui_kit::Pixels>, size: gpui_kit::Size<gp
 /// (square when maximised, full screen or tiled).
 pub fn frame_rounded(window: &Window) -> bool {
     match window.window_decorations() {
-        gpui_kit::Decorations::Client { tiling } => !(tiling.top || tiling.left || tiling.right || tiling.bottom) && !window.is_maximized() && !window.is_fullscreen(),
+        gpui_kit::Decorations::Client { tiling } => {
+            !(tiling.top || tiling.left || tiling.right || tiling.bottom)
+                && !window.is_maximized()
+                && !window.is_fullscreen()
+        }
         gpui_kit::Decorations::Server => false,
     }
 }
@@ -1155,7 +1335,16 @@ impl Render for Shell {
                         .overflow_hidden()
                         .child(view),
                 )
-                .child(gpui_kit::TestSupportExt::test_support(div().id("panels-drawer-scrim").role(gpui_kit::Role::Button).aria_label("Close the panels").flex_1().h_full().bg(gpui_kit::black().opacity(0.3)).on_click(close)))
+                .child(gpui_kit::TestSupportExt::test_support(
+                    div()
+                        .id("panels-drawer-scrim")
+                        .role(gpui_kit::Role::Button)
+                        .aria_label("Close the panels")
+                        .flex_1()
+                        .h_full()
+                        .bg(gpui_kit::black().opacity(0.3))
+                        .on_click(close),
+                ))
         });
         let shell = v_flex()
             .id("shell")
@@ -1190,7 +1379,14 @@ impl Render for Shell {
                     .min_h_0()
                     .relative()
                     .p(px(theme::PANE_GAP))
-                    .child(div().size_full().rounded(px(theme::RADIUS_LG)).overflow_hidden().bg(color::panel()).child(self.workspace().view.clone()))
+                    .child(
+                        div()
+                            .size_full()
+                            .rounded(px(theme::RADIUS_LG))
+                            .overflow_hidden()
+                            .bg(color::panel())
+                            .child(self.workspace().view.clone()),
+                    )
                     .children(drawer),
             )
             .child(self.status_bar(rounded, window, cx))

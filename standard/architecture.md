@@ -40,7 +40,6 @@ Folder and crate names say what they do. The project prefix of published package
 
 ```text
 core/
-├── compute/                   ← the CubeCL layer (its own repository after the split)
 ├── contract/                  ← the waist: depends on nothing of ours
 │   └── contract               types · ops · results · pipelines · recipes ·
 │                              context inputs · confirmation
@@ -123,5 +122,6 @@ template/
 | kitchen-code: header reading, running scripts | `runtime/scripts` |
 | kitchen-agent: chat panel | `interface/chat` |
 | kitchen-agent: MCP host | `runtime/server` |
-| kitchen-compute, kitchen-net, kitchen-hub, kitchen-plugin | `runtime/compute`, `network`, `downloads`, `tools` |
+| kitchen-compute | its own repository, neuro-kitchen/kitchen-compute (decision 0018) |
+| kitchen-net, kitchen-hub, kitchen-plugin | `runtime/network`, `downloads`, `tools` |
 | kitchen-orchestrate: store, db, pipeline, runner | the orchestrator on the core runtime (queue, database, dashboard) |

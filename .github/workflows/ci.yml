@@ -1,7 +1,7 @@
 # Checks the layers (kitchen.toml) and builds and tests the workspace on every pull request and
 # push to main, in the stages of
-# scripts/check-all.sh: A (no GUI), B (GUI, and the video crate's H.264 decoder), C (compute on
-# the CPU runtime). Stage D needs a GPU: it runs on Colab (notebooks/gpu-tests.ipynb).
+# scripts/check-all.sh: A (no GUI), B (GUI, and the video crate's H.264 decoder). Compute's tests
+# (the CPU backend, the GPU) run in neuro-kitchen/kitchen-compute.
 name: ci
 
 on:
@@ -33,9 +33,13 @@ jobs:
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
         with:
           toolchain: stable
+          components: rustfmt
       # Every crate in its layer, dependencies pointing down only (kitchen.toml)
       - name: cargo xtask check-layers
         run: cargo xtask check-layers
+      # Formatted by the current stable rustfmt (rustfmt.toml)
+      - name: cargo fmt --check
+        run: cargo fmt --all --check
 
   test:
     name: stage ${{ matrix.stage }}
@@ -43,7 +47,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        stage: [A, B, C]
+        stage: [A, B]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable

@@ -19,7 +19,12 @@ use kitchen_server::{Server, ServerOptions};
 struct Echo;
 
 impl Runner for Echo {
-    fn run(&self, job: &Job, _: &kitchen_client::Cancel, progress: &mut dyn FnMut(usize, usize)) -> Result<Vec<Produced>, String> {
+    fn run(
+        &self,
+        job: &Job,
+        _: &kitchen_client::Cancel,
+        progress: &mut dyn FnMut(usize, usize),
+    ) -> Result<Vec<Produced>, String> {
         let input = job.inputs.values().next().ok_or("no input")?;
         let path = job.out_dir.join("echo.bin");
         std::fs::copy(input, &path).map_err(|e| e.to_string())?;
@@ -30,10 +35,19 @@ impl Runner for Echo {
 
 #[tokio::main]
 async fn main() {
-    let folder = std::env::args().nth(1).map(std::path::PathBuf::from).unwrap_or_else(|| std::env::temp_dir().join("kitchen-serve-demo"));
+    let folder = std::env::args()
+        .nth(1)
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| std::env::temp_dir().join("kitchen-serve-demo"));
     std::fs::create_dir_all(&folder).unwrap();
     let mut catalog = Catalog::new([Type::new("signal")]);
-    catalog.add(OpSpec::new("demo:echo", "Echo").input(PortSpec::new("signal", "signal")).output(PortSpec::new("copy", "signal"))).unwrap();
+    catalog
+        .add(
+            OpSpec::new("demo:echo", "Echo")
+                .input(PortSpec::new("signal", "signal"))
+                .output(PortSpec::new("copy", "signal")),
+        )
+        .unwrap();
     let runtime: Arc<dyn Runtime> = Arc::new(Local::new("demo", catalog, &folder, Arc::new(Echo), 2).unwrap());
     let authority = Arc::new(Authority::open_or_create(&folder.join("authority")).unwrap());
     let name = format!("demo-{}", std::process::id());
@@ -42,7 +56,10 @@ async fn main() {
     let server = Server::bind(ServerOptions::loopback("kitchen demo"), authority, runtime).unwrap();
     println!("folder       {}", folder.display());
     println!("webtransport {}", server.url("127.0.0.1").unwrap());
-    println!("certificate  {}", server.serve_info().certificate_sha256.iter().map(|b| format!("{b:02x}")).collect::<String>());
+    println!(
+        "certificate  {}",
+        server.serve_info().certificate_sha256.iter().map(|b| format!("{b:02x}")).collect::<String>()
+    );
     println!("http         {}", server.http_url("127.0.0.1").unwrap().unwrap_or_default());
     println!("token        {token}");
     println!("pairing code {}", code.display());

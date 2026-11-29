@@ -17,7 +17,12 @@ use kitchen_server::{Remote, RemoteOptions, ServeInfo, Server, ServerError, Serv
 struct Fake;
 
 impl Runner for Fake {
-    fn run(&self, job: &Job, _cancel: &kitchen_client::Cancel, progress: &mut dyn FnMut(usize, usize)) -> Result<Vec<Produced>, String> {
+    fn run(
+        &self,
+        job: &Job,
+        _cancel: &kitchen_client::Cancel,
+        progress: &mut dyn FnMut(usize, usize),
+    ) -> Result<Vec<Produced>, String> {
         let mut text = String::new();
         for (name, path) in &job.inputs {
             text.push_str(&format!("{name}={}\n", std::fs::read_to_string(path).map_err(|e| e.to_string())?));
@@ -26,7 +31,12 @@ impl Runner for Fake {
         progress(1, 1);
         let path = job.out_dir.join("out.txt");
         std::fs::write(&path, text).map_err(|e| e.to_string())?;
-        Ok(vec![Produced { name: "figure".into(), path, ty: Type::new("figure"), format: Format::parse("svg").unwrap() }])
+        Ok(vec![Produced {
+            name: "figure".into(),
+            path,
+            ty: Type::new("figure"),
+            format: Format::parse("svg").unwrap(),
+        }])
     }
 }
 
@@ -88,12 +98,20 @@ fn example_01_runs_over_webtransport_after_pairing() {
 
     // The caller says it is someone else: the server records who it let in
     let me = Caller::new("mallory", "notebook");
-    let offers = OpsFilter { fillable_by: Some(vec![Type::new("dspk:unit"), Type::new("events")]), ..Default::default() };
+    let offers =
+        OpsFilter { fillable_by: Some(vec![Type::new("dspk:unit"), Type::new("events")]), ..Default::default() };
     let ops: Vec<String> = remote.ops(&me, offers).unwrap().into_iter().map(|o| o.id).collect();
     assert_eq!(ops, ["script:firing_rate_by_condition"]);
 
-    let target = Target::Op { op: "script:firing_rate_by_condition".into(), params: [("bin_ms".to_string(), ParamValue::Integer(250))].into() };
-    let filling: BTreeMap<String, Source> = [("unit".into(), file(dir, "unit17.json", "unit 17", "dspk:unit", "json")), ("trials".into(), file(dir, "trials.parquet", "trials", "events", "parquet"))].into();
+    let target = Target::Op {
+        op: "script:firing_rate_by_condition".into(),
+        params: [("bin_ms".to_string(), ParamValue::Integer(250))].into(),
+    };
+    let filling: BTreeMap<String, Source> = [
+        ("unit".into(), file(dir, "unit17.json", "unit 17", "dspk:unit", "json")),
+        ("trials".into(), file(dir, "trials.parquet", "trials", "events", "parquet")),
+    ]
+    .into();
     let run = remote.run(&me, target.clone(), filling.clone()).unwrap();
     let record = remote.wait(&me, &run).unwrap();
     assert_eq!(record.status, RunStatus::Succeeded);
@@ -105,8 +123,13 @@ fn example_01_runs_over_webtransport_after_pairing() {
     let again = remote.wait(&me, &remote.run(&me, target, filling.clone()).unwrap()).unwrap();
     assert_eq!(again.metrics["reused"], serde_json::json!(run));
     assert_eq!(remote.lineage(&me, &figure).unwrap()[0].run, run);
-    let bad = Target::Op { op: "script:firing_rate_by_condition".into(), params: [("bin_ms".to_string(), ParamValue::Integer(1))].into() };
-    assert!(matches!(remote.run(&me, bad, filling.clone()), Err(RuntimeError::Invalid(why)) if why.contains("at least 10")));
+    let bad = Target::Op {
+        op: "script:firing_rate_by_condition".into(),
+        params: [("bin_ms".to_string(), ParamValue::Integer(1))].into(),
+    };
+    assert!(
+        matches!(remote.run(&me, bad, filling.clone()), Err(RuntimeError::Invalid(why)) if why.contains("at least 10"))
+    );
     remote.export(&me, &figure, &dir.join("figure3.svg")).unwrap();
     assert!(dir.join("figure3.svg.run.json").exists());
 
@@ -133,7 +156,11 @@ fn a_reader_reads_and_strangers_are_not_let_in() {
     assert_eq!(reader.welcome().permission, Permission::Read);
     let me = Caller::new("ben", "page");
     assert!(reader.types(&me).unwrap().iter().any(|t| t.name == Type::new("dspk:unit")));
-    let filling: BTreeMap<String, Source> = [("unit".into(), file(&served.dir, "u.json", "u", "dspk:unit", "json")), ("trials".into(), file(&served.dir, "t.parquet", "t", "events", "parquet"))].into();
+    let filling: BTreeMap<String, Source> = [
+        ("unit".into(), file(&served.dir, "u.json", "u", "dspk:unit", "json")),
+        ("trials".into(), file(&served.dir, "t.parquet", "t", "events", "parquet")),
+    ]
+    .into();
     let target = Target::Op { op: "script:firing_rate_by_condition".into(), params: BTreeMap::new() };
     assert!(matches!(reader.run(&me, target, filling), Err(RuntimeError::Forbidden(_))));
 

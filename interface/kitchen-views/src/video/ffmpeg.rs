@@ -20,7 +20,14 @@ use crate::video::{Frame, FrameTimes, VideoError, VideoInfo, VideoResult, VideoS
 pub fn available() -> bool {
     static FOUND: OnceLock<bool> = OnceLock::new();
     *FOUND.get_or_init(|| {
-        let runs = |p: &str| Command::new(p).arg("-version").stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success());
+        let runs = |p: &str| {
+            Command::new(p)
+                .arg("-version")
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status()
+                .is_ok_and(|s| s.success())
+        };
         runs("ffmpeg") && runs("ffprobe")
     })
 }
@@ -49,12 +56,18 @@ impl Drop for Reader {
 
 impl Ffmpeg {
     pub fn open(path: &Path) -> VideoResult<Self> {
-        let stream = probe(path, &["-show_entries", "stream=width,height,codec_long_name,avg_frame_rate,nb_frames", "-of", "default=nw=1"])?;
+        let stream = probe(
+            path,
+            &["-show_entries", "stream=width,height,codec_long_name,avg_frame_rate,nb_frames", "-of", "default=nw=1"],
+        )?;
         let field = |name: &str| stream.lines().find_map(|l| l.strip_prefix(&format!("{name}=")).map(str::to_string));
-        let width: u32 = field("width").and_then(|v| v.parse().ok()).ok_or_else(|| unsupported(path, "no video stream"))?;
-        let height: u32 = field("height").and_then(|v| v.parse().ok()).ok_or_else(|| unsupported(path, "no video stream"))?;
+        let width: u32 =
+            field("width").and_then(|v| v.parse().ok()).ok_or_else(|| unsupported(path, "no video stream"))?;
+        let height: u32 =
+            field("height").and_then(|v| v.parse().ok()).ok_or_else(|| unsupported(path, "no video stream"))?;
         let packets = probe(path, &["-show_entries", "packet=pts_time", "-of", "csv=p=0"])?;
-        let mut stamps: Vec<f64> = packets.lines().filter_map(|l| l.trim().trim_end_matches(',').parse().ok()).collect();
+        let mut stamps: Vec<f64> =
+            packets.lines().filter_map(|l| l.trim().trim_end_matches(',').parse().ok()).collect();
         if stamps.is_empty() {
             // No packet times (some raw streams): the stream's rate and count
             let rate = field("avg_frame_rate").and_then(|r| parse_rate(&r)).unwrap_or(30.0);
@@ -126,7 +139,10 @@ fn probe(path: &Path, entries: &[&str]) -> VideoResult<String> {
         .output()
         .map_err(|e| VideoError::io(path, format!("ffprobe: {e}")))?;
     if !out.status.success() {
-        return Err(unsupported(path, &format!("ffprobe cannot read it: {}", String::from_utf8_lossy(&out.stderr).trim())));
+        return Err(unsupported(
+            path,
+            &format!("ffprobe cannot read it: {}", String::from_utf8_lossy(&out.stderr).trim()),
+        ));
     }
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())
 }

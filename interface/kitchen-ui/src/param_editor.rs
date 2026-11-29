@@ -9,7 +9,10 @@ use std::rc::Rc;
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::{Sizable as _, v_flex};
-use gpui_kit::{App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render, SharedString, Styled as _, Subscription, Window, div};
+use gpui_kit::{
+    App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render, SharedString, Styled as _,
+    Subscription, Window, div,
+};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -94,7 +97,14 @@ impl<T: Params> ParamEditor<T> {
                 Value::Number(n) => self.add_field(k, None, label_of(k), n.as_f64().unwrap_or(0.0), window, cx),
                 Value::Array(a) if a.len() <= MAX_LIST && !a.is_empty() && a.iter().all(Value::is_number) => {
                     for (i, n) in a.iter().enumerate() {
-                        self.add_field(k, Some(i), T::element_label(k, a.len(), i), n.as_f64().unwrap_or(0.0), window, cx);
+                        self.add_field(
+                            k,
+                            Some(i),
+                            T::element_label(k, a.len(), i),
+                            n.as_f64().unwrap_or(0.0),
+                            window,
+                            cx,
+                        );
                     }
                 }
                 _ => {}
@@ -112,7 +122,15 @@ impl<T: Params> ParamEditor<T> {
         self.error.as_deref()
     }
 
-    fn add_field(&mut self, key: &str, index: Option<usize>, label: String, v: f64, window: &mut Window, cx: &mut Context<Self>) {
+    fn add_field(
+        &mut self,
+        key: &str,
+        index: Option<usize>,
+        label: String,
+        v: f64,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let input = cx.new(|cx| InputState::new(window, cx).default_value(trim_number(v)));
         let sub = cx.subscribe(&input, |this, _, e: &InputEvent, cx| {
             if matches!(e, InputEvent::PressEnter { .. } | InputEvent::Blur) {
@@ -186,7 +204,8 @@ impl<T: Params> Render for ParamEditor<T> {
                 if let (Some(opts), Some(cur)) = (T::choices(k), v.as_str()) {
                     let this = cx.entity().downgrade();
                     let key = k.clone();
-                    let names: Vec<SharedString> = opts.iter().map(|o| SharedString::from(o.replace('_', " "))).collect();
+                    let names: Vec<SharedString> =
+                        opts.iter().map(|o| SharedString::from(o.replace('_', " "))).collect();
                     let sel = opts.iter().position(|o| *o == cur);
                     out = out.child(row(
                         label_of(k),
@@ -200,14 +219,22 @@ impl<T: Params> Render for ParamEditor<T> {
                     let key = k.clone();
                     out = out.child(row(
                         label_of(k),
-                        Checkbox::new(SharedString::from(format!("param-{k}"))).checked(b).on_click(move |on: &bool, _, cx| {
-                            let on = *on;
-                            let _ = this.update(cx, |p, cx| p.set_bool(&key, on, cx));
-                        }),
+                        Checkbox::new(SharedString::from(format!("param-{k}"))).checked(b).on_click(
+                            move |on: &bool, _, cx| {
+                                let on = *on;
+                                let _ = this.update(cx, |p, cx| p.set_bool(&key, on, cx));
+                            },
+                        ),
                     ));
                     shown = true;
                 } else if let Some(a) = v.as_array().filter(|a| a.len() > MAX_LIST) {
-                    out = out.child(row(label_of(k), div().text_xs().text_color(color::text_muted()).child(format!("{} values (edit in the file)", a.len()))));
+                    out = out.child(row(
+                        label_of(k),
+                        div()
+                            .text_xs()
+                            .text_color(color::text_muted())
+                            .child(format!("{} values (edit in the file)", a.len())),
+                    ));
                     shown = true;
                 }
             }

@@ -60,7 +60,14 @@ pub fn is_running(id: u64) -> bool {
 /// The outcome the job `id` left, once it ended (`None`: running, or it left none and has been
 /// forgotten).
 pub fn outcome(id: u64) -> Option<Result<serde_json::Value, String>> {
-    inner().lock().unwrap_or_else(|e| e.into_inner()).outcomes.iter().rev().find(|(i, _)| *i == id).map(|(_, o)| o.clone())
+    inner()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .outcomes
+        .iter()
+        .rev()
+        .find(|(i, _)| *i == id)
+        .map(|(_, o)| o.clone())
 }
 
 fn inner() -> &'static Mutex<Inner> {
@@ -164,7 +171,8 @@ impl Drop for JobHandle {
             j.list.retain(|o| o.id != id);
             // A job that left no outcome: it was stopped, or it just ended
             if !j.outcomes.iter().any(|(i, _)| *i == id) {
-                j.outcomes.push_back((id, if stopped { Err("stopped".to_string()) } else { Ok(serde_json::Value::Null) }));
+                j.outcomes
+                    .push_back((id, if stopped { Err("stopped".to_string()) } else { Ok(serde_json::Value::Null) }));
                 while j.outcomes.len() > KEPT_OUTCOMES {
                     j.outcomes.pop_front();
                 }

@@ -8,8 +8,9 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{Selectable as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, ClipboardItem, Context, EventEmitter, FontWeight, Hsla, InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString,
-    StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window, div, px,
+    AnyElement, ClipboardItem, Context, EventEmitter, FontWeight, Hsla, InteractiveElement as _, IntoElement,
+    ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _, TestSupportExt as _,
+    Window, div, px,
 };
 
 use crate::diff::{ARRAY_SUMMARY, CONTEXT, Diff, DiffLine, LineKind};
@@ -112,20 +113,25 @@ impl DiffView {
     fn header(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let (added, removed) = (self.diff.added(), self.diff.removed());
         let unified = self.diff.unified();
-        let copy = icon_button(SharedString::from(format!("{}-copy", self.id)), IconName::Copy, "Copy the diff").on_click(move |_, _, cx| {
-            cx.write_to_clipboard(ClipboardItem::new_string(unified.clone()));
-        });
+        let copy = icon_button(SharedString::from(format!("{}-copy", self.id)), IconName::Copy, "Copy the diff")
+            .on_click(move |_, _, cx| {
+                cx.write_to_clipboard(ClipboardItem::new_string(unified.clone()));
+            });
         let all_open = self.expanded.len() == self.diff.gaps().len();
         let gaps = self.diff.gaps().len();
-        let unfold = icon_button(SharedString::from(format!("{}-unfold", self.id)), if all_open { IconName::ChevronUp } else { IconName::ChevronsUpDown }, if all_open { "Fold the unchanged lines" } else { "Show every line" })
-            .on_click(cx.listener(move |this, _, _, cx| {
-                if this.expanded.len() == gaps {
-                    this.expanded.clear();
-                } else {
-                    this.expanded = (0..gaps).collect();
-                }
-                cx.notify();
-            }));
+        let unfold = icon_button(
+            SharedString::from(format!("{}-unfold", self.id)),
+            if all_open { IconName::ChevronUp } else { IconName::ChevronsUpDown },
+            if all_open { "Fold the unchanged lines" } else { "Show every line" },
+        )
+        .on_click(cx.listener(move |this, _, _, cx| {
+            if this.expanded.len() == gaps {
+                this.expanded.clear();
+            } else {
+                this.expanded = (0..gaps).collect();
+            }
+            cx.notify();
+        }));
         h_flex()
             .w_full()
             .gap(px(theme::SM))
@@ -134,7 +140,9 @@ impl DiffView {
             .bg(color::raised())
             .border_b_1()
             .border_color(color::border())
-            .when_some(self.title.clone(), |d, t| d.child(div().min_w_0().truncate().text_sm().font_weight(FontWeight::SEMIBOLD).child(t)))
+            .when_some(self.title.clone(), |d, t| {
+                d.child(div().min_w_0().truncate().text_sm().font_weight(FontWeight::SEMIBOLD).child(t))
+            })
             .child(div().text_sm().font_family("monospace").text_color(color::success()).child(format!("+{added}")))
             .child(div().text_sm().font_family("monospace").text_color(color::danger()).child(format!("−{removed}")))
             .when(self.diff.json, |d| d.child(div().text_xs().text_color(color::text_muted()).child("JSON, by key")))
@@ -180,13 +188,26 @@ impl DiffView {
             .border_t_1()
             .border_b_1()
             .border_color(color::border())
-            .child(div().flex_1().min_w_0().truncate().text_xs().font_family("monospace").text_color(color::text_muted()).child(h.header()))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .text_xs()
+                    .font_family("monospace")
+                    .text_color(color::text_muted())
+                    .child(h.header()),
+            )
             .children(status)
             .children(review)
     }
 
     fn gap_row(&self, gap: usize, len: usize, cx: &mut Context<Self>) -> impl IntoElement {
-        let label = if len == 1 { "⋯ 1 unchanged line".to_string() } else { format!("⋯ {} unchanged lines", crate::diff::group_digits(len)) };
+        let label = if len == 1 {
+            "⋯ 1 unchanged line".to_string()
+        } else {
+            format!("⋯ {} unchanged lines", crate::diff::group_digits(len))
+        };
         h_flex()
             .id(SharedString::from(format!("{}-gap-{gap}", self.id)))
             .w_full()
@@ -211,7 +232,15 @@ fn line_row(l: &DiffLine) -> AnyElement {
         LineKind::Removed => (Some(color::diff_removed()), "−", color::danger()),
         LineKind::Summary => (Some(color::control()), "~", color::text_muted()),
     };
-    let num = |n: Option<usize>| div().flex_none().w(px(40.)).pr(px(theme::XS)).text_right().text_color(color::text_muted()).child(n.map(|n| n.to_string()).unwrap_or_default());
+    let num = |n: Option<usize>| {
+        div()
+            .flex_none()
+            .w(px(40.))
+            .pr(px(theme::XS))
+            .text_right()
+            .text_color(color::text_muted())
+            .child(n.map(|n| n.to_string()).unwrap_or_default())
+    };
     h_flex()
         .w_full()
         .items_start()
@@ -220,8 +249,23 @@ fn line_row(l: &DiffLine) -> AnyElement {
         .when_some(bg, |d, bg| d.bg(bg))
         .child(num(l.old))
         .child(num(l.new))
-        .child(div().flex_none().w(px(16.)).text_center().font_weight(FontWeight::SEMIBOLD).text_color(sign_color).child(sign))
-        .child(div().flex_1().min_w_0().pr(px(theme::SM)).when(l.kind == LineKind::Summary, |d| d.italic()).child(if l.text.is_empty() { " ".to_string() } else { l.text.clone() }))
+        .child(
+            div()
+                .flex_none()
+                .w(px(16.))
+                .text_center()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(sign_color)
+                .child(sign),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .pr(px(theme::SM))
+                .when(l.kind == LineKind::Summary, |d| d.italic())
+                .child(if l.text.is_empty() { " ".to_string() } else { l.text.clone() }),
+        )
         .into_any_element()
 }
 
@@ -230,10 +274,26 @@ impl Render for DiffView {
         let gaps = self.diff.gaps();
         let mut body: Vec<AnyElement> = Vec::new();
         if let Some(note) = &self.diff.note {
-            body.push(div().px(px(theme::SM)).py(px(theme::XS)).text_xs().text_color(color::warning()).child(note.clone()).into_any_element());
+            body.push(
+                div()
+                    .px(px(theme::SM))
+                    .py(px(theme::XS))
+                    .text_xs()
+                    .text_color(color::warning())
+                    .child(note.clone())
+                    .into_any_element(),
+            );
         }
         if self.diff.is_empty() {
-            body.push(div().px(px(theme::SM)).py(px(theme::SM)).text_sm().text_color(color::text_muted()).child("No changes.").into_any_element());
+            body.push(
+                div()
+                    .px(px(theme::SM))
+                    .py(px(theme::SM))
+                    .text_sm()
+                    .text_color(color::text_muted())
+                    .child("No changes.")
+                    .into_any_element(),
+            );
         } else {
             // Walk the lines: folded runs and hunks in order
             let mut gi = 0;
@@ -260,7 +320,15 @@ impl Render for DiffView {
             .bg(color::panel())
             .overflow_hidden()
             .child(self.header(cx))
-            .child(v_flex().id(SharedString::from(format!("{}-body", self.id))).flex_1().min_h_0().w_full().overflow_y_scroll().children(body))
+            .child(
+                v_flex()
+                    .id(SharedString::from(format!("{}-body", self.id)))
+                    .flex_1()
+                    .min_h_0()
+                    .w_full()
+                    .overflow_y_scroll()
+                    .children(body),
+            )
     }
 }
 

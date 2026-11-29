@@ -7,7 +7,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use kitchen_client::{Caller, Job, Local, OpsFilter, Produced, Request, ResultsFilter, Runner, Runtime, Source, Target};
+use kitchen_client::{
+    Caller, Job, Local, OpsFilter, Produced, Request, ResultsFilter, Runner, Runtime, Source, Target,
+};
 use kitchen_contract::{Catalog, Format, OpSpec, ParamSpec, ParamValue, PortSpec, RunStatus, Type};
 
 /// A stand-in for an app's engine: `plot` writes a "figure" from its inputs and `bin_ms`; `slow`
@@ -15,7 +17,12 @@ use kitchen_contract::{Catalog, Format, OpSpec, ParamSpec, ParamValue, PortSpec,
 struct Fake;
 
 impl Runner for Fake {
-    fn run(&self, job: &Job, cancel: &kitchen_client::Cancel, progress: &mut dyn FnMut(usize, usize)) -> Result<Vec<Produced>, String> {
+    fn run(
+        &self,
+        job: &Job,
+        cancel: &kitchen_client::Cancel,
+        progress: &mut dyn FnMut(usize, usize),
+    ) -> Result<Vec<Produced>, String> {
         let Target::Op { op, .. } = &job.target else { return Err("ops only".into()) };
         let mut text = String::new();
         for (name, path) in &job.inputs {
@@ -33,7 +40,12 @@ impl Runner for Fake {
         }
         let path = job.out_dir.join("out.txt");
         std::fs::write(&path, text).map_err(|e| e.to_string())?;
-        Ok(vec![Produced { name: "figure".into(), path, ty: Type::new("figure"), format: Format::parse("svg").unwrap() }])
+        Ok(vec![Produced {
+            name: "figure".into(),
+            path,
+            ty: Type::new("figure"),
+            format: Format::parse("svg").unwrap(),
+        }])
     }
 }
 
@@ -49,9 +61,28 @@ fn runtime(name: &str) -> (Local, PathBuf) {
         .output(PortSpec::new("figure", "figure"))
         .param(ParamSpec::integer("bin_ms", 500).range(10.0, 10000.0));
     catalog.add(plot).unwrap();
-    catalog.add(OpSpec::new("dspk:kilosort", "Kilosort").input(PortSpec::new("signal", "signal")).output(PortSpec::new("figure", "figure"))).unwrap();
-    catalog.add(OpSpec::new("slow", "Slow").input(PortSpec::new("signal", "signal")).output(PortSpec::new("figure", "figure"))).unwrap();
-    catalog.add(OpSpec::new("upload", "Upload").input(PortSpec::new("signal", "signal")).output(PortSpec::new("figure", "figure")).effects()).unwrap();
+    catalog
+        .add(
+            OpSpec::new("dspk:kilosort", "Kilosort")
+                .input(PortSpec::new("signal", "signal"))
+                .output(PortSpec::new("figure", "figure")),
+        )
+        .unwrap();
+    catalog
+        .add(
+            OpSpec::new("slow", "Slow")
+                .input(PortSpec::new("signal", "signal"))
+                .output(PortSpec::new("figure", "figure")),
+        )
+        .unwrap();
+    catalog
+        .add(
+            OpSpec::new("upload", "Upload")
+                .input(PortSpec::new("signal", "signal"))
+                .output(PortSpec::new("figure", "figure"))
+                .effects(),
+        )
+        .unwrap();
     let local = Local::new("dspk", catalog, &dir, Arc::new(Fake), 2).unwrap();
     (local, dir)
 }
@@ -68,13 +99,21 @@ fn a_script_op_is_listed_run_kept_reused_and_traced() {
     let ana = Caller::new("ana", "dsp-kitchen");
 
     // Listed where Analysis's offers fit, and not kilosort
-    let offers = OpsFilter { fillable_by: Some(vec![Type::new("dspk:unit"), Type::new("events")]), ..Default::default() };
+    let offers =
+        OpsFilter { fillable_by: Some(vec![Type::new("dspk:unit"), Type::new("events")]), ..Default::default() };
     let fits: Vec<String> = rt.ops(&ana, offers).unwrap().into_iter().map(|o| o.id).collect();
     assert_eq!(fits, ["script:firing_rate_by_condition"]);
 
     // Run it: parameters checked, the outputs kept, the record written
-    let target = Target::Op { op: "script:firing_rate_by_condition".into(), params: [("bin_ms".to_string(), ParamValue::Integer(250))].into() };
-    let filling: BTreeMap<String, Source> = [("unit".into(), file(&dir, "unit17.json", "unit 17", "dspk:unit", "json")), ("trials".into(), file(&dir, "trials.parquet", "trials", "events", "parquet"))].into();
+    let target = Target::Op {
+        op: "script:firing_rate_by_condition".into(),
+        params: [("bin_ms".to_string(), ParamValue::Integer(250))].into(),
+    };
+    let filling: BTreeMap<String, Source> = [
+        ("unit".into(), file(&dir, "unit17.json", "unit 17", "dspk:unit", "json")),
+        ("trials".into(), file(&dir, "trials.parquet", "trials", "events", "parquet")),
+    ]
+    .into();
     let run = rt.run(&ana, target.clone(), filling.clone()).unwrap();
     let record = rt.wait(&ana, &run).unwrap();
     assert_eq!(record.status, RunStatus::Succeeded);
@@ -90,7 +129,10 @@ fn a_script_op_is_listed_run_kept_reused_and_traced() {
     assert_eq!(again.by, "ben");
 
     // Bad parameters are refused with why
-    let bad = Target::Op { op: "script:firing_rate_by_condition".into(), params: [("bin_ms".to_string(), ParamValue::Integer(1))].into() };
+    let bad = Target::Op {
+        op: "script:firing_rate_by_condition".into(),
+        params: [("bin_ms".to_string(), ParamValue::Integer(1))].into(),
+    };
     assert!(rt.run(&ana, bad, filling.clone()).unwrap_err().to_string().contains("at least 10"));
     // Another app's op is not here
     let other = Target::Op { op: "lucem:watershed".into(), params: BTreeMap::new() };
@@ -100,7 +142,11 @@ fn a_script_op_is_listed_run_kept_reused_and_traced() {
     let unit_id = record.inputs["unit"].clone();
     assert_eq!(rt.lineage(&ana, &figure).unwrap()[0].run, run);
     let made = rt.results(&ana, ResultsFilter { from: Some(unit_id), ..Default::default() }).unwrap();
-    assert_eq!(made.iter().map(|r| r.id.clone()).collect::<Vec<_>>(), std::slice::from_ref(&figure), "what was made from unit 17");
+    assert_eq!(
+        made.iter().map(|r| r.id.clone()).collect::<Vec<_>>(),
+        std::slice::from_ref(&figure),
+        "what was made from unit 17"
+    );
     let figures = rt.results(&ana, ResultsFilter { ty: Some(Type::new("figure")), ..Default::default() }).unwrap();
     assert_eq!(figures.len(), 1);
     let dest = dir.join("figure3.svg");
@@ -113,8 +159,21 @@ fn batches_cancel_and_effects() {
     let (rt, dir) = runtime("batches");
     let me = Caller::new("ana", "test");
     // A batch: one run per filling
-    let fillings: Vec<BTreeMap<String, Source>> = (0..3).map(|i| [("signal".to_string(), file(&dir, &format!("s{i}.bin"), &format!("session {i}"), "signal", "raw"))].into()).collect();
-    let answer = rt.call(&me, Request::Run { target: Target::Op { op: "dspk:kilosort".into(), params: BTreeMap::new() }, fillings, options: BTreeMap::new() }).unwrap();
+    let fillings: Vec<BTreeMap<String, Source>> = (0..3)
+        .map(|i| {
+            [("signal".to_string(), file(&dir, &format!("s{i}.bin"), &format!("session {i}"), "signal", "raw"))].into()
+        })
+        .collect();
+    let answer = rt
+        .call(
+            &me,
+            Request::Run {
+                target: Target::Op { op: "dspk:kilosort".into(), params: BTreeMap::new() },
+                fillings,
+                options: BTreeMap::new(),
+            },
+        )
+        .unwrap();
     let kitchen_client::Answer::Started { batch, runs } = answer else { panic!("{answer:?}") };
     assert_eq!(runs.len(), 3);
     assert!(batch.starts_with("batch-"));
@@ -123,7 +182,8 @@ fn batches_cancel_and_effects() {
     }
 
     // Cancelled between pieces: its output kept, marked incomplete, never reused
-    let one: BTreeMap<String, Source> = [("signal".to_string(), file(&dir, "long.bin", "long", "signal", "raw"))].into();
+    let one: BTreeMap<String, Source> =
+        [("signal".to_string(), file(&dir, "long.bin", "long", "signal", "raw"))].into();
     let slow = Target::Op { op: "slow".into(), params: BTreeMap::new() };
     let run = rt.run(&me, slow.clone(), one.clone()).unwrap();
     std::thread::sleep(Duration::from_millis(50));

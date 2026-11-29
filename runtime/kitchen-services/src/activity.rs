@@ -136,7 +136,15 @@ fn short(v: &Value, max: usize) -> String {
 
 /// Records a command run: by whom, how (`via`: menu, key, search, title bar, agent), with what
 /// arguments and what came of it.
-pub fn command(actor: Actor, id: &str, title: &str, group: &str, via: &str, args: &Value, result: &Result<Value, String>) {
+pub fn command(
+    actor: Actor,
+    id: &str,
+    title: &str,
+    group: &str,
+    via: &str,
+    args: &Value,
+    result: &Result<Value, String>,
+) {
     let mut detail = Vec::new();
     if !args.is_null() && args != &Value::Object(Default::default()) {
         detail.push(format!("{id} {}", short(args, 120)));
@@ -170,12 +178,29 @@ pub fn command(actor: Actor, id: &str, title: &str, group: &str, via: &str, args
 pub fn focus(workspace: &str) {
     let name = workspace.to_string();
     with(|l| l.workspace = name.clone());
-    open("focus", Entry { lane: "Focus".into(), kind: String::from(name.clone()), title: format!("In {name}").into(), ..Default::default() });
+    open(
+        "focus",
+        Entry {
+            lane: "Focus".into(),
+            kind: String::from(name.clone()),
+            title: format!("In {name}").into(),
+            ..Default::default()
+        },
+    );
 }
 
 /// A job started (its span on the Jobs lane, until [`job_ended`]).
 pub fn job_started(id: u64, kind: &str, name: &str) {
-    open(format!("job-{id}"), Entry { lane: "Jobs".into(), kind: kind.to_string().into(), title: name.to_string().into(), source: "job".into(), ..Default::default() });
+    open(
+        format!("job-{id}"),
+        Entry {
+            lane: "Jobs".into(),
+            kind: kind.to_string().into(),
+            title: name.to_string().into(),
+            source: "job".into(),
+            ..Default::default()
+        },
+    );
 }
 
 /// A job ended.
@@ -189,7 +214,15 @@ pub fn produced(title: &str, assets: Vec<String>) {
     let t = now();
     with(|l| match l.items.iter_mut().rev().find(|a| a.title == title) {
         Some(a) => a.assets.extend(assets.into_iter()),
-        None => l.items.push(for_now(Entry { start: t, end: t, lane: Actor::Person.lane().into(), kind: "Output".into(), title: title.to_string().into(), assets: assets.into_iter().collect(), ..Default::default() })),
+        None => l.items.push(for_now(Entry {
+            start: t,
+            end: t,
+            lane: Actor::Person.lane().into(),
+            kind: "Output".into(),
+            title: title.to_string().into(),
+            assets: assets.into_iter().collect(),
+            ..Default::default()
+        })),
     });
 }
 
@@ -226,7 +259,15 @@ mod tests {
     #[test]
     fn commands_jobs_and_outputs_are_recorded() {
         clear();
-        command(Actor::Agent, "process.blur", "Blur", "Process", "agent", &serde_json::json!({"sigma": 2}), &Ok(Value::Null));
+        command(
+            Actor::Agent,
+            "process.blur",
+            "Blur",
+            "Process",
+            "agent",
+            &serde_json::json!({"sigma": 2}),
+            &Ok(Value::Null),
+        );
         job_started(7, "export", "Exporting tables");
         produced("Exporting tables", vec!["cells.parquet".into()]);
         job_ended(7);

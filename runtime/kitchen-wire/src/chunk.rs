@@ -48,7 +48,17 @@ impl Compression {
 /// An array's chunk: `data` holds `shape`'s elements of `dtype` (little-endian), at `region` of
 /// level `level`, compressed with `compression`.
 #[allow(clippy::too_many_arguments)]
-pub fn array(stream: &str, index: u64, dtype: &str, shape: &[u64], region: Option<Region>, level: u32, data: &[u8], compression: Compression, last: bool) -> Chunk {
+pub fn array(
+    stream: &str,
+    index: u64,
+    dtype: &str,
+    shape: &[u64],
+    region: Option<Region>,
+    level: u32,
+    data: &[u8],
+    compression: Compression,
+    last: bool,
+) -> Chunk {
     Chunk {
         stream: stream.into(),
         index,
@@ -65,7 +75,15 @@ pub fn array(stream: &str, index: u64, dtype: &str, shape: &[u64], region: Optio
 
 /// A table's chunk: `ipc` is one Arrow IPC record batch (stream format).
 pub fn table(stream: &str, index: u64, ipc: &[u8], compression: Compression, last: bool) -> Chunk {
-    Chunk { stream: stream.into(), index, encoding: "arrow-ipc".into(), compression: compression.name().into(), data: compress(ipc, compression), last, ..Default::default() }
+    Chunk {
+        stream: stream.into(),
+        index,
+        encoding: "arrow-ipc".into(),
+        compression: compression.name().into(),
+        data: compress(ipc, compression),
+        last,
+        ..Default::default()
+    }
 }
 
 /// `data` compressed.
@@ -84,7 +102,10 @@ pub fn bytes(chunk: &Chunk) -> Result<Vec<u8>, WireError> {
         Compression::Lz4 => lz4_flex::decompress_size_prepended(&chunk.data).map_err(|e| WireError(e.to_string()))?,
         Compression::Zstd => {
             let mut out = Vec::new();
-            ruzstd::decoding::StreamingDecoder::new(chunk.data.as_slice()).map_err(|e| WireError(e.to_string()))?.read_to_end(&mut out).map_err(|e| WireError(e.to_string()))?;
+            ruzstd::decoding::StreamingDecoder::new(chunk.data.as_slice())
+                .map_err(|e| WireError(e.to_string()))?
+                .read_to_end(&mut out)
+                .map_err(|e| WireError(e.to_string()))?;
             out
         }
     };
@@ -92,7 +113,14 @@ pub fn bytes(chunk: &Chunk) -> Result<Vec<u8>, WireError> {
         let size = element_size(&chunk.dtype)?;
         let want = chunk.shape.iter().product::<u64>() as usize * size;
         if data.len() != want {
-            return Err(WireError(format!("chunk {} of {}: {} bytes, its shape {:?} of {} needs {want}", chunk.index, chunk.stream, data.len(), chunk.shape, chunk.dtype)));
+            return Err(WireError(format!(
+                "chunk {} of {}: {} bytes, its shape {:?} of {} needs {want}",
+                chunk.index,
+                chunk.stream,
+                data.len(),
+                chunk.shape,
+                chunk.dtype
+            )));
         }
     }
     Ok(data)

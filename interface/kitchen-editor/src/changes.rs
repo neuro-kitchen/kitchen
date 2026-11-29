@@ -117,7 +117,8 @@ pub fn summary(marks: &[ChangeMark]) -> (usize, usize, usize) {
 /// `+3 ~1 −2`, leaving out what is zero; `no changes` when nothing is.
 pub fn summary_text(marks: &[ChangeMark]) -> String {
     let (a, m, r) = summary(marks);
-    let parts: Vec<String> = [(a, '+'), (m, '~'), (r, '−')].iter().filter(|(n, _)| *n > 0).map(|(n, s)| format!("{s}{n}")).collect();
+    let parts: Vec<String> =
+        [(a, '+'), (m, '~'), (r, '−')].iter().filter(|(n, _)| *n > 0).map(|(n, s)| format!("{s}{n}")).collect();
     if parts.is_empty() { "no changes".into() } else { parts.join(" ") }
 }
 

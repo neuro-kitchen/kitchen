@@ -9,7 +9,9 @@ mod gallery;
 use std::time::Duration;
 
 use gpui_kit::test::TestWindowExt as _;
-use gpui_kit::{AnyWindowHandle, AppContext as _, Bounds, Entity, Point, TestAppContext, WindowBounds, WindowOptions, px, size};
+use gpui_kit::{
+    AnyWindowHandle, AppContext as _, Bounds, Entity, Point, TestAppContext, WindowBounds, WindowOptions, px, size,
+};
 use kitchen_editor::CodeWorkspace;
 use kitchen_shell::{Registry, Shell};
 use kitchen_ui::theme::{self, Look, Palette};
@@ -33,7 +35,10 @@ fn open(cx: &mut TestAppContext) -> (AnyWindowHandle, Opened) {
         gpui_kit::init(cx);
         theme::use_look(Look::new(Palette::LIME), cx);
         let options = WindowOptions {
-            window_bounds: Some(WindowBounds::Windowed(Bounds { origin: Point::default(), size: size(px(1180.), px(760.)) })),
+            window_bounds: Some(WindowBounds::Windowed(Bounds {
+                origin: Point::default(),
+                size: size(px(1180.), px(760.)),
+            })),
             ..Default::default()
         };
         gallery::open(options, cx)
@@ -70,7 +75,10 @@ fn scripts_become_commands_and_nodes(cx: &mut TestAppContext) {
     // Nodes: the image one is a node; the signal one names types this app does not have
     let (nodes, bad) = cx.update(|cx| ws.read(cx).nodes());
     assert_eq!(nodes.len(), 1);
-    assert_eq!((nodes[0].id.as_str(), nodes[0].inputs.len(), nodes[0].outputs[0].ty.as_str()), ("script.count_cells", 2, "table"));
+    assert_eq!(
+        (nodes[0].id.as_str(), nodes[0].inputs.len(), nodes[0].outputs[0].ty.as_str()),
+        ("script.count_cells", 2, "table")
+    );
     assert_eq!(bad.len(), 1);
     assert!(bad[0].contains("signal") && bad[0].contains("image, mask, labels, table"), "{}", bad[0]);
 
@@ -84,7 +92,11 @@ fn scripts_become_commands_and_nodes(cx: &mut TestAppContext) {
         return;
     }
     // Run as a command, with arguments; the context is what the app says is shown
-    let r = cx.update_window(window, |_, window, cx| g.registry.run("script.count_cells", json!({"min_area": 50}), window, cx)).unwrap();
+    let r = cx
+        .update_window(window, |_, window, cx| {
+            g.registry.run("script.count_cells", json!({"min_area": 50}), window, cx)
+        })
+        .unwrap();
     assert_eq!(r, Ok(json!({"started": "script.count_cells"})));
     wait_done(cx, window, &ws);
     let out = cx.update(|cx| ws.read(cx).output().cloned()).expect("output");
@@ -104,7 +116,11 @@ fn scripts_become_commands_and_nodes(cx: &mut TestAppContext) {
     assert_eq!(marked, out.errors);
 
     // A new script from the template runs too, and registers its command once saved
-    cx.update_window(window, |_, window, cx| ws.update(cx, |w, cx| w.new_script(kitchen_ui::widgets::CodeLanguage::Python, window, cx))).unwrap().unwrap();
+    cx.update_window(window, |_, window, cx| {
+        ws.update(cx, |w, cx| w.new_script(kitchen_ui::widgets::CodeLanguage::Python, window, cx))
+    })
+    .unwrap()
+    .unwrap();
     frame(cx, window);
     assert!(g.registry.get("script.script_1").is_some());
     cx.update(|cx| ws.update(cx, |w, cx| w.run_selected(Value::Null, cx))).unwrap();

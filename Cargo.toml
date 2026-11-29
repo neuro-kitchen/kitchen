@@ -1,8 +1,8 @@
 [workspace]
 resolver = "3"
 members = [
-    # ---- compute/: the CubeCL layer every crate reaches a GPU through ----
-    "compute/kitchen-compute",
+    # Compute (the CubeCL layer every crate reaches a GPU through) is its own repository,
+    # neuro-kitchen/kitchen-compute, taken from its tag below (decision 0018)
     # ---- contract/: the waist (types, ops, results, pipelines); depends on nothing of ours ----
     # The contract as Rust types: types, ops, results and run records, pipelines and their check
     "contract/kitchen-contract",
@@ -101,12 +101,12 @@ agent-client-protocol = "5.6.1"
 rmcp = { version = "3.12.0", default-features = false, features = ["server", "transport-io"] }
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "net", "io-util", "io-std", "sync", "macros"] }
 async-channel = "2.5.0"
-# The compute layer (kitchen-compute). `persistence`: autotune decisions and compiled kernels
-# survive the process (`configure_runtime`)
-cubecl = { version = "0.11.4", default-features = false, features = ["std", "stdlib", "persistence"] }
 thiserror = "2.0.21"
 tracing = "0.1.44"
-kitchen-compute = { path = "compute/kitchen-compute", version = "0.0.9" }
+# The compute layer, from its repository's tag. It pins CubeCL and re-exports it
+# (`kitchen_compute::cubecl`): no kitchen crate names CubeCL itself. A crate kitchen publishes on
+# crates.io cannot depend on it while it comes from git.
+kitchen-compute = { git = "https://github.com/neuro-kitchen/kitchen-compute", tag = "v0.0.1" }
 # The network layer (kitchen-network): QUIC and TLS, a server's own certificate authority, pairing
 # with a short code (SPAKE2, HMAC)
 quinn = "0.11.12"
@@ -136,7 +136,7 @@ hyper = { version = "1.13.0", features = ["http1", "http2", "server"] }
 hyper-util = { version = "0.1.21", features = ["tokio", "server-auto", "http1", "http2"] }
 http-body = "1.1.0"
 http-body-util = "0.1.5"
-bytes = "1.11.0"
+bytes = "1.12.2"
 tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring"] }
 prost-reflect = "0.16.5"
 kitchen-tools = { path = "runtime/kitchen-tools", version = "0.0.9" }

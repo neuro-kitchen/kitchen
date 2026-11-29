@@ -9,7 +9,7 @@ use kitchen_network::auth::{Authority, Peer};
 use kitchen_network::pair::{PairReply, PairToken, ServeInfo, WebHello, WebWelcome};
 use prost::Message;
 
-use crate::{frames, ServerError, ServerResult, HELLO_TIMEOUT, MAX_REQUEST};
+use crate::{HELLO_TIMEOUT, MAX_REQUEST, ServerError, ServerResult, frames};
 
 /// Where and as what a server serves.
 #[derive(Clone, Debug)]
@@ -45,7 +45,13 @@ pub enum Http {
 impl ServerOptions {
     /// On this computer only, on any free port.
     pub fn loopback(server_name: impl Into<String>) -> Self {
-        Self { bind: SocketAddr::from(([127, 0, 0, 1], 0)), names: Vec::new(), server_name: server_name.into(), http: Http::Plain, web_root: None }
+        Self {
+            bind: SocketAddr::from(([127, 0, 0, 1], 0)),
+            names: Vec::new(),
+            server_name: server_name.into(),
+            http: Http::Plain,
+            web_root: None,
+        }
     }
 }
 
@@ -58,18 +64,25 @@ pub(crate) struct State {
     /// Pairings over HTTP between their two requests: id → (when started, the server's side).
     pub(crate) info: ServeInfo,
     pub(crate) web_root: Option<std::path::PathBuf>,
-    pub(crate) pairings: std::sync::Mutex<std::collections::HashMap<String, (std::time::Instant, kitchen_network::pairing::ServerPairing)>>,
+    pub(crate) pairings: std::sync::Mutex<
+        std::collections::HashMap<String, (std::time::Instant, kitchen_network::pairing::ServerPairing)>,
+    >,
 }
 
 /// Client certificates the authority issued, when a client presents one; none is let through to
 /// the hello (a page, a token, a pairing).
 fn client_verifier(authority: &Authority) -> ServerResult<Arc<dyn rustls::server::danger::ClientCertVerifier>> {
     let mut roots = rustls::RootCertStore::empty();
-    roots.add(rustls::pki_types::CertificateDer::from(authority.ca_certificate().to_vec())).map_err(|e| ServerError::Tls(e.to_string()))?;
-    rustls::server::WebPkiClientVerifier::builder_with_provider(Arc::new(roots), Arc::new(rustls::crypto::ring::default_provider()))
-        .allow_unauthenticated()
-        .build()
-        .map_err(|e| ServerError::Tls(e.to_string()))
+    roots
+        .add(rustls::pki_types::CertificateDer::from(authority.ca_certificate().to_vec()))
+        .map_err(|e| ServerError::Tls(e.to_string()))?;
+    rustls::server::WebPkiClientVerifier::builder_with_provider(
+        Arc::new(roots),
+        Arc::new(rustls::crypto::ring::default_provider()),
+    )
+    .allow_unauthenticated()
+    .build()
+    .map_err(|e| ServerError::Tls(e.to_string()))
 }
 
 /// The runtime API's endpoint, bound.
@@ -100,17 +113,22 @@ impl Server {
             Http::Off => (None, bind),
             Http::Plain | Http::Authority => {
                 if http == Http::Plain && !bind.ip().is_loopback() {
-                    return Err(ServerError::Tls(format!("plain HTTP is served on a loopback address only, not on {bind}")));
+                    return Err(ServerError::Tls(format!(
+                        "plain HTTP is served on a loopback address only, not on {bind}"
+                    )));
                 }
                 let tls = match http {
                     Http::Authority => {
-                        let (chain, key) = authority.server_certificate(&sans).map_err(|e| ServerError::Tls(e.to_string()))?;
-                        let mut crypto = rustls::ServerConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
-                            .with_safe_default_protocol_versions()
-                            .map_err(|e| ServerError::Tls(e.to_string()))?
-                            .with_client_cert_verifier(client_verifier(&authority)?)
-                            .with_single_cert(chain, key)
-                            .map_err(|e| ServerError::Tls(e.to_string()))?;
+                        let (chain, key) =
+                            authority.server_certificate(&sans).map_err(|e| ServerError::Tls(e.to_string()))?;
+                        let mut crypto = rustls::ServerConfig::builder_with_provider(Arc::new(
+                            rustls::crypto::ring::default_provider(),
+                        ))
+                        .with_safe_default_protocol_versions()
+                        .map_err(|e| ServerError::Tls(e.to_string()))?
+                        .with_client_cert_verifier(client_verifier(&authority)?)
+                        .with_single_cert(chain, key)
+                        .map_err(|e| ServerError::Tls(e.to_string()))?;
                         crypto.alpn_protocols = vec![b"h2".to_vec(), b"http/1.1".to_vec()];
                         Some(tokio_rustls::TlsAcceptor::from(Arc::new(crypto)))
                     }
@@ -122,25 +140,51 @@ impl Server {
                 (Some((tokio::net::TcpListener::from_std(listener)?, tls)), bound)
             }
         };
-        let identity = wtransport::Identity::self_signed(&sans).map_err(|e| ServerError::Tls(format!("the certificate: {e}")))?;
-        let certificate_sha256 = identity.certificate_chain().as_slice().first().map(|c| c.hash().as_ref().to_vec()).unwrap_or_default();
+        let identity =
+            wtransport::Identity::self_signed(&sans).map_err(|e| ServerError::Tls(format!("the certificate: {e}")))?;
+        let certificate_sha256 =
+            identity.certificate_chain().as_slice().first().map(|c| c.hash().as_ref().to_vec()).unwrap_or_default();
         // The browser's certificate (accepted by its hash), and a computer's client certificate
         // checked against the authority when it presents one (mutual TLS); a page presents none
-        let chain = identity.certificate_chain().as_slice().iter().map(|c| rustls::pki_types::CertificateDer::from(c.der().to_vec())).collect();
+        let chain = identity
+            .certificate_chain()
+            .as_slice()
+            .iter()
+            .map(|c| rustls::pki_types::CertificateDer::from(c.der().to_vec()))
+            .collect();
         let key = rustls::pki_types::PrivateKeyDer::Pkcs8(identity.private_key().secret_der().to_vec().into());
-        let mut crypto = rustls::ServerConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
-            .with_protocol_versions(&[&rustls::version::TLS13])
-            .map_err(|e| ServerError::Tls(e.to_string()))?
-            .with_client_cert_verifier(client_verifier(&authority)?)
-            .with_single_cert(chain, key)
-            .map_err(|e| ServerError::Tls(e.to_string()))?;
+        let mut crypto =
+            rustls::ServerConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+                .with_protocol_versions(&[&rustls::version::TLS13])
+                .map_err(|e| ServerError::Tls(e.to_string()))?
+                .with_client_cert_verifier(client_verifier(&authority)?)
+                .with_single_cert(chain, key)
+                .map_err(|e| ServerError::Tls(e.to_string()))?;
         crypto.alpn_protocols = vec![wtransport::tls::WEBTRANSPORT_ALPN.to_vec()];
-        let config = wtransport::ServerConfig::builder().with_bind_address(bind).with_custom_tls(crypto).keep_alive_interval(Some(std::time::Duration::from_secs(5))).build();
+        let config = wtransport::ServerConfig::builder()
+            .with_bind_address(bind)
+            .with_custom_tls(crypto)
+            .keep_alive_interval(Some(std::time::Duration::from_secs(5)))
+            .build();
         let endpoint = wtransport::Endpoint::server(config)?;
         let port = endpoint.local_addr()?.port();
         let info = ServeInfo { server: Some(server_name.clone()), webtransport_port: Some(port), certificate_sha256 };
         let path = kitchen_network::service().webtransport_path();
-        Ok(Self { tcp, endpoint, info: info.clone(), state: Arc::new(State { authority, runtime, names, server_name, path, pairings: Default::default(), info, web_root }) })
+        Ok(Self {
+            tcp,
+            endpoint,
+            info: info.clone(),
+            state: Arc::new(State {
+                authority,
+                runtime,
+                names,
+                server_name,
+                path,
+                pairings: Default::default(),
+                info,
+                web_root,
+            }),
+        })
     }
 
     /// The address it is bound to (UDP).
@@ -183,17 +227,27 @@ impl Server {
                     };
                     let (tls, state) = (tls.clone(), state.clone());
                     tokio::spawn(async move {
-                        let builder = hyper_util::server::conn::auto::Builder::new(hyper_util::rt::TokioExecutor::new());
+                        let builder =
+                            hyper_util::server::conn::auto::Builder::new(hyper_util::rt::TokioExecutor::new());
                         let serve = |certified: Option<Peer>| {
                             let (state, certified) = (state.clone(), certified.map(Arc::new));
-                            hyper::service::service_fn(move |request| crate::http::handle(request, state.clone(), certified.clone()))
+                            hyper::service::service_fn(move |request| {
+                                crate::http::handle(request, state.clone(), certified.clone())
+                            })
                         };
                         let served = match tls {
                             Some(tls) => match tls.accept(stream).await {
                                 Ok(stream) => {
                                     // A client certificate the verifier accepted: who it names
-                                    let certified = stream.get_ref().1.peer_certificates().and_then(|c| c.first()).and_then(|c| state.authority.authorize(c));
-                                    builder.serve_connection(hyper_util::rt::TokioIo::new(stream), serve(certified)).await
+                                    let certified = stream
+                                        .get_ref()
+                                        .1
+                                        .peer_certificates()
+                                        .and_then(|c| c.first())
+                                        .and_then(|c| state.authority.authorize(c));
+                                    builder
+                                        .serve_connection(hyper_util::rt::TokioIo::new(stream), serve(certified))
+                                        .await
                                 }
                                 Err(e) => {
                                     tracing::debug!("runtime server: TLS with {remote} failed: {e}");
@@ -229,7 +283,8 @@ impl Server {
 /// lucem-stream.)
 pub(crate) fn same_origin(origin: Option<&str>, authority: &str) -> bool {
     let Some(origin) = origin else { return true };
-    let host = origin.strip_prefix("https://").or_else(|| origin.strip_prefix("http://")).unwrap_or("").trim_end_matches('/');
+    let host =
+        origin.strip_prefix("https://").or_else(|| origin.strip_prefix("http://")).unwrap_or("").trim_end_matches('/');
     if host.is_empty() {
         return false;
     }
@@ -237,7 +292,8 @@ pub(crate) fn same_origin(origin: Option<&str>, authority: &str) -> bool {
         return true;
     }
     // This computer by any of its loopback names, on the same port
-    let split = |a: &str| a.rsplit_once(':').map(|(h, p)| (h.trim_matches(['[', ']']).to_ascii_lowercase(), p.to_string()));
+    let split =
+        |a: &str| a.rsplit_once(':').map(|(h, p)| (h.trim_matches(['[', ']']).to_ascii_lowercase(), p.to_string()));
     let loopback = |h: &str| h == "localhost" || h == "::1" || h.starts_with("127.");
     matches!((split(host), split(authority)), (Some((h1, p1)), Some((h2, p2))) if p1 == p2 && loopback(&h1) && loopback(&h2))
 }
@@ -254,7 +310,9 @@ async fn session(incoming: wtransport::endpoint::IncomingSession, state: Arc<Sta
         return Ok(());
     }
     let connection = request.accept().await.map_err(ServerError::protocol)?;
-    let certified = connection.peer_identity().and_then(|chain| chain.as_slice().first().and_then(|c| state.authority.authorize(c.der())));
+    let certified = connection
+        .peer_identity()
+        .and_then(|chain| chain.as_slice().first().and_then(|c| state.authority.authorize(c.der())));
     let (mut send, mut recv) = connection.accept_bi().await.map_err(ServerError::protocol)?;
     let peer = match tokio::time::timeout(HELLO_TIMEOUT, identify(&mut send, &mut recv, &state, certified)).await {
         Ok(Ok(Some(peer))) => peer,
@@ -310,7 +368,12 @@ pub(crate) fn welcome(state: &State, peer: &Peer) -> WebWelcome {
 }
 
 /// Who the caller is: by its token, or by pairing now (it then gets a token). `None`: not let in.
-async fn identify(send: &mut wtransport::SendStream, recv: &mut wtransport::RecvStream, state: &State, certified: Option<Peer>) -> ServerResult<Option<Peer>> {
+async fn identify(
+    send: &mut wtransport::SendStream,
+    recv: &mut wtransport::RecvStream,
+    state: &State,
+    certified: Option<Peer>,
+) -> ServerResult<Option<Peer>> {
     match frames::next_json::<WebHello>(recv).await? {
         WebHello::Certificate {} => Ok(certified),
         WebHello::Token { token } => Ok(state.authority.authorize_token(&token)),
@@ -351,7 +414,10 @@ fn priority(bytes: &[u8]) -> i32 {
 fn allowed(peer: &Peer, request: &Request) -> Result<(), RuntimeError> {
     let changes = matches!(request, Request::Run { .. } | Request::RunCancel { .. } | Request::ResultExport { .. });
     if changes && !peer.can_control() {
-        return Err(RuntimeError::Forbidden(format!("{} may read only: running, cancelling and exporting need control", peer.name)));
+        return Err(RuntimeError::Forbidden(format!(
+            "{} may read only: running, cancelling and exporting need control",
+            peer.name
+        )));
     }
     Ok(())
 }
@@ -369,7 +435,9 @@ pub(crate) async fn answer(state: &Arc<State>, peer: &Arc<Peer>, bytes: &[u8]) -
     let via = if caller.via.is_empty() { "remote".to_string() } else { caller.via };
     let caller = Caller::new(peer.name.clone(), via);
     let runtime = state.runtime.clone();
-    let result = tokio::task::spawn_blocking(move || runtime.call(&caller, request)).await.unwrap_or_else(|e| Err(RuntimeError::Io(format!("the call failed: {e}"))));
+    let result = tokio::task::spawn_blocking(move || runtime.call(&caller, request))
+        .await
+        .unwrap_or_else(|e| Err(RuntimeError::Io(format!("the call failed: {e}"))));
     kitchen_wire::encode_answer(&result)
 }
 
@@ -392,7 +460,13 @@ mod tests {
     fn steering_answers_go_before_bulk() {
         let encode = |r: Request| kitchen_wire::encode_request(&Caller::new("a", "b"), &r).encode_to_vec();
         let id = kitchen_contract::ContentId::of_bytes(b"x");
-        let range = Request::ResultRange { id: id.clone(), array: "0".into(), start: vec![0], size: vec![1], compression: String::new() };
+        let range = Request::ResultRange {
+            id: id.clone(),
+            array: "0".into(),
+            start: vec![0],
+            size: vec![1],
+            compression: String::new(),
+        };
         assert!(priority(&encode(Request::RunWatch { run: "r".into() })) > priority(&encode(range)));
         assert!(priority(&encode(Request::Types)) > priority(&encode(Request::ResultRead { id })));
     }

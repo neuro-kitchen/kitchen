@@ -73,7 +73,14 @@ pub fn check_inputs(operation: &Operation, inputs: &[RunInput]) -> Result<(), St
             .find(|p| p.name == input.name)
             .ok_or_else(|| format!("{}: no input port {}", operation.name, input.name))?;
         if !port.accepts(&input.ty, &input.format) {
-            return Err(format!("{}.{}: takes {}, not {} in {}", operation.name, port.name, port.takes(), input.ty, input.format));
+            return Err(format!(
+                "{}.{}: takes {}, not {} in {}",
+                operation.name,
+                port.name,
+                port.takes(),
+                input.ty,
+                input.format
+            ));
         }
     }
     for port in &operation.inputs {
@@ -110,10 +117,20 @@ mod tests {
             name: "sort".into(),
             summary: String::new(),
             inputs: vec![
-                InputPort { name: "recording".into(), ty: Type::new("signal"), formats: vec![Format::parse("nwb-zarr").unwrap()], many: false, optional: false },
+                InputPort {
+                    name: "recording".into(),
+                    ty: Type::new("signal"),
+                    formats: vec![Format::parse("nwb-zarr").unwrap()],
+                    many: false,
+                    optional: false,
+                },
                 InputPort { name: "probe".into(), ty: Type::new("file"), formats: vec![], many: false, optional: true },
             ],
-            outputs: vec![OutputPort { name: "sorting".into(), ty: Type::new("dspk:sorting"), format: Format::parse("zarr").unwrap() }],
+            outputs: vec![OutputPort {
+                name: "sorting".into(),
+                ty: Type::new("dspk:sorting"),
+                format: Format::parse("zarr").unwrap(),
+            }],
             recipe_schema: Value::Null,
             resources: Default::default(),
         };
@@ -122,7 +139,14 @@ mod tests {
         let wrong = check_inputs(&op, &[input("recording", "image", "ome-zarr")]).unwrap_err();
         assert!(wrong.contains("takes signal in nwb-zarr, not image in ome-zarr"), "{wrong}");
         assert!(check_inputs(&op, &[input("recording", "signal", "raw")]).is_err(), "the wrong format");
-        assert!(check_inputs(&op, &[input("recording", "signal", "nwb-zarr"), input("recording", "signal", "nwb-zarr")]).is_err(), "one only");
-        assert!(check_inputs(&op, &[input("recording", "signal", "nwb-zarr"), input("probe", "file", "json")]).is_ok(), "any format");
+        assert!(
+            check_inputs(&op, &[input("recording", "signal", "nwb-zarr"), input("recording", "signal", "nwb-zarr")])
+                .is_err(),
+            "one only"
+        );
+        assert!(
+            check_inputs(&op, &[input("recording", "signal", "nwb-zarr"), input("probe", "file", "json")]).is_ok(),
+            "any format"
+        );
     }
 }

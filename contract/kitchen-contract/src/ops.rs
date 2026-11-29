@@ -347,7 +347,11 @@ impl OpSpec {
         if !self.available && self.unavailable.is_none() {
             return Err(format!("{id}: unavailable without a reason"));
         }
-        for (what, names) in [("input", self.inputs.iter().map(|p| &p.name).collect::<Vec<_>>()), ("output", self.outputs.iter().map(|p| &p.name).collect()), ("parameter", self.params.iter().map(|p| &p.name).collect())] {
+        for (what, names) in [
+            ("input", self.inputs.iter().map(|p| &p.name).collect::<Vec<_>>()),
+            ("output", self.outputs.iter().map(|p| &p.name).collect()),
+            ("parameter", self.params.iter().map(|p| &p.name).collect()),
+        ] {
             let mut seen = std::collections::BTreeSet::new();
             for n in names {
                 if n.is_empty() || !n.chars().all(|c| c.is_alphanumeric() || c == '_') {
@@ -404,7 +408,10 @@ mod tests {
         let mut script = blur();
         script.source = OpSource::Script { path: "a.py".into(), language: Language::Python, hash: "sha256:ab".into() };
         assert_eq!(script.version_key(), "sha256:ab", "a script is versioned by its hash");
-        let upload = OpSpec::new("dandi_upload", "Upload to DANDI").input(PortSpec::new("x", "file")).output(PortSpec::new("receipt", "table")).effects();
+        let upload = OpSpec::new("dandi_upload", "Upload to DANDI")
+            .input(PortSpec::new("x", "file"))
+            .output(PortSpec::new("receipt", "table"))
+            .effects();
         let json = serde_json::to_string(&upload).unwrap();
         assert!(json.contains(r#""effects":true"#) && !json.contains("version"), "{json}");
         let sam = blur().unavailable("weights not downloaded");

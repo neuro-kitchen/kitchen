@@ -47,7 +47,10 @@ pub fn check(root: &Path) -> TaskResult {
     for layer in &config.layers {
         for name in &layer.crates {
             if !workspace.contains_key(name.as_str()) {
-                problems.push(format!("kitchen.toml: layer `{}` names `{name}`, which is not a workspace crate", layer.name));
+                problems.push(format!(
+                    "kitchen.toml: layer `{}` names `{name}`, which is not a workspace crate",
+                    layer.name
+                ));
             }
         }
     }
@@ -62,7 +65,10 @@ pub fn check(root: &Path) -> TaskResult {
         // 4. Licence
         let declared = package.license.as_deref().unwrap_or("(none)");
         if declared != config.project.license {
-            problems.push(format!("`{}` declares licence `{declared}`, kitchen.toml expects `{}`", package.name, config.project.license));
+            problems.push(format!(
+                "`{}` declares licence `{declared}`, kitchen.toml expects `{}`",
+                package.name, config.project.license
+            ));
         }
 
         // 2. and 3. Layers

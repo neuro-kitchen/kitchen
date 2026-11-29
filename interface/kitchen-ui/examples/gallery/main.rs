@@ -24,7 +24,8 @@ fn main() {
             window_min_size: Some(size(px(960.), px(560.))),
             ..Default::default()
         };
-        gpui_kit::open_window(options, cx, |window, cx| cx.new(|cx| view::Gallery::new(window, cx))).expect("failed to open the gallery window");
+        gpui_kit::open_window(options, cx, |window, cx| cx.new(|cx| view::Gallery::new(window, cx)))
+            .expect("failed to open the gallery window");
         cx.activate(true);
     });
 }

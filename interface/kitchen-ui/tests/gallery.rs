@@ -6,7 +6,9 @@
 mod view;
 
 use gpui_kit::test::TestWindowExt as _;
-use gpui_kit::{AnyWindowHandle, AppContext as _, Bounds, Point, TestAppContext, WindowBounds, WindowOptions, point, px, size};
+use gpui_kit::{
+    AnyWindowHandle, AppContext as _, Bounds, Point, TestAppContext, WindowBounds, WindowOptions, point, px, size,
+};
 use kitchen_ui::chat::ChatMessage;
 use kitchen_ui::theme::{self, Palette, Rgb};
 use kitchen_ui::widgets::HunkDecision;
@@ -24,7 +26,8 @@ fn open(cx: &mut TestAppContext) -> (AnyWindowHandle, gpui_kit::Entity<view::Gal
         theme::use_look(view::initial_look(false), cx);
         let bounds = Bounds { origin: Point::default(), size: size(px(1440.), px(860.)) };
         let options = WindowOptions { window_bounds: Some(WindowBounds::Windowed(bounds)), ..Default::default() };
-        gpui_kit::open_window(options, cx, |window, cx| cx.new(|cx| view::Gallery::new(window, cx))).expect("open test window")
+        gpui_kit::open_window(options, cx, |window, cx| cx.new(|cx| view::Gallery::new(window, cx)))
+            .expect("open test window")
     });
     frame(cx, window);
     (window.into(), gallery)
@@ -83,13 +86,18 @@ fn code_diff_and_chat_pages_draw_in_both_themes(cx: &mut TestAppContext) {
     assert_eq!(errors[0].0, 6);
     let hunks = cx.update(|cx| gallery.read(cx).session_diff.read(cx).diff().hunks.len());
     assert!(hunks >= 2, "the session diff has {hunks} hunks");
-    let summary = cx.update(|cx| gallery.read(cx).session_diff.read(cx).diff().lines.iter().any(|l| l.text.trim() == "cells: 2,539 → 2,712"));
+    let summary = cx.update(|cx| {
+        gallery.read(cx).session_diff.read(cx).diff().lines.iter().any(|l| l.text.trim() == "cells: 2,539 → 2,712")
+    });
     assert!(summary, "the cell list is one summary line");
     cx.update_window(window, |_, window, cx| window.click("session-diff-accept-0", cx)).unwrap();
     frame(cx, window);
     cx.update_window(window, |_, window, cx| window.click("session-diff-reject-1", cx)).unwrap();
     frame(cx, window);
-    assert_eq!(cx.update(|cx| gallery.read(cx).decisions.clone()), vec![HunkDecision { hunk: 0, accept: true }, HunkDecision { hunk: 1, accept: false }]);
+    assert_eq!(
+        cx.update(|cx| gallery.read(cx).decisions.clone()),
+        vec![HunkDecision { hunk: 0, accept: true }, HunkDecision { hunk: 1, accept: false }]
+    );
     // A folded run of unchanged lines opens
     cx.update_window(window, |_, window, cx| window.click("session-diff-gap-0", cx)).unwrap();
     frame(cx, window);
@@ -99,13 +107,19 @@ fn code_diff_and_chat_pages_draw_in_both_themes(cx: &mut TestAppContext) {
     frame(cx, window);
     let chat = cx.update(|cx| gallery.read(cx).chat.clone());
     let before = cx.update(|cx| chat.read(cx).messages().len());
-    cx.update_window(window, |_, window, cx| chat.update(cx, |c, cx| c.set_prompt("Count the cells by class", window, cx))).unwrap();
+    cx.update_window(window, |_, window, cx| {
+        chat.update(cx, |c, cx| c.set_prompt("Count the cells by class", window, cx))
+    })
+    .unwrap();
     frame(cx, window);
     cx.update_window(window, |_, window, cx| window.click("chat-send", cx)).unwrap();
     frame(cx, window);
     assert_eq!(cx.update(|cx| gallery.read(cx).chat_sent.clone()), vec!["Count the cells by class".to_string()]);
     assert_eq!(cx.update(|cx| chat.read(cx).messages().len()), before + 1);
-    assert_eq!(cx.update(|cx| chat.read(cx).messages().last().cloned()), Some(ChatMessage::User { text: "Count the cells by class".into() }));
+    assert_eq!(
+        cx.update(|cx| chat.read(cx).messages().last().cloned()),
+        Some(ChatMessage::User { text: "Count the cells by class".into() })
+    );
     assert!(cx.update(|cx| chat.read(cx).prompt_text(cx).is_empty()), "the prompt is cleared");
     assert!(cx.update(|cx| chat.read(cx).is_running()));
 
@@ -126,7 +140,10 @@ fn code_diff_and_chat_pages_draw_in_both_themes(cx: &mut TestAppContext) {
     assert_eq!(cx.update(|cx| gallery.read(cx).chat_sent.len()), 1, "Shift+Enter does not send");
     cx.simulate_keystrokes(window, "enter");
     frame(cx, window);
-    assert_eq!(cx.update(|cx| gallery.read(cx).chat_sent.last().cloned()), Some("Now the tumor\ncells only".to_string()));
+    assert_eq!(
+        cx.update(|cx| gallery.read(cx).chat_sent.last().cloned()),
+        Some("Now the tumor\ncells only".to_string())
+    );
 
     // A tool call opens to its arguments and result
     cx.update(|cx| chat.update(cx, |c, cx| c.toggle_tool(2, cx)));

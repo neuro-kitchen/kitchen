@@ -48,8 +48,12 @@ pub fn line_changes(old: &str, new: &str) -> Vec<ChangeMark> {
     for op in capture_diff_slices(Algorithm::Myers, &a, &b) {
         match op {
             DiffOp::Equal { .. } => {}
-            DiffOp::Insert { new_index, new_len, .. } => marks.push(ChangeMark { line: new_index + 1, lines: new_len, change: LineChange::Added }),
-            DiffOp::Delete { old_len, new_index, .. } => marks.push(ChangeMark { line: new_index + 1, lines: old_len, change: LineChange::Removed }),
+            DiffOp::Insert { new_index, new_len, .. } => {
+                marks.push(ChangeMark { line: new_index + 1, lines: new_len, change: LineChange::Added })
+            }
+            DiffOp::Delete { old_len, new_index, .. } => {
+                marks.push(ChangeMark { line: new_index + 1, lines: old_len, change: LineChange::Removed })
+            }
             // A replacement of unequal length: the lines paired up are modified, the rest added
             // (more new lines) or removed (fewer)
             DiffOp::Replace { old_len, new_index, new_len, .. } => {
@@ -58,9 +62,17 @@ pub fn line_changes(old: &str, new: &str) -> Vec<ChangeMark> {
                     marks.push(ChangeMark { line: new_index + 1, lines: paired, change: LineChange::Modified });
                 }
                 if new_len > paired {
-                    marks.push(ChangeMark { line: new_index + paired + 1, lines: new_len - paired, change: LineChange::Added });
+                    marks.push(ChangeMark {
+                        line: new_index + paired + 1,
+                        lines: new_len - paired,
+                        change: LineChange::Added,
+                    });
                 } else if old_len > paired {
-                    marks.push(ChangeMark { line: new_index + paired + 1, lines: old_len - paired, change: LineChange::Removed });
+                    marks.push(ChangeMark {
+                        line: new_index + paired + 1,
+                        lines: old_len - paired,
+                        change: LineChange::Removed,
+                    });
                 }
             }
         }
@@ -154,7 +166,10 @@ impl Diff {
             (a, b) => {
                 let which = if a.is_err() { "old" } else { "new" };
                 let e = a.err().or(b.err()).map(|e| e.to_string()).unwrap_or_default();
-                Diff { note: Some(format!("The {which} side is not JSON ({e}); compared as text.")), ..Diff::text(old, new, context) }
+                Diff {
+                    note: Some(format!("The {which} side is not JSON ({e}); compared as text.")),
+                    ..Diff::text(old, new, context)
+                }
             }
         }
     }
@@ -165,7 +180,8 @@ impl Diff {
     /// a key at the end does not mark the line before it as changed.
     pub fn json_values(old: &Value, new: &Value, context: usize, array_summary: usize) -> Diff {
         let (a, b) = (print_json(old, array_summary), print_json(new, array_summary));
-        let (ka, kb): (Vec<&str>, Vec<&str>) = (a.iter().map(|l| l.key.as_str()).collect(), b.iter().map(|l| l.key.as_str()).collect());
+        let (ka, kb): (Vec<&str>, Vec<&str>) =
+            (a.iter().map(|l| l.key.as_str()).collect(), b.iter().map(|l| l.key.as_str()).collect());
         let mut lines = walk(&ka, &kb, |i| a[i].display.clone(), |i| b[i].display.clone());
         merge_summaries(&mut lines, &a, &b);
         let hunks = hunks(&lines, context);
@@ -254,19 +270,39 @@ impl Diff {
 }
 
 /// Every line of both sides in order, from the line ops of `a` and `b`.
-fn walk<K: Eq + std::hash::Hash>(a: &[K], b: &[K], old_text: impl Fn(usize) -> String, new_text: impl Fn(usize) -> String) -> Vec<DiffLine> {
+fn walk<K: Eq + std::hash::Hash>(
+    a: &[K],
+    b: &[K],
+    old_text: impl Fn(usize) -> String,
+    new_text: impl Fn(usize) -> String,
+) -> Vec<DiffLine> {
     let mut lines = Vec::with_capacity(a.len().max(b.len()));
     let removed = |lines: &mut Vec<DiffLine>, from: usize, len: usize| {
-        lines.extend((from..from + len).map(|i| DiffLine { kind: LineKind::Removed, old: Some(i + 1), new: None, text: old_text(i) }));
+        lines.extend((from..from + len).map(|i| DiffLine {
+            kind: LineKind::Removed,
+            old: Some(i + 1),
+            new: None,
+            text: old_text(i),
+        }));
     };
     let added = |lines: &mut Vec<DiffLine>, from: usize, len: usize| {
-        lines.extend((from..from + len).map(|i| DiffLine { kind: LineKind::Added, old: None, new: Some(i + 1), text: new_text(i) }));
+        lines.extend((from..from + len).map(|i| DiffLine {
+            kind: LineKind::Added,
+            old: None,
+            new: Some(i + 1),
+            text: new_text(i),
+        }));
     };
     for op in capture_diff_slices(Algorithm::Myers, a, b) {
         match op {
             DiffOp::Equal { old_index, new_index, len } => {
                 // The new side's text: a trailing comma that came or went shows as it is now
-                lines.extend((0..len).map(|k| DiffLine { kind: LineKind::Context, old: Some(old_index + k + 1), new: Some(new_index + k + 1), text: new_text(new_index + k) }));
+                lines.extend((0..len).map(|k| DiffLine {
+                    kind: LineKind::Context,
+                    old: Some(old_index + k + 1),
+                    new: Some(new_index + k + 1),
+                    text: new_text(new_index + k),
+                }));
             }
             DiffOp::Delete { old_index, old_len, .. } => removed(&mut lines, old_index, old_len),
             DiffOp::Insert { new_index, new_len, .. } => added(&mut lines, new_index, new_len),
@@ -327,7 +363,15 @@ fn print_json(v: &Value, array_summary: usize) -> Vec<JsonLine> {
     out
 }
 
-fn print_value(v: &Value, depth: usize, prefix: &str, label: Option<&str>, comma: bool, max: usize, out: &mut Vec<JsonLine>) {
+fn print_value(
+    v: &Value,
+    depth: usize,
+    prefix: &str,
+    label: Option<&str>,
+    comma: bool,
+    max: usize,
+    out: &mut Vec<JsonLine>,
+) {
     let pad = "  ".repeat(depth);
     let c = if comma { "," } else { "" };
     let mut line = |body: String, array: Option<(String, usize)>, hash: Option<u64>| {
@@ -388,7 +432,11 @@ fn merge_summaries(lines: &mut Vec<DiffLine>, a: &[JsonLine], b: &[JsonLine]) {
                 continue;
             }
             let Some((name, old_len)) = array_of(&lines[r]) else { continue };
-            let found = (i..end).find(|&j| !drop.contains(&j) && lines[j].kind == LineKind::Added && array_of(&lines[j]).is_some_and(|(n, _)| n == name));
+            let found = (i..end).find(|&j| {
+                !drop.contains(&j)
+                    && lines[j].kind == LineKind::Added
+                    && array_of(&lines[j]).is_some_and(|(n, _)| n == name)
+            });
             if let Some(j) = found {
                 let new_len = array_of(&lines[j]).map(|(_, n)| n).unwrap_or(0);
                 let pad: String = lines[r].text.chars().take_while(|c| *c == ' ').collect();
@@ -440,7 +488,10 @@ mod tests {
         // One line replaced by two: modified, then added
         assert_eq!(
             super::line_changes("a\nb\n", "a\nB\nc\n"),
-            vec![ChangeMark { line: 2, lines: 1, change: LineChange::Modified }, ChangeMark { line: 3, lines: 1, change: LineChange::Added }]
+            vec![
+                ChangeMark { line: 2, lines: 1, change: LineChange::Modified },
+                ChangeMark { line: 3, lines: 1, change: LineChange::Added }
+            ]
         );
     }
 
@@ -517,15 +568,22 @@ mod tests {
 
     #[test]
     fn json_long_arrays_are_one_summary_line() {
-        let old = json!({"cells": (0..2539).collect::<Vec<_>>(), "image": "slide-01", "tiles": (0..40).collect::<Vec<_>>()});
-        let new = json!({"tiles": (0..40).collect::<Vec<_>>(), "image": "slide-01", "cells": (0..2712).collect::<Vec<_>>()});
+        let old =
+            json!({"cells": (0..2539).collect::<Vec<_>>(), "image": "slide-01", "tiles": (0..40).collect::<Vec<_>>()});
+        let new =
+            json!({"tiles": (0..40).collect::<Vec<_>>(), "image": "slide-01", "cells": (0..2712).collect::<Vec<_>>()});
         let d = Diff::json_values(&old, &new, CONTEXT, ARRAY_SUMMARY);
         assert_eq!(d.lines.len(), 5, "{:#?}", d.lines);
         assert_eq!(kinds(&d), " ~   ");
         assert_eq!(d.lines[1].text, "  cells: 2,539 → 2,712");
         assert_eq!(d.lines[3].text, r#"  "tiles": [40 items]"#);
         // Same length, other values: still a change
-        let d = Diff::json_values(&json!({"cells": (0..100).collect::<Vec<_>>()}), &json!({"cells": (1..101).collect::<Vec<_>>()}), CONTEXT, ARRAY_SUMMARY);
+        let d = Diff::json_values(
+            &json!({"cells": (0..100).collect::<Vec<_>>()}),
+            &json!({"cells": (1..101).collect::<Vec<_>>()}),
+            CONTEXT,
+            ARRAY_SUMMARY,
+        );
         assert_eq!(d.lines[1].text, "  cells: 100 items, changed");
         // Short arrays print element by element
         let d = Diff::json_values(&json!({"steps": [1, 2]}), &json!({"steps": [1, 3]}), CONTEXT, ARRAY_SUMMARY);

@@ -64,13 +64,20 @@ fn parse_keybindings(text: &str) -> (BTreeMap<String, BTreeMap<String, Vec<Strin
 }
 
 /// `a.b = "key"` is read as the command `a.b` (TOML makes it a table inside a table).
-fn flatten(section: &str, prefix: &str, table: &dyn toml_edit::TableLike, out: &mut BTreeMap<String, Vec<String>>, notices: &mut Vec<String>) {
+fn flatten(
+    section: &str,
+    prefix: &str,
+    table: &dyn toml_edit::TableLike,
+    out: &mut BTreeMap<String, Vec<String>>,
+    notices: &mut Vec<String>,
+) {
     for (key, item) in table.iter() {
         let name = if prefix.is_empty() { key.to_string() } else { format!("{prefix}.{key}") };
         if let Some(text) = item.as_str() {
             out.insert(name, if text.is_empty() { Vec::new() } else { vec![text.to_string()] });
         } else if let Some(list) = item.as_array() {
-            let keys: Vec<String> = list.iter().filter_map(|v| v.as_str()).filter(|t| !t.is_empty()).map(str::to_string).collect();
+            let keys: Vec<String> =
+                list.iter().filter_map(|v| v.as_str()).filter(|t| !t.is_empty()).map(str::to_string).collect();
             if keys.len() != list.iter().filter(|v| v.as_str() != Some("")).count() {
                 notices.push(format!("keybindings.toml: [{section}] {name}: every key must be text in quotes"));
             } else {
@@ -89,7 +96,10 @@ fn flatten(section: &str, prefix: &str, table: &dyn toml_edit::TableLike, out: &
 /// names that `defaults` lacks, and one key on two commands, are noticed.
 pub fn resolve(section: &str, defaults: &[(&str, &[&str])], valid: impl Fn(&str) -> bool) -> Keys {
     with_keymap(|k| {
-        let defaults: Keys = defaults.iter().map(|(name, keys)| (name.to_string(), keys.iter().map(|s| s.to_string()).collect())).collect();
+        let defaults: Keys = defaults
+            .iter()
+            .map(|(name, keys)| (name.to_string(), keys.iter().map(|s| s.to_string()).collect()))
+            .collect();
         let empty = BTreeMap::new();
         let file = k.file.get(section).unwrap_or(&empty);
         for name in file.keys() {
@@ -102,7 +112,9 @@ pub fn resolve(section: &str, defaults: &[(&str, &[&str])], valid: impl Fn(&str)
             let keys = match file.get(name) {
                 Some(keys) => match keys.iter().find(|key| !valid(key)) {
                     Some(bad) => {
-                        k.notices.push(format!("keybindings.toml: [{section}] {name}: {bad:?} is not a key; the default is kept"));
+                        k.notices.push(format!(
+                            "keybindings.toml: [{section}] {name}: {bad:?} is not a key; the default is kept"
+                        ));
                         default.clone()
                     }
                     None => keys.clone(),
@@ -117,7 +129,8 @@ pub fn resolve(section: &str, defaults: &[(&str, &[&str])], valid: impl Fn(&str)
                 if let Some(other) = seen.insert(key, name)
                     && other != name
                 {
-                    k.notices.push(format!("keybindings.toml: [{section}] {key:?} is bound to both {other} and {name}"));
+                    k.notices
+                        .push(format!("keybindings.toml: [{section}] {key:?} is bound to both {other} and {name}"));
                 }
             }
         }
@@ -147,7 +160,11 @@ fn default_keybindings(app: &str, sections: &[(String, Keys)]) -> String {
     for (section, keys) in sections {
         text.push_str(&format!("\n[{section}]\n"));
         // A command id that is also the start of another (`a.b` and `a.b.c`) cannot be a dotted key
-        let bare = |name: &str| name.split('.').all(|part| !part.is_empty() && part.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')) && !keys.iter().any(|(other, _)| other.starts_with(&format!("{name}.")));
+        let bare = |name: &str| {
+            name.split('.')
+                .all(|part| !part.is_empty() && part.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-'))
+                && !keys.iter().any(|(other, _)| other.starts_with(&format!("{name}.")))
+        };
         for (name, bound) in keys {
             let name = if bare(name) { name.clone() } else { format!("{name:?}") };
             let value = match bound.as_slice() {
@@ -188,10 +205,13 @@ pub fn parse_key(text: &str) -> Option<(bool, bool, bool, String)> {
 /// could not be bound.
 pub fn bind_commands(registry: &Registry, cx: &mut App) -> Vec<String> {
     let commands = registry.all();
-    let defaults: Vec<(String, Vec<String>)> = commands.iter().map(|c| (c.id.to_string(), c.key.iter().map(|k| k.to_string()).collect())).collect();
-    let borrowed: Vec<(&str, Vec<&str>)> = defaults.iter().map(|(id, keys)| (id.as_str(), keys.iter().map(String::as_str).collect())).collect();
+    let defaults: Vec<(String, Vec<String>)> =
+        commands.iter().map(|c| (c.id.to_string(), c.key.iter().map(|k| k.to_string()).collect())).collect();
+    let borrowed: Vec<(&str, Vec<&str>)> =
+        defaults.iter().map(|(id, keys)| (id.as_str(), keys.iter().map(String::as_str).collect())).collect();
     let slices: Vec<(&str, &[&str])> = borrowed.iter().map(|(id, keys)| (*id, keys.as_slice())).collect();
-    let probe = |key: &str| gpui_kit::KeyBinding::load(key, Box::new(gpui_kit::NoAction), None, false, None, cx).is_ok();
+    let probe =
+        |key: &str| gpui_kit::KeyBinding::load(key, Box::new(gpui_kit::NoAction), None, false, None, cx).is_ok();
     for ((id, keys), mut command) in resolve("commands", &slices, probe).into_iter().zip(commands) {
         let key = keys.first().map(|k| SharedString::from(k.clone()));
         if command.id.as_ref() == id && command.key != key {
@@ -208,7 +228,9 @@ mod tests {
 
     #[test]
     fn key_bindings_override_defaults_by_command() {
-        let (file, notices) = parse_keybindings("[plot]\nplay_pause = \"p\"\nzoom_in = [\"+\", \"=\"]\npan_back = \"\"\n[commands]\nfile.open = \"ctrl-shift-o\"\n\"view.dark\" = \"f9\"\nbad = 3\n");
+        let (file, notices) = parse_keybindings(
+            "[plot]\nplay_pause = \"p\"\nzoom_in = [\"+\", \"=\"]\npan_back = \"\"\n[commands]\nfile.open = \"ctrl-shift-o\"\n\"view.dark\" = \"f9\"\nbad = 3\n",
+        );
         assert_eq!(notices.len(), 1, "{notices:?}");
         assert_eq!(file["plot"]["play_pause"], vec!["p"]);
         assert_eq!(file["plot"]["zoom_in"], vec!["+", "="]);
@@ -219,7 +241,14 @@ mod tests {
 
     #[test]
     fn the_default_file_reads_back_as_the_defaults() {
-        let sections = vec![("commands".to_string(), vec![("file.open".to_string(), vec!["ctrl-o".to_string()]), ("a.b".to_string(), vec![]), ("a.b.c".to_string(), vec!["f2".to_string(), "f3".to_string()])])];
+        let sections = vec![(
+            "commands".to_string(),
+            vec![
+                ("file.open".to_string(), vec!["ctrl-o".to_string()]),
+                ("a.b".to_string(), vec![]),
+                ("a.b.c".to_string(), vec!["f2".to_string(), "f3".to_string()]),
+            ],
+        )];
         let text = default_keybindings("test-app", &sections);
         let (file, notices) = parse_keybindings(&text);
         assert!(notices.is_empty(), "{notices:?}\n{text}");

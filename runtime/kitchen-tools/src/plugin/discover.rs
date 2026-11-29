@@ -34,7 +34,13 @@ impl PluginKind {
             .map(PathBuf::from)
             .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local").join("share")))
             .unwrap_or_else(std::env::temp_dir);
-        Self { app: app.into(), prefix: prefix.into(), env: env.into(), user_dir: data.join(app).join("plugins"), system: true }
+        Self {
+            app: app.into(),
+            prefix: prefix.into(),
+            env: env.into(),
+            user_dir: data.join(app).join("plugins"),
+            system: true,
+        }
     }
 
     /// Installs into, and looks first in, `dir` instead of the user's plugin folder.
@@ -100,10 +106,13 @@ impl PluginKind {
     /// Every plugin found and its manifest; a program that does not answer, or speaks another
     /// protocol, is reported as an error (its name and why), not left out silently.
     pub fn discover(&self) -> Vec<(PathBuf, Result<PluginInfo, String>)> {
-        self.programs().into_iter().map(|(name, path)| {
-            let info = info(&name, &path);
-            (path, info)
-        }).collect()
+        self.programs()
+            .into_iter()
+            .map(|(name, path)| {
+                let info = info(&name, &path);
+                (path, info)
+            })
+            .collect()
     }
 }
 
@@ -113,7 +122,8 @@ pub fn info(name: &str, path: &Path) -> Result<PluginInfo, String> {
     if !out.status.success() {
         return Err(format!("{name}: {}", String::from_utf8_lossy(&out.stderr).trim()));
     }
-    let mut info: PluginInfo = serde_json::from_slice(&out.stdout).map_err(|e| format!("{name}: its manifest does not read: {e}"))?;
+    let mut info: PluginInfo =
+        serde_json::from_slice(&out.stdout).map_err(|e| format!("{name}: its manifest does not read: {e}"))?;
     info.program = path.to_string_lossy().into_owned();
     info.compatible()?;
     Ok(info)
@@ -130,7 +140,8 @@ mod tests {
         for n in ["demo-ml-sam", "demo-ml-sam.d", "demo-ml-", "demo-app", "notes.txt"] {
             std::fs::write(dir.join(n), b"").unwrap();
         }
-        let kind = PluginKind::new("demo", "demo-ml-", "KITCHEN_PLUGIN_TEST_UNSET").with_user_dir(&dir).without_system();
+        let kind =
+            PluginKind::new("demo", "demo-ml-", "KITCHEN_PLUGIN_TEST_UNSET").with_user_dir(&dir).without_system();
         let found: Vec<String> = kind.programs().into_keys().collect();
         assert_eq!(found, vec!["demo-ml-sam".to_string()]);
         assert_eq!(kind.short_name("demo-ml-sam"), "sam");

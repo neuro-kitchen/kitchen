@@ -109,7 +109,8 @@ pub fn canonical_json(value: &serde_json::Value) -> String {
         Value::Object(map) => {
             let mut keys: Vec<&String> = map.keys().collect();
             keys.sort();
-            let fields: Vec<String> = keys.into_iter().map(|k| format!("{}:{}", Value::String(k.clone()), canonical_json(&map[k]))).collect();
+            let fields: Vec<String> =
+                keys.into_iter().map(|k| format!("{}:{}", Value::String(k.clone()), canonical_json(&map[k]))).collect();
             format!("{{{}}}", fields.join(","))
         }
         Value::Array(items) => format!("[{}]", items.iter().map(canonical_json).collect::<Vec<_>>().join(",")),
@@ -126,7 +127,12 @@ impl RunKey {
     /// The key of running op `op` at `version` (its [`OpSpec::version_key`](crate::OpSpec::version_key))
     /// with `params` (every one, defaults filled) on `inputs` (port → result id). Run options and
     /// metrics are not in it: they change how fast, not what.
-    pub fn of(op: &str, version: &str, params: &BTreeMap<String, ParamValue>, inputs: &BTreeMap<String, ContentId>) -> Self {
+    pub fn of(
+        op: &str,
+        version: &str,
+        params: &BTreeMap<String, ParamValue>,
+        inputs: &BTreeMap<String, ContentId>,
+    ) -> Self {
         let fields = serde_json::json!({
             "key": RUN_KEY_DOMAIN,
             "op": op,
@@ -290,7 +296,10 @@ mod tests {
     fn ids_parse_and_hash() {
         assert!(ContentId::parse("sha256:abc").is_err());
         assert!(ContentId::parse(&format!("sha256:{}", "A".repeat(64))).is_err(), "lowercase only");
-        assert_eq!(ContentId::of_bytes(b"abc").as_str(), "sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+        assert_eq!(
+            ContentId::of_bytes(b"abc").as_str(),
+            "sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
         assert_eq!(id('a').short(), "aaaaaaaaaaaa");
         let a: serde_json::Value = serde_json::from_str(r#"{"b":1,"a":[2,{"d":3,"c":4}]}"#).unwrap();
         assert_eq!(canonical_json(&a), r#"{"a":[2,{"c":4,"d":3}],"b":1}"#);

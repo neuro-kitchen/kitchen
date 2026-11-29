@@ -47,9 +47,15 @@ impl PluginProcess {
 
     /// Sends a request (any type with a `"request"` tag) and reads events until its answer;
     /// `progress` sees the progress events. A line that is not an event is skipped.
-    pub fn request<R: Serialize>(&mut self, req: &R, progress: &mut dyn FnMut(&str, Option<f32>)) -> Result<serde_json::Value, String> {
+    pub fn request<R: Serialize>(
+        &mut self,
+        req: &R,
+        progress: &mut dyn FnMut(&str, Option<f32>),
+    ) -> Result<serde_json::Value, String> {
         let line = serde_json::to_string(req).map_err(|e| e.to_string())?;
-        writeln!(self.stdin, "{line}").and_then(|_| self.stdin.flush()).map_err(|e| format!("{}: {e}", self.program))?;
+        writeln!(self.stdin, "{line}")
+            .and_then(|_| self.stdin.flush())
+            .map_err(|e| format!("{}: {e}", self.program))?;
         loop {
             let mut buf = String::new();
             let n = self.stdout.read_line(&mut buf).map_err(|e| e.to_string())?;

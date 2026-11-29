@@ -4,7 +4,9 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::v_flex;
-use gpui_kit::{AnyWindowHandle, App, AppContext as _, Entity, IntoElement, ParentElement as _, Styled as _, WindowOptions, div, px};
+use gpui_kit::{
+    AnyWindowHandle, App, AppContext as _, Entity, IntoElement, ParentElement as _, Styled as _, WindowOptions, div, px,
+};
 use kitchen_shell::{MenuItem, MenuSpec, Registry, RemoteSpec, SettingsSection, Shell, ShellSpec, WorkspaceSpec};
 use kitchen_ui::theme::{self, color};
 use kitchen_ui::widgets::row;
@@ -36,21 +38,37 @@ pub fn open(options: WindowOptions, meters: bool, cx: &mut App) -> (AnyWindowHan
         registry.extend(project::commands(dir.clone(), &changes));
         let badge = changes.clone();
         let workspaces = vec![
-            WorkspaceSpec::new("commands", "Commands", IconName::Command, log).hint("Menus, search and keys from one list").menus(demo::menus()),
-            WorkspaceSpec::new("views", "Views", IconName::LayoutGrid, views.clone()).hint("The view container").menus(vec![MenuSpec::new("View", vec![MenuItem::command("view.side_panel")])]),
-            WorkspaceSpec::new("changes", "Changes", IconName::GitCompare, changes.clone()).hint("What changed in the project's files").menus(project::menus()).badge(move |cx| badge.read(cx).changed_lines()),
+            WorkspaceSpec::new("commands", "Commands", IconName::Command, log)
+                .hint("Menus, search and keys from one list")
+                .menus(demo::menus()),
+            WorkspaceSpec::new("views", "Views", IconName::LayoutGrid, views.clone())
+                .hint("The view container")
+                .menus(vec![MenuSpec::new("View", vec![MenuItem::command("view.side_panel")])]),
+            WorkspaceSpec::new("changes", "Changes", IconName::GitCompare, changes.clone())
+                .hint("What changed in the project's files")
+                .menus(project::menus())
+                .badge(move |cx| badge.read(cx).changed_lines()),
         ];
         let mut spec = ShellSpec::new("Gallery", registry.clone(), workspaces);
         spec.app_menu = vec![MenuItem::command("file.open"), MenuItem::command("file.save")];
         spec.help_menu = vec![MenuItem::Label("kitchen-shell gallery".into())];
         spec.layout_toggles = vec!["view.side_panel".into()];
-        spec.remote = Some(RemoteSpec { label: "This computer".into(), icon: IconName::Monitor, menu: vec![MenuItem::Label("Servers are added in Settings".into())] });
+        spec.remote = Some(RemoteSpec {
+            label: "This computer".into(),
+            icon: IconName::Monitor,
+            menu: vec![MenuItem::Label("Servers are added in Settings".into())],
+        });
         spec.meters = meters;
         spec.settings = vec![SettingsSection::new("Compute", IconName::Cpu, |_, _| {
             v_flex()
                 .gap(px(theme::MD))
                 .child(row("Device", div().text_sm().child("This computer's GPU")))
-                .child(div().text_xs().text_color(color::text_muted()).child("An app's own section: it draws what it needs."))
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(color::text_muted())
+                        .child("An app's own section: it draws what it needs."),
+                )
                 .into_any_element()
         })];
         let shell = cx.new(|cx| Shell::new(spec, window, cx));

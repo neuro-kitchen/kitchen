@@ -11,8 +11,9 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::{Icon, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, AppContext as _, Context, Entity, EventEmitter, FontWeight, InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Render,
-    SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, px,
+    App, AppContext as _, Context, Entity, EventEmitter, FontWeight, InteractiveElement as _, IntoElement,
+    KeyDownEvent, ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription,
+    Window, div, px,
 };
 use kitchen_ui::theme::{self, color};
 
@@ -114,7 +115,8 @@ impl Search {
             .into_iter()
             .filter(|c| self.filter.as_ref().is_none_or(|f| f(c)))
             .filter(|c| {
-                let hay = format!("{} {} {} {}", c.group, c.title, c.hint, c.key_label().unwrap_or_default()).to_lowercase();
+                let hay =
+                    format!("{} {} {} {}", c.group, c.title, c.hint, c.key_label().unwrap_or_default()).to_lowercase();
                 words.iter().all(|w| hay.contains(w))
             })
             .map(|c| Row { disabled: (c.enabled)(cx).err(), command: c })
@@ -148,7 +150,8 @@ impl Search {
 
     fn on_key(&mut self, e: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
         let rows = self.rows(cx);
-        let enabled: Vec<usize> = rows.iter().enumerate().filter(|(_, r)| r.disabled.is_none()).map(|(i, _)| i).collect();
+        let enabled: Vec<usize> =
+            rows.iter().enumerate().filter(|(_, r)| r.disabled.is_none()).map(|(i, _)| i).collect();
         let at = enabled.iter().position(|&i| i == self.cursor);
         match e.keystroke.key.as_str() {
             "down" if !enabled.is_empty() => self.cursor = enabled[at.map_or(0, |i| (i + 1).min(enabled.len() - 1))],
@@ -173,14 +176,22 @@ impl Render for Search {
         let mut list = v_flex().id("search-rows").flex_1().min_h_0().overflow_y_scroll();
         let mut last_group = SharedString::default();
         if rows.is_empty() {
-            list = list.child(div().p(px(theme::MD)).text_sm().text_color(color::text_muted()).child("No command matches."));
+            list = list
+                .child(div().p(px(theme::MD)).text_sm().text_color(color::text_muted()).child("No command matches."));
         }
         for (i, r) in rows.into_iter().enumerate() {
             let c = r.command;
             if c.group != last_group {
                 last_group = c.group.clone();
                 list = list.child(
-                    div().px(px(theme::SM)).pt(px(if i == 0 { theme::XS } else { theme::MD })).pb(px(theme::XS)).text_xs().font_weight(FontWeight::SEMIBOLD).text_color(color::text_muted()).child(c.group.clone()),
+                    div()
+                        .px(px(theme::SM))
+                        .pt(px(if i == 0 { theme::XS } else { theme::MD }))
+                        .pb(px(theme::XS))
+                        .text_xs()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(color::text_muted())
+                        .child(c.group.clone()),
                 );
             }
             let enabled = r.disabled.is_none();
@@ -211,16 +222,29 @@ impl Render for Search {
                             .flex()
                             .items_center()
                             .justify_center()
-                            .child(Icon::new(c.icon).text_color(if enabled { color::text() } else { color::text_disabled() })),
+                            .child(Icon::new(c.icon).text_color(if enabled {
+                                color::text()
+                            } else {
+                                color::text_disabled()
+                            })),
                     )
                     .child(
                         v_flex()
                             .flex_1()
                             .min_w_0()
-                            .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).truncate().text_color(if enabled { color::text() } else { color::text_disabled() }).child(c.title.clone()))
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .truncate()
+                                    .text_color(if enabled { color::text() } else { color::text_disabled() })
+                                    .child(c.title.clone()),
+                            )
                             .child(div().text_xs().text_color(color::text_muted()).truncate().child(line)),
                     )
-                    .children(c.key_label().map(|k| div().flex_none().text_xs().font_family("monospace").text_color(color::text_muted()).child(k))),
+                    .children(c.key_label().map(|k| {
+                        div().flex_none().text_xs().font_family("monospace").text_color(color::text_muted()).child(k)
+                    })),
             );
         }
         let (back, close) = (cx.entity().downgrade(), cx.entity().downgrade());
@@ -266,9 +290,12 @@ impl Render for Search {
                             .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child(self.title.clone()))
                             .child(div().text_xs().text_color(color::text_muted()).child("↑ ↓ Enter · Esc"))
                             .child(div().flex_1())
-                            .child(kitchen_ui::widgets::icon_button("search-close", IconName::Close, "Close (Esc)").on_click(move |_, _, cx| {
-                                let _ = close.update(cx, |_, cx| cx.emit(SearchEvent::Close));
-                            })),
+                            .child(
+                                kitchen_ui::widgets::icon_button("search-close", IconName::Close, "Close (Esc)")
+                                    .on_click(move |_, _, cx| {
+                                        let _ = close.update(cx, |_, cx| cx.emit(SearchEvent::Close));
+                                    }),
+                            ),
                     )
                     .child(Input::new(&self.input))
                     .child(list),

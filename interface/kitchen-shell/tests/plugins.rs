@@ -25,7 +25,9 @@ fn plugins_are_found_checked_served_installed_and_removed() {
     let root = scratch("e2e");
     let shelf = root.join("downloads");
     let echo = demo_plugins::write_all(&shelf);
-    let kind = PluginKind::new("demo", "demo-ml-", "KITCHEN_PLUGIN_TEST_UNSET").with_user_dir(root.join("plugins")).without_system();
+    let kind = PluginKind::new("demo", "demo-ml-", "KITCHEN_PLUGIN_TEST_UNSET")
+        .with_user_dir(root.join("plugins"))
+        .without_system();
     let manager = Manager::new(kind.clone(), Some(Hub::new(root.join("hub"))));
     assert!(manager.list().is_empty(), "nothing installed yet");
 
@@ -63,7 +65,9 @@ fn plugins_are_found_checked_served_installed_and_removed() {
 #[gpui_kit::test]
 fn the_settings_page_lists_and_removes_plugins(cx: &mut TestAppContext) {
     let root = scratch("page");
-    let kind = PluginKind::new("demo", "demo-ml-", "KITCHEN_PLUGIN_TEST_UNSET").with_user_dir(root.join("plugins")).without_system();
+    let kind = PluginKind::new("demo", "demo-ml-", "KITCHEN_PLUGIN_TEST_UNSET")
+        .with_user_dir(root.join("plugins"))
+        .without_system();
     // Installed in place: the answering one, the newer one and the broken one
     demo_plugins::write_all(&kind.user_dir);
     let manager = Manager::new(kind, None);

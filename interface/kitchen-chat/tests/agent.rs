@@ -11,7 +11,9 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 use gpui_kit::test::TestWindowExt as _;
-use gpui_kit::{AnyWindowHandle, AppContext as _, Bounds, Point, TestAppContext, WindowBounds, WindowOptions, px, size};
+use gpui_kit::{
+    AnyWindowHandle, AppContext as _, Bounds, Point, TestAppContext, WindowBounds, WindowOptions, px, size,
+};
 use kitchen_chat::Policy;
 use kitchen_ui::chat::ChatMessage;
 use kitchen_ui::theme::{self, Look, Palette};
@@ -25,7 +27,12 @@ fn frame(cx: &mut TestAppContext, window: AnyWindowHandle) {
 }
 
 /// Waits (real time) until `done`, drawing frames meanwhile.
-fn wait_until<T>(cx: &mut TestAppContext, window: AnyWindowHandle, what: &str, mut done: impl FnMut(&mut TestAppContext) -> Option<T>) -> T {
+fn wait_until<T>(
+    cx: &mut TestAppContext,
+    window: AnyWindowHandle,
+    what: &str,
+    mut done: impl FnMut(&mut TestAppContext) -> Option<T>,
+) -> T {
     for _ in 0..1000 {
         frame(cx, window);
         if let Some(v) = done(cx) {
@@ -66,7 +73,15 @@ fn agents_call_commands_as_tools_under_the_policy(cx: &mut TestAppContext) {
             tokio::spawn(kitchen_chat::serve_io(server, sr, sw));
             let client = ().serve(client_io).await.expect("client connects");
             let tools = client.list_all_tools().await.unwrap();
-            tx.send(Seen::Tools(tools.iter().map(|t| (t.name.to_string(), t.annotations.as_ref().and_then(|a| a.read_only_hint).unwrap_or(false))).collect())).unwrap();
+            tx.send(Seen::Tools(
+                tools
+                    .iter()
+                    .map(|t| {
+                        (t.name.to_string(), t.annotations.as_ref().and_then(|a| a.read_only_hint).unwrap_or(false))
+                    })
+                    .collect(),
+            ))
+            .unwrap();
             let call = |name: &str, args: Value| {
                 let mut p = CallToolRequestParams::new(name.to_string());
                 if let Value::Object(m) = args {
@@ -75,11 +90,17 @@ fn agents_call_commands_as_tools_under_the_policy(cx: &mut TestAppContext) {
                 p
             };
             // By tool name (what clients send) and by command id: both reach the command
-            for (name, args) in [("image_describe", Value::Null), ("pipeline.set_blur", json!({"sigma": 3.0})), ("pipeline.set_blur", json!({"sigma": 1.0})), ("pipeline.set_blur", json!({"sigma": "big"}))] {
+            for (name, args) in [
+                ("image_describe", Value::Null),
+                ("pipeline.set_blur", json!({"sigma": 3.0})),
+                ("pipeline.set_blur", json!({"sigma": 1.0})),
+                ("pipeline.set_blur", json!({"sigma": "big"})),
+            ] {
                 // One call at a time: the test changes the policy between them
                 go_rx.recv().unwrap();
                 let r = client.call_tool(call(name, args)).await.unwrap();
-                let text = r.content.iter().filter_map(|c| c.as_text().map(|t| t.text.clone())).collect::<Vec<_>>().join("");
+                let text =
+                    r.content.iter().filter_map(|c| c.as_text().map(|t| t.text.clone())).collect::<Vec<_>>().join("");
                 tx.send(Seen::Call(text, r.is_error.unwrap_or(false))).unwrap();
             }
             let _ = client.cancel().await;
@@ -94,7 +115,10 @@ fn agents_call_commands_as_tools_under_the_policy(cx: &mut TestAppContext) {
     assert!(tools.iter().any(|(n, _)| n == "shell_search") && tools.iter().any(|(n, _)| n == "agent_open"));
     // Every name is one MCP clients accept (`^[a-zA-Z0-9_-]{1,64}$`, with room for a prefix)
     for (n, _) in &tools {
-        assert!(!n.is_empty() && n.len() <= 48 && n.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-'), "tool name {n:?}");
+        assert!(
+            !n.is_empty() && n.len() <= 48 && n.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-'),
+            "tool name {n:?}"
+        );
     }
 
     // A read-only command runs at once under "Ask"
@@ -109,7 +133,8 @@ fn agents_call_commands_as_tools_under_the_policy(cx: &mut TestAppContext) {
     cx.update_window(window, |_, window, cx| window.click("agent-allow-0", cx)).unwrap();
     let Seen::Call(text, err) = next(cx) else { panic!() };
     assert!(!err && text.contains("3.0"), "{text}");
-    let written: Value = serde_json::from_str(&std::fs::read_to_string(g.project.join("pipeline.json")).unwrap()).unwrap();
+    let written: Value =
+        serde_json::from_str(&std::fs::read_to_string(g.project.join("pipeline.json")).unwrap()).unwrap();
     assert_eq!(written["nodes"][0]["sigma"], 3.0);
     assert!(cx.update(|cx| g.changes.read(cx).changed_lines()) > 0, "the change shows in Changes");
 
@@ -129,19 +154,24 @@ fn agents_call_commands_as_tools_under_the_policy(cx: &mut TestAppContext) {
     let log = cx.update(|cx| g.host.read(cx).log().to_vec());
     assert_eq!(log.len(), 4);
     assert!(log.iter().all(|r| r.external));
-    let tools_in_chat = cx.update(|cx| g.agents.read(cx).chat().read(cx).messages().iter().filter(|m| matches!(m, ChatMessage::Tool(_))).count());
+    let tools_in_chat = cx.update(|cx| {
+        g.agents.read(cx).chat().read(cx).messages().iter().filter(|m| matches!(m, ChatMessage::Tool(_))).count()
+    });
     assert_eq!(tools_in_chat, 4);
     assert_eq!(cx.update(|cx| g.agents.read(cx).sessions().len()), 1);
 
     // The scripted chat agent: a prompt runs a command through the same host
     let chat = cx.update(|cx| g.agents.read(cx).chat().clone());
-    cx.update_window(window, |_, window, cx| chat.update(cx, |c, cx| {
-        c.set_prompt("set the blur to 2.5", window, cx);
-        c.send(window, cx);
-    }))
+    cx.update_window(window, |_, window, cx| {
+        chat.update(cx, |c, cx| {
+            c.set_prompt("set the blur to 2.5", window, cx);
+            c.send(window, cx);
+        })
+    })
     .unwrap();
     wait_until(cx, window, "the agent's answer", |cx| cx.update(|cx| (!chat.read(cx).is_running()).then_some(())));
-    let written: Value = serde_json::from_str(&std::fs::read_to_string(g.project.join("pipeline.json")).unwrap()).unwrap();
+    let written: Value =
+        serde_json::from_str(&std::fs::read_to_string(g.project.join("pipeline.json")).unwrap()).unwrap();
     assert_eq!(written["nodes"][0]["sigma"], 2.5);
     let session = cx.update(|cx| g.agents.read(cx).session().clone());
     assert_eq!(session.title, "set the blur to 2.5");

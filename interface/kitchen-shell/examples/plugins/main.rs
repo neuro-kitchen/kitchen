@@ -7,7 +7,10 @@
 mod demo_plugins;
 
 use gpui_kit::component::v_flex;
-use gpui_kit::{AppContext as _, Bounds, Entity, InteractiveElement as _, IntoElement, StatefulInteractiveElement as _, ParentElement as _, Render, Styled as _, TitlebarOptions, WindowBounds, WindowOptions, px, size};
+use gpui_kit::{
+    AppContext as _, Bounds, Entity, InteractiveElement as _, IntoElement, ParentElement as _, Render,
+    StatefulInteractiveElement as _, Styled as _, TitlebarOptions, WindowBounds, WindowOptions, px, size,
+};
 use kitchen_downloads::Hub;
 use kitchen_shell::plugins_view::PluginsPage;
 use kitchen_tools::{Manager, PluginKind};
@@ -18,7 +21,14 @@ struct Page(Entity<PluginsPage>);
 
 impl Render for Page {
     fn render(&mut self, _: &mut gpui_kit::Window, _: &mut gpui_kit::Context<Self>) -> impl IntoElement {
-        v_flex().id("page").size_full().overflow_y_scroll().p(px(theme::XL)).bg(color::panel()).text_color(color::text()).child(self.0.clone())
+        v_flex()
+            .id("page")
+            .size_full()
+            .overflow_y_scroll()
+            .p(px(theme::XL))
+            .bg(color::panel())
+            .text_color(color::text())
+            .child(self.0.clone())
     }
 }
 

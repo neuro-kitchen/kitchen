@@ -122,9 +122,23 @@ mod tests {
             id: ContentId::parse(&format!("sha256:{}", c.to_string().repeat(64))).unwrap(),
         };
         let reordered: serde_json::Value = serde_json::from_str(r#"{"threshold": 6, "sorter": "ks4"}"#).unwrap();
-        let run = |inputs: Vec<RunInput>, recipe: serde_json::Value| RunRequest { operation: "sort".into(), recipe, inputs, output_dir: "/out".into(), params: serde_json::Value::Null };
-        let key = run(vec![input("recording", 'a'), input("probe", 'b')], serde_json::json!({"sorter": "ks4", "threshold": 6})).run_key(&tool);
-        assert_eq!(key, run(vec![input("probe", 'b'), input("recording", 'a')], reordered.clone()).run_key(&tool), "order does not count");
+        let run = |inputs: Vec<RunInput>, recipe: serde_json::Value| RunRequest {
+            operation: "sort".into(),
+            recipe,
+            inputs,
+            output_dir: "/out".into(),
+            params: serde_json::Value::Null,
+        };
+        let key = run(
+            vec![input("recording", 'a'), input("probe", 'b')],
+            serde_json::json!({"sorter": "ks4", "threshold": 6}),
+        )
+        .run_key(&tool);
+        assert_eq!(
+            key,
+            run(vec![input("probe", 'b'), input("recording", 'a')], reordered.clone()).run_key(&tool),
+            "order does not count"
+        );
         assert_ne!(key, run(vec![input("recording", 'a'), input("probe", 'c')], reordered.clone()).run_key(&tool));
         let newer = ToolRef { version: "0.0.14".into(), ..tool.clone() };
         assert_ne!(key, run(vec![input("recording", 'a'), input("probe", 'b')], reordered).run_key(&newer));

@@ -32,12 +32,18 @@ impl Type {
     /// `name` as a type, checked: lowercase letters, digits and `-`, optionally after one
     /// `<namespace>:` of the same characters.
     pub fn parse(name: &str) -> Result<Self, String> {
-        let ok = |part: &str| !part.is_empty() && part.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
+        let ok = |part: &str| {
+            !part.is_empty() && part.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+        };
         let valid = match name.split_once(':') {
             Some((ns, n)) => ok(ns) && ok(n),
             None => ok(name),
         };
-        if valid { Ok(Type(name.to_string())) } else { Err(format!("type {name:?}: lowercase letters, digits and '-', as `name` or `namespace:name`")) }
+        if valid {
+            Ok(Type(name.to_string()))
+        } else {
+            Err(format!("type {name:?}: lowercase letters, digits and '-', as `name` or `namespace:name`"))
+        }
     }
 
     /// Its name.
@@ -84,8 +90,13 @@ pub struct Format(pub String);
 impl Format {
     /// `name` as a format, checked: lowercase letters, digits, `-`, `_` or `.`.
     pub fn parse(name: &str) -> Result<Self, String> {
-        let ok = !name.is_empty() && name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '-' | '_' | '.'));
-        if ok { Ok(Format(name.to_string())) } else { Err(format!("format {name:?}: lowercase letters, digits, '-', '_' or '.'")) }
+        let ok = !name.is_empty()
+            && name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '-' | '_' | '.'));
+        if ok {
+            Ok(Format(name.to_string()))
+        } else {
+            Err(format!("format {name:?}: lowercase letters, digits, '-', '_' or '.'"))
+        }
     }
 
     /// Its name.
@@ -153,15 +164,40 @@ fn describe(name: &str, summary: &str, formats: &[&str], axes: &[(&str, Option<&
 /// The shared types ([standard §1.3](../../../standard/spec/01-types.md)).
 pub fn shared() -> Vec<TypeDescription> {
     vec![
-        describe("signal", "Samples over time on channels, with a rate.", &["raw", "nwb-zarr", "zarr", "nwb"], &[("channels", None), ("samples", Some("time"))]),
+        describe(
+            "signal",
+            "Samples over time on channels, with a rate.",
+            &["raw", "nwb-zarr", "zarr", "nwb"],
+            &[("channels", None), ("samples", Some("time"))],
+        ),
         describe("events", "Points in time with labels: spikes, stimuli, TTLs.", &["parquet", "csv", "nwb"], &[]),
-        describe("image", "Pixels: a plane, a stack, a pyramid; channels.", &["ome-zarr", "ome-tiff", "png"], &[("channels", None), ("z", Some("length")), ("y", Some("length")), ("x", Some("length"))]),
+        describe(
+            "image",
+            "Pixels: a plane, a stack, a pyramid; channels.",
+            &["ome-zarr", "ome-tiff", "png"],
+            &[("channels", None), ("z", Some("length")), ("y", Some("length")), ("x", Some("length"))],
+        ),
         describe("mask", "Yes or no per pixel or sample.", &["ome-zarr", "png"], &[]),
         describe("labels", "An integer per pixel or sample: objects.", &["ome-zarr"], &[]),
-        describe("region", "Shapes in an image's or a recording's coordinates: polygons, intervals.", &["geojson", "geoparquet", "json"], &[]),
+        describe(
+            "region",
+            "Shapes in an image's or a recording's coordinates: polygons, intervals.",
+            &["geojson", "geoparquet", "json"],
+            &[],
+        ),
         describe("table", "Rows and named columns.", &["parquet", "csv"], &[]),
-        describe("figure", "Something to look at: static, or a description an app draws (decision 0013).", &["svg", "png", "pdf", "plot-json"], &[]),
-        describe("video", "Frames with exact times.", &["mp4", "image-sequence"], &[("frames", Some("time")), ("y", Some("length")), ("x", Some("length"))]),
+        describe(
+            "figure",
+            "Something to look at: static, or a description an app draws (decision 0013).",
+            &["svg", "png", "pdf", "plot-json"],
+            &[],
+        ),
+        describe(
+            "video",
+            "Frames with exact times.",
+            &["mp4", "image-sequence"],
+            &[("frames", Some("time")), ("y", Some("length")), ("x", Some("length"))],
+        ),
         describe("file", "Anything else, opaque.", &[], &[]),
         describe("any", "Accepts every type (inputs only).", &[], &[]),
     ]

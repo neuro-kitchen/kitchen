@@ -2,7 +2,9 @@
 
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{AnyElement, App, FontWeight, IntoElement, ParentElement, RenderOnce, SharedString, Styled as _, Window, div, px};
+use gpui_kit::{
+    AnyElement, App, FontWeight, IntoElement, ParentElement, RenderOnce, SharedString, Styled as _, Window, div, px,
+};
 
 use crate::theme::{self, color};
 
@@ -51,10 +53,23 @@ impl RenderOnce for Section {
             .w_full()
             .min_h(px(20.))
             .gap(px(theme::SM))
-            .child(div().flex_1().min_w_0().truncate().text_xs().font_weight(FontWeight::SEMIBOLD).text_color(color::text_muted()).child(title.to_uppercase()))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .text_xs()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(color::text_muted())
+                    .child(title.to_uppercase()),
+            )
             .children(extra);
         let body = v_flex().w_full().min_w_0().gap(px(theme::SM)).children(children).when(boxed, |d| {
-            d.p(px(theme::MD)).rounded(px(theme::RADIUS_LG)).border_1().border_color(color::border()).bg(color::raised())
+            d.p(px(theme::MD))
+                .rounded(px(theme::RADIUS_LG))
+                .border_1()
+                .border_color(color::border())
+                .bg(color::raised())
         });
         v_flex().w_full().min_w_0().gap(px(theme::SM)).child(head).child(body)
     }

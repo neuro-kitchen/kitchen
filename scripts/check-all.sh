@@ -3,7 +3,7 @@
 # prints pass / skipped / failed per stage. Memory stays in check: one stage at a time, with
 # CARGO_BUILD_JOBS (default 2) parallel jobs.
 #
-#   scripts/check-all.sh            stages A-C, and D when a GPU runtime is found
+#   scripts/check-all.sh            stages A and B
 #   scripts/check-all.sh A B        only these stages
 #   CHECK_ONLY=1 scripts/check-all.sh   `cargo check` instead of tests (no code generation)
 #   CLEAN=1 scripts/check-all.sh    remove target/ between stages (when disk is short)
@@ -14,34 +14,20 @@ export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-2}"
 declare -A CRATES=(
   [A]="kitchen-contract kitchen-engine kitchen-scripts kitchen-store kitchen-services kitchen-client kitchen-wire kitchen-server kitchen-web kitchen-tools kitchen-network kitchen-downloads"
   [B]="kitchen-ui kitchen-views kitchen-shell kitchen-editor kitchen-chat"
-  [C]="kitchen-compute"
-  [D]="kitchen-compute"
 )
-declare -A FEATURES=([A]="" [B]="" [C]="cpu" [D]="wgpu")
+# Compute's stages (the CPU backend, the GPU) run in neuro-kitchen/kitchen-compute
+declare -A FEATURES=([A]="" [B]="")
 declare -A WHAT=(
   [A]="no GUI: contract, engine, scripts, store, services, client, wire, server, web, tools, network, downloads"
   [B]="GUI: theme, views, frame, code, agent (needs the GPUI system libraries on Linux)"
-  [C]="compute on the CPU runtime (downloads LLVM)"
-  [D]="compute on the GPU (wgpu; add cuda by hand where there is CUDA)"
 )
 
 stages=("$@")
-[ ${#stages[@]} -eq 0 ] && stages=(A B C D)
-
-has_gpu() {
-  command -v nvidia-smi >/dev/null 2>&1 && return 0
-  command -v vulkaninfo >/dev/null 2>&1 && vulkaninfo --summary >/dev/null 2>&1 && return 0
-  [ "$(uname)" = "Darwin" ] && return 0
-  return 1
-}
+[ ${#stages[@]} -eq 0 ] && stages=(A B)
 
 declare -A RESULT
 for s in "${stages[@]}"; do
-  [ -n "${CRATES[$s]:-}" ] || { echo "no stage $s (A B C D)"; exit 2; }
-  if [ "$s" = D ] && ! has_gpu; then
-    RESULT[$s]="skipped (no GPU found)"
-    continue
-  fi
+  [ -n "${CRATES[$s]:-}" ] || { echo "no stage $s (A B; compute's are in kitchen-compute)"; exit 2; }
   args=()
   for c in ${CRATES[$s]}; do args+=(-p "$c"); done
   [ -n "${FEATURES[$s]}" ] && args+=(--features "${FEATURES[$s]}")

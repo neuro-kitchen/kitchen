@@ -19,8 +19,9 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{Selectable as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::{
-    AnyView, AppContext as _, Context, Entity, EventEmitter, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window, div, px,
+    AnyView, AppContext as _, Context, Entity, EventEmitter, FontWeight, InteractiveElement as _, IntoElement,
+    ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window,
+    div, px,
 };
 use kitchen_shell::{CommandSpec, SettingsSection, Shell};
 use kitchen_ui::chat::{ChatContext, ChatEvent, ChatMessage, ChatPane, ToolCall};
@@ -94,7 +95,15 @@ impl EventEmitter<AgentEvent> for AgentWorkspace {}
 impl AgentWorkspace {
     /// The workspace saving sessions in `dir`, over `host`'s commands, showing `changes` (the
     /// app's Changes panel) and the files under `files_root`; `context` fills the chips.
-    pub fn new(dir: impl Into<PathBuf>, files_root: impl Into<PathBuf>, host: Entity<McpHost>, changes: impl Into<AnyView>, context: ChatContext, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        dir: impl Into<PathBuf>,
+        files_root: impl Into<PathBuf>,
+        host: Entity<McpHost>,
+        changes: impl Into<AnyView>,
+        context: ChatContext,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let dir = dir.into();
         let _ = std::fs::create_dir_all(&dir);
         let chat = cx.new(|cx| ChatPane::new(window, cx));
@@ -248,7 +257,11 @@ impl AgentWorkspace {
             }
             AcpUpdate::ToolDone { id, ok, output } => {
                 if let Some(row) = self.tool_rows.remove(&id) {
-                    let result = if ok { Ok((output.clone(), summary(&output))) } else { Err(if output.is_null() { "failed".to_string() } else { summary(&output) }) };
+                    let result = if ok {
+                        Ok((output.clone(), summary(&output)))
+                    } else {
+                        Err(if output.is_null() { "failed".to_string() } else { summary(&output) })
+                    };
                     self.chat.update(cx, |c, cx| c.set_tool_result(row, result, cx));
                 }
             }
@@ -354,7 +367,12 @@ impl AgentWorkspace {
     }
 
     fn files(&self) -> Vec<String> {
-        let mut out: Vec<String> = std::fs::read_dir(&self.files_root).into_iter().flatten().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+        let mut out: Vec<String> = std::fs::read_dir(&self.files_root)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
         out.sort();
         out
     }
@@ -369,7 +387,9 @@ fn new_path(dir: &Path) -> PathBuf {
 fn summary(v: &serde_json::Value) -> String {
     match v {
         serde_json::Value::Null => String::new(),
-        serde_json::Value::Object(m) => m.iter().take(3).map(|(k, v)| format!("{k}: {v}")).collect::<Vec<_>>().join(", "),
+        serde_json::Value::Object(m) => {
+            m.iter().take(3).map(|(k, v)| format!("{k}: {v}")).collect::<Vec<_>>().join(", ")
+        }
         other => other.to_string().chars().take(80).collect(),
     }
 }
@@ -386,8 +406,24 @@ impl Render for AgentWorkspace {
             .gap(px(2.))
             .border_r_1()
             .border_color(color::border())
-            .child(Button::new("agent-new-session").small().outline().w_full().icon(IconName::Plus).label("New session").on_click(cx.listener(|w, _, _, cx| w.new_session(cx))))
-            .child(div().pt(px(theme::SM)).pb(px(theme::XS)).text_xs().font_weight(FontWeight::SEMIBOLD).text_color(color::text_muted()).child("SESSIONS"))
+            .child(
+                Button::new("agent-new-session")
+                    .small()
+                    .outline()
+                    .w_full()
+                    .icon(IconName::Plus)
+                    .label("New session")
+                    .on_click(cx.listener(|w, _, _, cx| w.new_session(cx))),
+            )
+            .child(
+                div()
+                    .pt(px(theme::SM))
+                    .pb(px(theme::XS))
+                    .text_xs()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(color::text_muted())
+                    .child("SESSIONS"),
+            )
             .children(self.sessions.clone().into_iter().enumerate().map(|(i, (path, title))| {
                 let current = path == self.current;
                 Button::new(SharedString::from(format!("agent-session-{i}")))
@@ -417,9 +453,39 @@ impl Render for AgentWorkspace {
                     .rounded(px(theme::RADIUS))
                     .border_1()
                     .border_color(color::warning())
-                    .child(v_flex().flex_1().min_w_0().child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child(format!("The agent wants to run {}", p.title))).child(div().text_xs().font_family("monospace").text_color(color::text_muted()).truncate().child(format!("{} {}", p.name, p.arguments))))
-                    .child(Button::new(SharedString::from(format!("agent-allow-{i}"))).small().primary().label("Allow").on_click(move |_, _, cx| host.update(cx, |h, cx| h.decide(i, true, cx))))
-                    .child(Button::new(SharedString::from(format!("agent-deny-{i}"))).small().outline().label("Deny").on_click(move |_, _, cx| host2.update(cx, |h, cx| h.decide(i, false, cx))))
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .child(format!("The agent wants to run {}", p.title)),
+                            )
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .font_family("monospace")
+                                    .text_color(color::text_muted())
+                                    .truncate()
+                                    .child(format!("{} {}", p.name, p.arguments)),
+                            ),
+                    )
+                    .child(
+                        Button::new(SharedString::from(format!("agent-allow-{i}")))
+                            .small()
+                            .primary()
+                            .label("Allow")
+                            .on_click(move |_, _, cx| host.update(cx, |h, cx| h.decide(i, true, cx))),
+                    )
+                    .child(
+                        Button::new(SharedString::from(format!("agent-deny-{i}")))
+                            .small()
+                            .outline()
+                            .label("Deny")
+                            .on_click(move |_, _, cx| host2.update(cx, |h, cx| h.decide(i, false, cx))),
+                    )
             })
             .collect();
         let asks: Vec<_> = self
@@ -434,19 +500,54 @@ impl Render for AgentWorkspace {
                     .rounded(px(theme::RADIUS))
                     .border_1()
                     .border_color(color::warning())
-                    .child(div().flex_1().min_w_0().text_sm().font_weight(FontWeight::SEMIBOLD).child(format!("The agent asks to {}", a.title)));
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .text_sm()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(format!("The agent asks to {}", a.title)),
+                    );
                 for (k, (id, name, allows)) in a.options.iter().enumerate() {
                     let id = id.clone();
                     let b = Button::new(SharedString::from(format!("agent-ask-{i}-{k}"))).small().label(name.clone());
                     let b = if *allows { b.primary() } else { b.outline() };
                     row = row.child(b.on_click(cx.listener(move |w, _, _, cx| w.answer(i, Some(id.clone()), cx))));
                 }
-                row.child(Button::new(SharedString::from(format!("agent-ask-{i}-no"))).small().ghost().label("Refuse").on_click(cx.listener(move |w, _, _, cx| w.answer(i, None, cx))))
+                row.child(
+                    Button::new(SharedString::from(format!("agent-ask-{i}-no")))
+                        .small()
+                        .ghost()
+                        .label("Refuse")
+                        .on_click(cx.listener(move |w, _, _, cx| w.answer(i, None, cx))),
+                )
             })
             .collect();
-        let pending: Vec<_> = pending.into_iter().map(|p| p.into_any_element()).chain(asks.into_iter().map(|a| a.into_any_element())).collect();
-        let center = v_flex().flex_1().min_w_0().h_full().child(v_flex().flex_none().gap(px(theme::XS)).p(px(if pending.is_empty() { 0. } else { theme::SM })).children(pending)).child(div().flex_1().min_h_0().child(self.chat.clone()));
-        let tab = |side: Side, label: &'static str, cx: &mut Context<Self>| Button::new(label).ghost().small().label(label).selected(self.side == side).on_click(cx.listener(move |w, _, _, cx| w.set_side(side, cx)));
+        let pending: Vec<_> = pending
+            .into_iter()
+            .map(|p| p.into_any_element())
+            .chain(asks.into_iter().map(|a| a.into_any_element()))
+            .collect();
+        let center = v_flex()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .child(
+                v_flex()
+                    .flex_none()
+                    .gap(px(theme::XS))
+                    .p(px(if pending.is_empty() { 0. } else { theme::SM }))
+                    .children(pending),
+            )
+            .child(div().flex_1().min_h_0().child(self.chat.clone()));
+        let tab = |side: Side, label: &'static str, cx: &mut Context<Self>| {
+            Button::new(label)
+                .ghost()
+                .small()
+                .label(label)
+                .selected(self.side == side)
+                .on_click(cx.listener(move |w, _, _, cx| w.set_side(side, cx)))
+        };
         let side_body = match self.side {
             Side::Changes => div().flex_1().min_h_0().child(self.changes.clone()).into_any_element(),
             Side::Files => v_flex()
@@ -456,7 +557,12 @@ impl Render for AgentWorkspace {
                 .overflow_y_scroll()
                 .p(px(theme::MD))
                 .gap(px(theme::XS))
-                .children(self.files().into_iter().map(|f| h_flex().gap(px(theme::SM)).child(gpui_kit::component::Icon::new(IconName::File).small().text_color(color::text_muted())).child(div().text_sm().truncate().child(f))))
+                .children(self.files().into_iter().map(|f| {
+                    h_flex()
+                        .gap(px(theme::SM))
+                        .child(gpui_kit::component::Icon::new(IconName::File).small().text_color(color::text_muted()))
+                        .child(div().text_sm().truncate().child(f))
+                }))
                 .into_any_element(),
         };
         let side = v_flex()
@@ -465,7 +571,16 @@ impl Render for AgentWorkspace {
             .h_full()
             .border_l_1()
             .border_color(color::border())
-            .child(h_flex().flex_none().gap(px(2.)).p(px(theme::XS)).border_b_1().border_color(color::border()).child(tab(Side::Changes, "Changes", cx)).child(tab(Side::Files, "Files", cx)))
+            .child(
+                h_flex()
+                    .flex_none()
+                    .gap(px(2.))
+                    .p(px(theme::XS))
+                    .border_b_1()
+                    .border_color(color::border())
+                    .child(tab(Side::Changes, "Changes", cx))
+                    .child(tab(Side::Files, "Files", cx)),
+            )
             .child(side_body);
         h_flex().size_full().items_start().child(sessions).child(center).child(side)
     }
@@ -489,9 +604,14 @@ pub fn settings_section(host: Entity<McpHost>, socket: Option<PathBuf>) -> Setti
         let policy = host.read(cx).policy();
         let all = [Policy::Ask, Policy::ReadOnly, Policy::AllowAll];
         let h = host.clone();
-        let select = MenuSelect::new("agent-policy", all.iter().map(|p| SharedString::from(p.title())).collect(), all.iter().position(|p| *p == policy), move |i, _, cx| {
-            h.update(cx, |h, cx| h.set_policy(all[i], cx));
-        });
+        let select = MenuSelect::new(
+            "agent-policy",
+            all.iter().map(|p| SharedString::from(p.title())).collect(),
+            all.iter().position(|p| *p == policy),
+            move |i, _, cx| {
+                h.update(cx, |h, cx| h.set_policy(all[i], cx));
+            },
+        );
         let tools = host.read(cx).tools();
         let reads = tools.iter().filter(|t| t.read_only).count();
         let connect = match &socket {
@@ -501,7 +621,12 @@ pub fn settings_section(host: Entity<McpHost>, socket: Option<PathBuf>) -> Setti
         v_flex()
             .gap(px(theme::MD))
             .child(row("Agents may", div().w_full().child(select)))
-            .child(div().text_xs().text_color(color::text_muted()).child(format!("{} commands are tools; {reads} only read and run without asking.", tools.len())))
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(color::text_muted())
+                    .child(format!("{} commands are tools; {reads} only read and run without asking.", tools.len())),
+            )
             .child(div().text_xs().font_family("monospace").text_color(color::text_muted()).child(connect))
             .into_any_element()
     })

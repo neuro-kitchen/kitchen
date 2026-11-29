@@ -115,9 +115,24 @@ pub struct PageLink {
 }
 
 impl PageLink {
-    fn new(welcome: WebWelcome, transport: Transport, new_token: Option<String>) -> (Arc<Self>, futures_channel::mpsc::UnboundedReceiver<(u32, Vec<u8>)>) {
+    fn new(
+        welcome: WebWelcome,
+        transport: Transport,
+        new_token: Option<String>,
+    ) -> (Arc<Self>, futures_channel::mpsc::UnboundedReceiver<(u32, Vec<u8>)>) {
         let (out, requests) = futures_channel::mpsc::unbounded();
-        (Arc::new(Self { out, pending: Mutex::default(), next: AtomicU32::new(1), welcome, transport, new_token, worker: None }), requests)
+        (
+            Arc::new(Self {
+                out,
+                pending: Mutex::default(),
+                next: AtomicU32::new(1),
+                welcome,
+                transport,
+                new_token,
+                worker: None,
+            }),
+            requests,
+        )
     }
 
     /// Who the runtime takes the page for, and what it may do.
@@ -175,7 +190,9 @@ impl PageLink {
     }
 
     fn to_worker(&self, message: ToWorker) -> Result<(), RuntimeError> {
-        let tx = self.worker.as_ref().ok_or_else(|| RuntimeError::Unsupported("files and canvases go to the page's engine worker, not to a server".into()))?;
+        let tx = self.worker.as_ref().ok_or_else(|| {
+            RuntimeError::Unsupported("files and canvases go to the page's engine worker, not to a server".into())
+        })?;
         tx.unbounded_send(OnMain(message)).map_err(|_| RuntimeError::Io("the engine worker stopped".into()))
     }
 }
@@ -190,7 +207,9 @@ impl Runtime for PageLink {
     /// may not wait, and a build without threads has no workers to wait in).
     fn call(&self, caller: &Caller, request: Request) -> Reply<Answer> {
         if cfg!(not(target_feature = "atomics")) {
-            return Err(RuntimeError::Unsupported("a page waits for answers only in a worker of a build with threads: await call_async".into()));
+            return Err(RuntimeError::Unsupported(
+                "a page waits for answers only in a worker of a build with threads: await call_async".into(),
+            ));
         }
         let slot = Arc::new(Slot::default());
         self.send(kitchen_wire::encode_request(caller, &request).encode_to_vec(), Waiter::Thread(slot.clone()))?;
@@ -207,7 +226,9 @@ impl Runtime for PageLink {
 // ---- JavaScript ---------------------------------------------------------------------------------
 
 fn js(e: JsValue) -> String {
-    e.as_string().or_else(|| js_sys::Reflect::get(&e, &"message".into()).ok().and_then(|m| m.as_string())).unwrap_or_else(|| format!("{e:?}"))
+    e.as_string()
+        .or_else(|| js_sys::Reflect::get(&e, &"message".into()).ok().and_then(|m| m.as_string()))
+        .unwrap_or_else(|| format!("{e:?}"))
 }
 
 fn get(object: &JsValue, key: &str) -> JsValue {
@@ -305,7 +326,9 @@ async fn over_webtransport(session: JsValue, hello: Hello) -> Result<Arc<PageLin
     };
     let next = || {
         let control = control.clone();
-        async move { call(&control, "next", &[]).await?.as_string().ok_or_else(|| "the server closed the connection".to_string()) }
+        async move {
+            call(&control, "next", &[]).await?.as_string().ok_or_else(|| "the server closed the connection".to_string())
+        }
     };
     let json = |e: serde_json::Error| e.to_string();
     let mut new_token = None;
@@ -321,7 +344,9 @@ async fn over_webtransport(session: JsValue, hello: Hello) -> Result<Arc<PageLin
             new_token = Some(waiting.finish(reply).map_err(|e| e.to_string())?.token);
         }
     }
-    let welcome: WebWelcome = serde_json::from_str(&next().await.map_err(|_| "the server did not let the page in".to_string())?).map_err(json)?;
+    let welcome: WebWelcome =
+        serde_json::from_str(&next().await.map_err(|_| "the server did not let the page in".to_string())?)
+            .map_err(json)?;
     let (link, mut requests) = PageLink::new(welcome, Transport::WebTransport, new_token);
     // Each call on a stream of its own, answered as soon as it is (any order)
     let sender = link.clone();
@@ -329,7 +354,9 @@ async fn over_webtransport(session: JsValue, hello: Hello) -> Result<Arc<PageLin
         while let Some((id, bytes)) = requests.next().await {
             let (link, session) = (sender.clone(), session.clone());
             wasm_bindgen_futures::spawn_local(async move {
-                let answer = call(&session, "request", &[copy(&bytes).into()]).await.map(|reply| js_sys::Uint8Array::new(&reply).to_vec());
+                let answer = call(&session, "request", &[copy(&bytes).into()])
+                    .await
+                    .map(|reply| js_sys::Uint8Array::new(&reply).to_vec());
                 link.deliver(id, answer);
             });
         }
@@ -351,17 +378,30 @@ async fn over_connect(info: &ServeInfo, hello: Hello) -> Result<Arc<PageLink>, S
         Hello::Token(token) => (token, false),
         Hello::Code { code, name } => {
             let (pairing, hello) = ClientPairing::start(&code, &name).map_err(|e| e.to_string())?;
-            let (_, body) = post(&format!("{origin}/kitchen.runtime.v1.Pairing/Start"), &[("content-type", "application/json")], &serde_json::to_vec(&hello).map_err(json)?).await?;
-            let started: Started = serde_json::from_slice(&body).map_err(|_| String::from_utf8_lossy(&body).into_owned())?;
+            let (_, body) = post(
+                &format!("{origin}/kitchen.runtime.v1.Pairing/Start"),
+                &[("content-type", "application/json")],
+                &serde_json::to_vec(&hello).map_err(json)?,
+            )
+            .await?;
+            let started: Started =
+                serde_json::from_slice(&body).map_err(|_| String::from_utf8_lossy(&body).into_owned())?;
             let (waiting, proof) = pairing.token(started.reply).map_err(|e| e.to_string())?;
             let finish = serde_json::json!({ "pairing": started.pairing, "proof": proof });
-            let (_, body) = post(&format!("{origin}/kitchen.runtime.v1.Pairing/Finish"), &[("content-type", "application/json")], &serde_json::to_vec(&finish).map_err(json)?).await?;
+            let (_, body) = post(
+                &format!("{origin}/kitchen.runtime.v1.Pairing/Finish"),
+                &[("content-type", "application/json")],
+                &serde_json::to_vec(&finish).map_err(json)?,
+            )
+            .await?;
             let reply: PairReply = serde_json::from_slice(&body).map_err(json)?;
             (waiting.finish(reply).map_err(|e| e.to_string())?.token, true)
         }
     };
     let bearer = format!("Bearer {token}");
-    let (status, body) = post(&format!("{origin}/kitchen.runtime.v1.Session/Welcome"), &[("authorization", bearer.as_str())], &[]).await?;
+    let (status, body) =
+        post(&format!("{origin}/kitchen.runtime.v1.Session/Welcome"), &[("authorization", bearer.as_str())], &[])
+            .await?;
     if status != 200 {
         return Err(format!("not let in: {}", String::from_utf8_lossy(&body)));
     }
@@ -376,7 +416,13 @@ async fn over_connect(info: &ServeInfo, hello: Hello) -> Result<Arc<PageLink>, S
         while let Some((id, bytes)) = requests.next().await {
             let (link, url, bearer) = (sender.clone(), url.clone(), bearer.clone());
             wasm_bindgen_futures::spawn_local(async move {
-                let answer = match post(&url, &[("content-type", "application/proto"), ("authorization", bearer.as_str())], &bytes).await {
+                let answer = match post(
+                    &url,
+                    &[("content-type", "application/proto"), ("authorization", bearer.as_str())],
+                    &bytes,
+                )
+                .await
+                {
                     Ok((200, body)) => Ok(body),
                     Ok((status, body)) => Err(format!("{status}: {}", String::from_utf8_lossy(&body))),
                     Err(e) => Err(e),
@@ -405,7 +451,10 @@ pub async fn start_worker(script: &str) -> Result<(Arc<PageLink>, String), Strin
             let _ = ready_tx.unbounded_send(why);
             return;
         }
-        let (Some(id), Ok(buffer)) = (get(&data, "id").as_f64(), get(&data, "bytes").dyn_into::<js_sys::ArrayBuffer>()) else { return };
+        let (Some(id), Ok(buffer)) = (get(&data, "id").as_f64(), get(&data, "bytes").dyn_into::<js_sys::ArrayBuffer>())
+        else {
+            return;
+        };
         if let Some(link) = to.get() {
             link.deliver(id as u32, Ok(js_sys::Uint8Array::new(&buffer).to_vec()));
         }
@@ -413,10 +462,26 @@ pub async fn start_worker(script: &str) -> Result<(Arc<PageLink>, String), Strin
     worker.set_onmessage(Some(on_message.as_ref().unchecked_ref()));
     on_message.forget();
     let why = ready.next().await.ok_or("the engine worker did not start")?;
-    let welcome = WebWelcome { server_name: "this browser".into(), server_version: String::new(), peer_name: "you".into(), permission: Permission::Control, has_files: true, runtime: String::new(), plugins: Vec::new() };
+    let welcome = WebWelcome {
+        server_name: "this browser".into(),
+        server_version: String::new(),
+        peer_name: "you".into(),
+        permission: Permission::Control,
+        has_files: true,
+        runtime: String::new(),
+        plugins: Vec::new(),
+    };
     let (out, mut requests) = futures_channel::mpsc::unbounded();
     let (files_tx, mut handed) = futures_channel::mpsc::unbounded::<OnMain<ToWorker>>();
-    let link = Arc::new(PageLink { out, pending: Mutex::default(), next: AtomicU32::new(1), welcome, transport: Transport::Worker, new_token: None, worker: Some(files_tx) });
+    let link = Arc::new(PageLink {
+        out,
+        pending: Mutex::default(),
+        next: AtomicU32::new(1),
+        welcome,
+        transport: Transport::Worker,
+        new_token: None,
+        worker: Some(files_tx),
+    });
     let _ = cell.set(link.clone());
     // The one sender, on the main thread: calls copied out of the module's memory and transferred
     wasm_bindgen_futures::spawn_local(async move {

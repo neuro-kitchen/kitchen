@@ -15,8 +15,9 @@ use std::str::FromStr as _;
 use agent_client_protocol::schema::ProtocolVersion;
 use agent_client_protocol::v1::ConnectionTo;
 use agent_client_protocol::v1::schema::{
-    CancelNotification, ContentBlock, InitializeRequest, McpServer, McpServerStdio, NewSessionRequest, PermissionOptionKind, PromptRequest, RequestPermissionOutcome, RequestPermissionRequest,
-    RequestPermissionResponse, SelectedPermissionOutcome, SessionNotification, SessionUpdate, TextContent, ToolCallStatus,
+    CancelNotification, ContentBlock, InitializeRequest, McpServer, McpServerStdio, NewSessionRequest,
+    PermissionOptionKind, PromptRequest, RequestPermissionOutcome, RequestPermissionRequest, RequestPermissionResponse,
+    SelectedPermissionOutcome, SessionNotification, SessionUpdate, TextContent, ToolCallStatus,
 };
 use agent_client_protocol::{AcpAgent, Agent};
 use serde_json::Value;
@@ -202,10 +203,19 @@ fn text_of(content: &ContentBlock) -> Option<String> {
     }
 }
 
-async fn run(command: &str, cwd: PathBuf, mcp: Vec<McpStdio>, cmds: async_channel::Receiver<Cmd>, up: async_channel::Sender<AcpUpdate>) -> Result<(), String> {
+async fn run(
+    command: &str,
+    cwd: PathBuf,
+    mcp: Vec<McpStdio>,
+    cmds: async_channel::Receiver<Cmd>,
+    up: async_channel::Sender<AcpUpdate>,
+) -> Result<(), String> {
     let agent = AcpAgent::from_str(command).map_err(|e| format!("{command}: {e}"))?;
     let (notes, asks) = (up.clone(), up.clone());
-    let servers: Vec<McpServer> = mcp.iter().map(|m| McpServer::Stdio(McpServerStdio::new(m.name.clone(), m.command.clone()).args(m.args.clone()))).collect();
+    let servers: Vec<McpServer> = mcp
+        .iter()
+        .map(|m| McpServer::Stdio(McpServerStdio::new(m.name.clone(), m.command.clone()).args(m.args.clone())))
+        .collect();
     let mcp_names: Vec<String> = mcp.iter().map(|m| m.name.clone()).collect();
     agent_client_protocol::Client
         .v1()
@@ -218,12 +228,28 @@ async fn run(command: &str, cwd: PathBuf, mcp: Vec<McpStdio>, cmds: async_channe
                     SessionUpdate::ToolCall(t) => {
                         // The app's own commands show through its host: not twice
                         let name = t.name.clone().unwrap_or_default();
-                        let own = mcp_names.iter().any(|m| name.contains(m.as_str()) || t.title.contains(&format!("{m}__")) || t.title.starts_with(&format!("{m}.")));
-                        (!own).then(|| AcpUpdate::ToolCall { id: t.tool_call_id.to_string(), title: t.title.clone(), input: t.raw_input.clone().unwrap_or(Value::Null) })
+                        let own = mcp_names.iter().any(|m| {
+                            name.contains(m.as_str())
+                                || t.title.contains(&format!("{m}__"))
+                                || t.title.starts_with(&format!("{m}."))
+                        });
+                        (!own).then(|| AcpUpdate::ToolCall {
+                            id: t.tool_call_id.to_string(),
+                            title: t.title.clone(),
+                            input: t.raw_input.clone().unwrap_or(Value::Null),
+                        })
                     }
                     SessionUpdate::ToolCallUpdate(u) => match u.fields.status {
-                        Some(ToolCallStatus::Completed) => Some(AcpUpdate::ToolDone { id: u.tool_call_id.to_string(), ok: true, output: u.fields.raw_output.clone().unwrap_or(Value::Null) }),
-                        Some(ToolCallStatus::Failed) => Some(AcpUpdate::ToolDone { id: u.tool_call_id.to_string(), ok: false, output: u.fields.raw_output.clone().unwrap_or(Value::Null) }),
+                        Some(ToolCallStatus::Completed) => Some(AcpUpdate::ToolDone {
+                            id: u.tool_call_id.to_string(),
+                            ok: true,
+                            output: u.fields.raw_output.clone().unwrap_or(Value::Null),
+                        }),
+                        Some(ToolCallStatus::Failed) => Some(AcpUpdate::ToolDone {
+                            id: u.tool_call_id.to_string(),
+                            ok: false,
+                            output: u.fields.raw_output.clone().unwrap_or(Value::Null),
+                        }),
                         _ => None,
                     },
                     _ => None,
@@ -238,8 +264,19 @@ async fn run(command: &str, cwd: PathBuf, mcp: Vec<McpStdio>, cmds: async_channe
         .on_receive_request(
             async move |request: RequestPermissionRequest, responder, _connection| {
                 let (tx, rx) = async_channel::bounded(1);
-                let options = request.options.iter().map(|o| (o.option_id.to_string(), o.name.clone(), matches!(o.kind, PermissionOptionKind::AllowOnce | PermissionOptionKind::AllowAlways))).collect();
-                let title = request.tool_call.fields.title.clone().unwrap_or_else(|| "use one of its tools".to_string());
+                let options = request
+                    .options
+                    .iter()
+                    .map(|o| {
+                        (
+                            o.option_id.to_string(),
+                            o.name.clone(),
+                            matches!(o.kind, PermissionOptionKind::AllowOnce | PermissionOptionKind::AllowAlways),
+                        )
+                    })
+                    .collect();
+                let title =
+                    request.tool_call.fields.title.clone().unwrap_or_else(|| "use one of its tools".to_string());
                 let _ = asks.send(AcpUpdate::Permission(PermissionAsk { title, options, reply: tx })).await;
                 let outcome = match rx.recv().await {
                     Ok(Some(id)) => RequestPermissionOutcome::Selected(SelectedPermissionOutcome::new(id)),
@@ -251,8 +288,14 @@ async fn run(command: &str, cwd: PathBuf, mcp: Vec<McpStdio>, cmds: async_channe
         )
         .connect_with(agent, |connection: ConnectionTo<Agent>| async move {
             let init = connection.send_request(InitializeRequest::new(ProtocolVersion::V1)).block_task().await?;
-            let name = init.agent_info.as_ref().map(|i| format!("{} {}", i.name, i.version)).unwrap_or_else(|| "agent".to_string());
-            let open = || connection.send_request(NewSessionRequest::new(cwd.clone()).mcp_servers(servers.clone())).block_task();
+            let name = init
+                .agent_info
+                .as_ref()
+                .map(|i| format!("{} {}", i.name, i.version))
+                .unwrap_or_else(|| "agent".to_string());
+            let open = || {
+                connection.send_request(NewSessionRequest::new(cwd.clone()).mcp_servers(servers.clone())).block_task()
+            };
             let mut session = open().await?.session_id;
             let _ = up.send(AcpUpdate::Ready(name)).await;
             while let Ok(cmd) = cmds.recv().await {
@@ -260,7 +303,14 @@ async fn run(command: &str, cwd: PathBuf, mcp: Vec<McpStdio>, cmds: async_channe
                     Cmd::Cancel => {}
                     Cmd::NewSession => session = open().await?.session_id,
                     Cmd::Prompt(text) => {
-                        let mut turn = std::pin::pin!(connection.send_request(PromptRequest::new(session.clone(), vec![ContentBlock::Text(TextContent::new(text))])).block_task());
+                        let mut turn = std::pin::pin!(
+                            connection
+                                .send_request(PromptRequest::new(
+                                    session.clone(),
+                                    vec![ContentBlock::Text(TextContent::new(text))]
+                                ))
+                                .block_task()
+                        );
                         // While the turn runs, a cancel is passed on; the turn then ends as cancelled
                         let reply = loop {
                             let next = std::pin::pin!(cmds.recv());
@@ -276,7 +326,10 @@ async fn run(command: &str, cwd: PathBuf, mcp: Vec<McpStdio>, cmds: async_channe
                         };
                         match reply {
                             Ok(r) => {
-                                let why = serde_json::to_value(r.stop_reason).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_else(|| "end_turn".into());
+                                let why = serde_json::to_value(r.stop_reason)
+                                    .ok()
+                                    .and_then(|v| v.as_str().map(str::to_string))
+                                    .unwrap_or_else(|| "end_turn".into());
                                 let _ = up.send(AcpUpdate::TurnEnded(why)).await;
                             }
                             Err(e) => {
@@ -299,7 +352,10 @@ enum Either<L, R> {
 }
 
 /// The first of two futures to finish (the other is left as it is).
-async fn futures_lite_select<A: std::future::Future + Unpin, B: std::future::Future + Unpin>(mut a: A, mut b: B) -> Either<A::Output, B::Output> {
+async fn futures_lite_select<A: std::future::Future + Unpin, B: std::future::Future + Unpin>(
+    mut a: A,
+    mut b: B,
+) -> Either<A::Output, B::Output> {
     std::future::poll_fn(move |cx| {
         if let std::task::Poll::Ready(v) = std::pin::Pin::new(&mut a).poll(cx) {
             return std::task::Poll::Ready(Either::Left(v));

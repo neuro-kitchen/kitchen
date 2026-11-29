@@ -30,6 +30,8 @@ pub(crate) async fn send_json(send: &mut wtransport::SendStream, message: &impl 
 }
 
 /// Reads a JSON message from a frame.
-pub(crate) async fn next_json<M: for<'de> serde::Deserialize<'de>>(recv: &mut wtransport::RecvStream) -> ServerResult<M> {
+pub(crate) async fn next_json<M: for<'de> serde::Deserialize<'de>>(
+    recv: &mut wtransport::RecvStream,
+) -> ServerResult<M> {
     serde_json::from_slice(&read(recv, crate::MAX_HELLO).await?).map_err(ServerError::protocol)
 }

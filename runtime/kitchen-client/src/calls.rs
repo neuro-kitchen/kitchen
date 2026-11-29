@@ -6,7 +6,9 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use kitchen_contract::{ContentId, Margin, OpSpec, ParamValue, Pipeline, ResultRecord, RunRecord, Type, TypeDescription};
+use kitchen_contract::{
+    ContentId, Margin, OpSpec, ParamValue, Pipeline, ResultRecord, RunRecord, Type, TypeDescription,
+};
 use serde::{Deserialize, Serialize};
 
 /// Who is calling (`by`, a person) and through what (`via`: an app, a page, an agent). Recorded on

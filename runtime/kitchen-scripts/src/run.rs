@@ -39,17 +39,26 @@ pub fn run_file(path: &Path, language: Language, input: &Value) -> Result<RunOut
             c
         }
     };
-    let mut child = cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| match language {
-        Language::Rust => format!("Rust scripts run with rust-script ({e}): cargo install rust-script"),
-        Language::Python => format!("python3: {e}"),
-    })?;
+    let mut child =
+        cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(
+            |e| match language {
+                Language::Rust => format!("Rust scripts run with rust-script ({e}): cargo install rust-script"),
+                Language::Python => format!("python3: {e}"),
+            },
+        )?;
     if let Some(mut stdin) = child.stdin.take() {
         use std::io::Write as _;
         let _ = writeln!(stdin, "{input}");
     }
     let out = child.wait_with_output().map_err(|e| e.to_string())?;
-    let (stdout, stderr) = (String::from_utf8_lossy(&out.stdout).into_owned(), String::from_utf8_lossy(&out.stderr).into_owned());
-    let result = stdout.lines().rev().find(|l| !l.trim().is_empty()).and_then(|l| serde_json::from_str::<Value>(l.trim()).ok()).filter(|v| v.is_object() || v.is_array());
+    let (stdout, stderr) =
+        (String::from_utf8_lossy(&out.stdout).into_owned(), String::from_utf8_lossy(&out.stderr).into_owned());
+    let result = stdout
+        .lines()
+        .rev()
+        .find(|l| !l.trim().is_empty())
+        .and_then(|l| serde_json::from_str::<Value>(l.trim()).ok())
+        .filter(|v| v.is_object() || v.is_array());
     let errors = script_errors(path, language, &stderr);
     Ok(RunOutput { ok: out.status.success(), stdout, stderr, result, errors })
 }
@@ -65,7 +74,9 @@ pub fn script_errors(path: &Path, language: Language, stderr: &str) -> Vec<(usiz
             let line = stderr
                 .lines()
                 .filter(|l| l.contains("File \"") && l.contains(&file))
-                .filter_map(|l| l.split(", line ").nth(1)?.split(|c: char| !c.is_ascii_digit()).next()?.parse::<usize>().ok())
+                .filter_map(|l| {
+                    l.split(", line ").nth(1)?.split(|c: char| !c.is_ascii_digit()).next()?.parse::<usize>().ok()
+                })
                 .last();
             if let Some(n) = line {
                 out.push((n, last));
@@ -95,8 +106,14 @@ mod tests {
     #[test]
     fn errors_point_at_the_scripts_lines() {
         let tb = "Traceback (most recent call last):\n  File \"/x/count.py\", line 7, in <module>\n    main()\n  File \"/x/count.py\", line 4, in main\n    1/0\nZeroDivisionError: division by zero\n";
-        assert_eq!(script_errors(Path::new("/x/count.py"), Language::Python, tb), vec![(4, "ZeroDivisionError: division by zero".to_string())]);
+        assert_eq!(
+            script_errors(Path::new("/x/count.py"), Language::Python, tb),
+            vec![(4, "ZeroDivisionError: division by zero".to_string())]
+        );
         let msg = "error[E0308]: mismatched types\n --> /x/count.rs:6:13\n";
-        assert_eq!(script_errors(Path::new("/x/count.rs"), Language::Rust, msg), vec![(6, "error[E0308]: mismatched types".to_string())]);
+        assert_eq!(
+            script_errors(Path::new("/x/count.rs"), Language::Rust, msg),
+            vec![(6, "error[E0308]: mismatched types".to_string())]
+        );
     }
 }

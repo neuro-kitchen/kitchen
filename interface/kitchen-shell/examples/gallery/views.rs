@@ -10,8 +10,8 @@ use gpui_kit::component::button::Button;
 use gpui_kit::component::dock::{Panel, PanelControl};
 use gpui_kit::component::{Icon, v_flex};
 use gpui_kit::{
-    App, AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable, FontWeight, IntoElement, ParentElement as _, Render, SharedString,
-    Styled as _, Subscription, WeakEntity, Window, div, px,
+    App, AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable, FontWeight, IntoElement,
+    ParentElement as _, Render, SharedString, Styled as _, Subscription, WeakEntity, Window, div, px,
 };
 use kitchen_shell::container::{self, AddViewDialog, Arrangement, DialogEvent, ViewOption};
 use kitchen_ui::theme::{self, color};
@@ -21,7 +21,8 @@ pub fn options() -> Vec<ViewOption> {
     vec![
         ViewOption::new("Plane", IconName::Image, "One plane of the image"),
         ViewOption::new("Table", IconName::Table, "The measurements, one row per object"),
-        ViewOption::new("Plot", IconName::ChartScatter, "Two measurements against each other").unavailable("Needs a table with two numeric columns"),
+        ViewOption::new("Plot", IconName::ChartScatter, "Two measurements against each other")
+            .unavailable("Needs a table with two numeric columns"),
     ]
 }
 
@@ -147,6 +148,11 @@ impl ViewsPage {
 
 impl Render for ViewsPage {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div().size_full().relative().bg(color::chrome()).child(self.dock.clone()).children(self.dialog.as_ref().map(|(d, _)| d.clone()))
+        div()
+            .size_full()
+            .relative()
+            .bg(color::chrome())
+            .child(self.dock.clone())
+            .children(self.dialog.as_ref().map(|(d, _)| d.clone()))
     }
 }

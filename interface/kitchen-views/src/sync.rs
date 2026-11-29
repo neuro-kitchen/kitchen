@@ -72,8 +72,13 @@ pub enum SyncError {
 impl std::fmt::Display for SyncError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            SyncError::TooFewPulses { source, reference } => write!(f, "too few sync pulses to align: {source} in the source, {reference} in the reference (at least 2 each)"),
-            SyncError::NoMatch => write!(f, "the sync pulses of the two recordings do not line up: are they the same TTL line?"),
+            SyncError::TooFewPulses { source, reference } => write!(
+                f,
+                "too few sync pulses to align: {source} in the source, {reference} in the reference (at least 2 each)"
+            ),
+            SyncError::NoMatch => {
+                write!(f, "the sync pulses of the two recordings do not line up: are they the same TTL line?")
+            }
         }
     }
 }
@@ -174,7 +179,11 @@ fn pair_near(source: &[f64], reference: &[f64], line: &(f64, f64), tolerance: f6
             let t = line.0 * s + line.1;
             let i = reference.partition_point(|&r| r < t);
             let candidates = [i.checked_sub(1), Some(i)];
-            let nearest = candidates.into_iter().flatten().filter_map(|j| reference.get(j)).min_by(|x, y| (*x - t).abs().total_cmp(&(*y - t).abs()))?;
+            let nearest = candidates
+                .into_iter()
+                .flatten()
+                .filter_map(|j| reference.get(j))
+                .min_by(|x, y| (*x - t).abs().total_cmp(&(*y - t).abs()))?;
             ((nearest - t).abs() <= tolerance).then_some((s, *nearest))
         })
         .collect()
@@ -186,7 +195,8 @@ fn drop_outliers(pairs: &[(f64, f64)], line: &(f64, f64)) -> Vec<(f64, f64)> {
     let mut res: Vec<f64> = pairs.iter().map(|&(s, r)| (line.0 * s + line.1 - r).abs()).collect();
     res.sort_by(f64::total_cmp);
     let mad = res[res.len() / 2].max(1e-9);
-    let kept: Vec<(f64, f64)> = pairs.iter().copied().filter(|&(s, r)| (line.0 * s + line.1 - r).abs() <= 5.0 * mad).collect();
+    let kept: Vec<(f64, f64)> =
+        pairs.iter().copied().filter(|&(s, r)| (line.0 * s + line.1 - r).abs() <= 5.0 * mad).collect();
     if kept.len() >= 2 { kept } else { pairs.to_vec() }
 }
 

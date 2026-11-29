@@ -76,10 +76,16 @@ impl ScriptMeta {
 /// `in image:image, mask:mask; out counts:table`.
 fn parse_node(text: &str) -> Result<(Vec<Port>, Vec<Port>), String> {
     let ports = |list: &str| -> Result<Vec<Port>, String> {
-        list.split(',').map(str::trim).filter(|p| !p.is_empty()).map(|p| match p.split_once(':') {
-            Some((n, t)) if !n.trim().is_empty() && !t.trim().is_empty() => Ok(Port { name: n.trim().into(), ty: t.trim().into() }),
-            _ => Err(format!("{p:?}: expected name:type")),
-        }).collect()
+        list.split(',')
+            .map(str::trim)
+            .filter(|p| !p.is_empty())
+            .map(|p| match p.split_once(':') {
+                Some((n, t)) if !n.trim().is_empty() && !t.trim().is_empty() => {
+                    Ok(Port { name: n.trim().into(), ty: t.trim().into() })
+                }
+                _ => Err(format!("{p:?}: expected name:type")),
+            })
+            .collect()
     };
     let (mut inputs, mut outputs) = (Vec::new(), Vec::new());
     for part in text.split(';').map(str::trim).filter(|p| !p.is_empty()) {
@@ -112,11 +118,16 @@ mod tests {
         assert_eq!(m.hint.as_deref(), Some("Counts them"));
         assert_eq!(m.args, Some(json!({"type": "object"})));
         let (i, o) = m.node.unwrap();
-        assert_eq!(i, vec![Port { name: "image".into(), ty: "image".into() }, Port { name: "mask".into(), ty: "mask".into() }]);
+        assert_eq!(
+            i,
+            vec![Port { name: "image".into(), ty: "image".into() }, Port { name: "mask".into(), ty: "mask".into() }]
+        );
         assert_eq!(o, vec![Port { name: "counts".into(), ty: "table".into() }]);
         assert!(m.problems.is_empty());
 
-        let bad = ScriptMeta::parse("// kitchen: args = [1]\n// kitchen: node = in a:image\n// kitchen: colour = red\n// kitchen: oops\nfn main() {}\n");
+        let bad = ScriptMeta::parse(
+            "// kitchen: args = [1]\n// kitchen: node = in a:image\n// kitchen: colour = red\n// kitchen: oops\nfn main() {}\n",
+        );
         let lines: Vec<usize> = bad.problems.iter().map(|p| p.0).collect();
         assert_eq!(lines, vec![1, 2, 3, 4]);
     }

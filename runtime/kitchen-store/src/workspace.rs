@@ -67,7 +67,10 @@ impl Workspace {
     pub fn record_run(&self, run: &RunRecord) -> ArtifactResult<PathBuf> {
         let path = self.root.join("runs").join(file_name(&run.run)?);
         if path.exists() {
-            return Err(ArtifactError::Invalid(format!("run {} is already recorded: a correction is a new run", run.run)));
+            return Err(ArtifactError::Invalid(format!(
+                "run {} is already recorded: a correction is a new run",
+                run.run
+            )));
         }
         write_json(&path, run)?;
         Ok(path)
@@ -85,10 +88,18 @@ impl Workspace {
 
     /// Keeps the file or Zarr folder at `path` as a result of type `ty` in `format`, made by `run`
     /// (`None` for a source): hashed now, kept where it is.
-    pub fn keep(&self, path: &Path, ty: Type, format: Format, run: Option<String>, incomplete: bool) -> ArtifactResult<Kept> {
+    pub fn keep(
+        &self,
+        path: &Path,
+        ty: Type,
+        format: Format,
+        run: Option<String>,
+        incomplete: bool,
+    ) -> ArtifactResult<Kept> {
         let path = std::fs::canonicalize(path).map_err(|e| ArtifactError::io(path, e))?;
         let identity = identify(&path)?;
-        let kept = Kept { record: ResultRecord { id: identity.id, ty, format, size: identity.bytes, run, incomplete }, path };
+        let kept =
+            Kept { record: ResultRecord { id: identity.id, ty, format, size: identity.bytes, run, incomplete }, path };
         write_json(&self.result_path(&kept.record.id), &kept)?;
         Ok(kept)
     }
@@ -108,7 +119,12 @@ impl Workspace {
         let kept = self.result(id)?;
         let now = identify(&kept.path)?.id;
         if &now != id {
-            return Err(ArtifactError::Invalid(format!("{}: changed since it was kept as {} (it is {} now)", kept.path.display(), id.short(), now.short())));
+            return Err(ArtifactError::Invalid(format!(
+                "{}: changed since it was kept as {} (it is {} now)",
+                kept.path.display(),
+                id.short(),
+                now.short()
+            )));
         }
         Ok(kept.path)
     }
@@ -121,7 +137,11 @@ impl Workspace {
         // The run that made each result: a run that reused an earlier one's outputs (its metrics
         // say `reused`) names them too, but did not make them
         let mut by_output: BTreeMap<&ContentId, &RunRecord> = BTreeMap::new();
-        for r in runs.iter().filter(|r| r.metrics.contains_key("reused")).chain(runs.iter().filter(|r| !r.metrics.contains_key("reused"))) {
+        for r in runs
+            .iter()
+            .filter(|r| r.metrics.contains_key("reused"))
+            .chain(runs.iter().filter(|r| !r.metrics.contains_key("reused")))
+        {
             for out in r.outputs.values() {
                 by_output.insert(out, r);
             }
@@ -180,8 +200,14 @@ impl Workspace {
 
 /// A run id as a file name: letters, digits, `-`, `_`, `.`; nothing that leaves the folder.
 fn file_name(id: &str) -> ArtifactResult<String> {
-    let ok = !id.is_empty() && !id.starts_with('.') && id.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'));
-    if ok { Ok(format!("{id}.json")) } else { Err(ArtifactError::Invalid(format!("run id {id:?}: letters, digits, '-', '_' or '.'"))) }
+    let ok = !id.is_empty()
+        && !id.starts_with('.')
+        && id.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'));
+    if ok {
+        Ok(format!("{id}.json"))
+    } else {
+        Err(ArtifactError::Invalid(format!("run id {id:?}: letters, digits, '-', '_' or '.'")))
+    }
 }
 
 /// Writes `value` whole, through a temporary file renamed into place, so a reader never sees half.
@@ -236,7 +262,13 @@ mod tests {
         dir
     }
 
-    fn run(id: &str, op: &str, inputs: &[(&str, &ContentId)], outputs: &[(&str, &ContentId)], status: RunStatus) -> RunRecord {
+    fn run(
+        id: &str,
+        op: &str,
+        inputs: &[(&str, &ContentId)],
+        outputs: &[(&str, &ContentId)],
+        status: RunStatus,
+    ) -> RunRecord {
         let params: BTreeMap<String, ParamValue> = BTreeMap::new();
         let inputs: BTreeMap<String, ContentId> = inputs.iter().map(|(k, v)| (k.to_string(), (*v).clone())).collect();
         RunRecord {
@@ -289,7 +321,9 @@ mod tests {
         let zarr = dir.join("labels.zarr");
         std::fs::create_dir_all(zarr.join("0")).unwrap();
         std::fs::write(zarr.join("0/0.0"), b"chunk").unwrap();
-        let z = ws.keep(&zarr, Type::new("labels"), Format::parse("ome-zarr").unwrap(), Some("run-9".into()), true).unwrap();
+        let z = ws
+            .keep(&zarr, Type::new("labels"), Format::parse("ome-zarr").unwrap(), Some("run-9".into()), true)
+            .unwrap();
         assert!(z.record.incomplete, "a cancelled run's output is marked");
         assert_eq!(ws.results().unwrap().len(), 2);
     }
@@ -298,14 +332,39 @@ mod tests {
     fn lineage_goes_back_and_made_from_goes_forward() {
         let dir = scratch("lineage");
         let ws = Workspace::open(&dir, "dspk").unwrap();
-        let (raw, filtered, sorting, figure, other) = (ContentId::of_bytes(b"raw"), ContentId::of_bytes(b"hp"), ContentId::of_bytes(b"ks"), ContentId::of_bytes(b"fig"), ContentId::of_bytes(b"other"));
-        ws.record_run(&run("r1", "dspk:highpass", &[("signal", &raw)], &[("signal", &filtered)], RunStatus::Succeeded)).unwrap();
-        ws.record_run(&run("r2", "dspk:kilosort", &[("signal", &filtered)], &[("sorting", &sorting)], RunStatus::Succeeded)).unwrap();
-        ws.record_run(&run("r3", "script:plot", &[("sorting", &sorting)], &[("figure", &figure)], RunStatus::Succeeded)).unwrap();
+        let (raw, filtered, sorting, figure, other) = (
+            ContentId::of_bytes(b"raw"),
+            ContentId::of_bytes(b"hp"),
+            ContentId::of_bytes(b"ks"),
+            ContentId::of_bytes(b"fig"),
+            ContentId::of_bytes(b"other"),
+        );
+        ws.record_run(&run("r1", "dspk:highpass", &[("signal", &raw)], &[("signal", &filtered)], RunStatus::Succeeded))
+            .unwrap();
+        ws.record_run(&run(
+            "r2",
+            "dspk:kilosort",
+            &[("signal", &filtered)],
+            &[("sorting", &sorting)],
+            RunStatus::Succeeded,
+        ))
+        .unwrap();
+        ws.record_run(&run(
+            "r3",
+            "script:plot",
+            &[("sorting", &sorting)],
+            &[("figure", &figure)],
+            RunStatus::Succeeded,
+        ))
+        .unwrap();
         ws.record_run(&run("r4", "dspk:highpass", &[("signal", &other)], &[], RunStatus::Succeeded)).unwrap();
         let back: Vec<String> = ws.lineage(&figure).unwrap().into_iter().map(|r| r.run).collect();
         assert_eq!(back, ["r3", "r2", "r1"], "from the figure back to the recording");
-        assert_eq!(ws.made_from(&raw).unwrap(), [filtered.clone(), sorting.clone(), figure.clone()], "what was made from this recording");
+        assert_eq!(
+            ws.made_from(&raw).unwrap(),
+            [filtered.clone(), sorting.clone(), figure.clone()],
+            "what was made from this recording"
+        );
         assert!(ws.made_from(&figure).unwrap().is_empty());
         assert!(ws.lineage(&raw).unwrap().is_empty(), "a source has no lineage");
     }
@@ -316,14 +375,24 @@ mod tests {
         let ws = Workspace::open(&dir, "dspk").unwrap();
         let file = dir.join("spikes.parquet");
         std::fs::write(&file, b"spikes").unwrap();
-        let kept = ws.keep(&file, Type::new("events"), Format::parse("parquet").unwrap(), Some("r1".into()), false).unwrap();
+        let kept =
+            ws.keep(&file, Type::new("events"), Format::parse("parquet").unwrap(), Some("r1".into()), false).unwrap();
         let raw = ContentId::of_bytes(b"raw");
-        ws.record_run(&run("r1", "dspk:detect", &[("signal", &raw)], &[("spikes", &kept.record.id)], RunStatus::Succeeded)).unwrap();
+        ws.record_run(&run(
+            "r1",
+            "dspk:detect",
+            &[("signal", &raw)],
+            &[("spikes", &kept.record.id)],
+            RunStatus::Succeeded,
+        ))
+        .unwrap();
         let dest = dir.join("out").join("session_12.spikes.parquet");
         std::fs::create_dir_all(dest.parent().unwrap()).unwrap();
         ws.export(&kept.record.id, &dest).unwrap();
         assert_eq!(std::fs::read(&dest).unwrap(), b"spikes");
-        let side: RunRecord = serde_json::from_slice(&std::fs::read(dir.join("out/session_12.spikes.parquet.run.json")).unwrap()).unwrap();
+        let side: RunRecord =
+            serde_json::from_slice(&std::fs::read(dir.join("out/session_12.spikes.parquet.run.json")).unwrap())
+                .unwrap();
         assert_eq!(side.run, "r1");
     }
 }

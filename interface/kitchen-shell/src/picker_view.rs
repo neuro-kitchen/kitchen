@@ -13,15 +13,15 @@
 
 use std::path::PathBuf;
 
+use gpui_kit::TestSupportExt as _;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::TestSupportExt as _;
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::{Disableable as _, Icon, Selectable as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    ClickEvent, Context, EventEmitter, Role, FocusHandle, FontWeight, InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Render, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Window, div, px,
+    ClickEvent, Context, EventEmitter, FocusHandle, FontWeight, InteractiveElement as _, IntoElement, KeyDownEvent,
+    ParentElement as _, Render, Role, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 use kitchen_ui::icons::standard;
 use kitchen_ui::theme::{self, color};
@@ -131,7 +131,8 @@ impl FilePickerView {
                 .on_click(cx.listener(move |this, _, _, cx| this.go(path.clone(), cx)))
                 .test_support()
         };
-        let mut col = v_flex().w(px(180.)).flex_none().gap(px(2.)).p(px(theme::SM)).border_r_1().border_color(color::border());
+        let mut col =
+            v_flex().w(px(180.)).flex_none().gap(px(2.)).p(px(theme::SM)).border_r_1().border_color(color::border());
         col = col.child(section_label("Places"));
         for (i, p) in self.places.iter().enumerate() {
             let here = p.path == self.picker.dir();
@@ -199,24 +200,47 @@ impl FilePickerView {
             .items_center()
             .border_b_1()
             .border_color(color::border())
-            .child(icon_button("picker-up", standard::UP, "Up one folder (Backspace)").on_click(cx.listener(|this, _, _, cx| {
-                this.picker.up();
-                cx.notify();
-            })))
+            .child(icon_button("picker-up", standard::UP, "Up one folder (Backspace)").on_click(cx.listener(
+                |this, _, _, cx| {
+                    this.picker.up();
+                    cx.notify();
+                },
+            )))
             .when(!wide, |d| {
                 let home = self.places.first().map(|p| p.path.clone());
-                d.children(home.map(|h| icon_button("picker-home", standard::HOME, "Home").on_click(cx.listener(move |this, _, _, cx| this.go(h.clone(), cx)))))
+                d.children(home.map(|h| {
+                    icon_button("picker-home", standard::HOME, "Home")
+                        .on_click(cx.listener(move |this, _, _, cx| this.go(h.clone(), cx)))
+                }))
             })
             .child(row)
     }
 
     fn list(&self, wide: bool, cx: &mut Context<Self>) -> impl IntoElement {
-        let mut list = v_flex().id("picker-list").role(Role::ListBox).aria_label("Files").flex_1().min_h_0().overflow_y_scroll().p(px(theme::XS)).gap(px(1.));
+        let mut list = v_flex()
+            .id("picker-list")
+            .role(Role::ListBox)
+            .aria_label("Files")
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .p(px(theme::XS))
+            .gap(px(1.));
         if let Some(e) = self.picker.error() {
-            list = list.child(div().p(px(theme::SM)).text_sm().text_color(color::danger()).child(format!("Cannot open that folder. {e}")));
+            list = list.child(
+                div()
+                    .p(px(theme::SM))
+                    .text_sm()
+                    .text_color(color::danger())
+                    .child(format!("Cannot open that folder. {e}")),
+            );
         }
         if self.picker.entries().is_empty() {
-            let line = if self.picker.show_all() { "This folder is empty." } else { "Nothing here the app opens. Turn on \"Show all files\" to see everything." };
+            let line = if self.picker.show_all() {
+                "This folder is empty."
+            } else {
+                "Nothing here the app opens. Turn on \"Show all files\" to see everything."
+            };
             list = list.child(div().p(px(theme::MD)).text_sm().text_color(color::text_muted()).child(line));
         }
         let selected = self.picker.selected();
@@ -229,7 +253,10 @@ impl FilePickerView {
                 },
                 EntryKind::Other => (IconName::File, String::new(), true),
             };
-            let date = e.modified.and_then(|m| jiff::Timestamp::try_from(m).ok()).map(|t| t.to_zoned_datetime(jiff::tz::TimeZone::system()).strftime("%Y-%m-%d %H:%M").to_string());
+            let date = e
+                .modified
+                .and_then(|m| jiff::Timestamp::try_from(m).ok())
+                .map(|t| t.to_zoned_datetime(jiff::tz::TimeZone::system()).strftime("%Y-%m-%d %H:%M").to_string());
             let text = if dim { color::text_disabled() } else { color::text() };
             list = list.child(
                 h_flex()
@@ -245,12 +272,48 @@ impl FilePickerView {
                     .text_color(text)
                     .cursor_pointer()
                     .hover(|d| d.bg(color::hover()))
-                    .when(selected == Some(i), |d| d.bg(color::selection()).border_l_2().border_color(color::selection_edge()))
-                    .child(Icon::new(icon).small().text_color(if dim { color::text_disabled() } else { color::text_muted() }))
+                    .when(selected == Some(i), |d| {
+                        d.bg(color::selection()).border_l_2().border_color(color::selection_edge())
+                    })
+                    .child(Icon::new(icon).small().text_color(if dim {
+                        color::text_disabled()
+                    } else {
+                        color::text_muted()
+                    }))
                     .child(div().flex_1().min_w_0().truncate().child(e.name.clone()))
-                    .when(wide, |d| d.child(div().w(px(120.)).flex_none().truncate().text_xs().text_color(color::text_muted()).child(kind)))
-                    .child(div().w(px(72.)).flex_none().text_right().text_xs().font_family(kitchen_ui::theme::fonts::MONO).text_color(color::text_muted()).child(e.size.map(human_size).unwrap_or_default()))
-                    .when(wide, |d| d.child(div().w(px(128.)).flex_none().text_right().text_xs().font_family(kitchen_ui::theme::fonts::MONO).text_color(color::text_muted()).child(date.unwrap_or_default())))
+                    .when(wide, |d| {
+                        d.child(
+                            div()
+                                .w(px(120.))
+                                .flex_none()
+                                .truncate()
+                                .text_xs()
+                                .text_color(color::text_muted())
+                                .child(kind),
+                        )
+                    })
+                    .child(
+                        div()
+                            .w(px(72.))
+                            .flex_none()
+                            .text_right()
+                            .text_xs()
+                            .font_family(kitchen_ui::theme::fonts::MONO)
+                            .text_color(color::text_muted())
+                            .child(e.size.map(human_size).unwrap_or_default()),
+                    )
+                    .when(wide, |d| {
+                        d.child(
+                            div()
+                                .w(px(128.))
+                                .flex_none()
+                                .text_right()
+                                .text_xs()
+                                .font_family(kitchen_ui::theme::fonts::MONO)
+                                .text_color(color::text_muted())
+                                .child(date.unwrap_or_default()),
+                        )
+                    })
                     .on_click(cx.listener(move |this, ev: &ClickEvent, _, cx| {
                         this.picker.select(Some(i));
                         if ev.click_count() >= 2 {
@@ -265,8 +328,10 @@ impl FilePickerView {
     }
 
     fn footer(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let can_open = self.picker.openable().is_some() || self.picker.selected_entry().is_some_and(|e| e.kind == EntryKind::Folder);
-        let label = if self.picker.selected_entry().is_some_and(|e| e.kind == EntryKind::Folder) { "Go into" } else { "Open" };
+        let can_open = self.picker.openable().is_some()
+            || self.picker.selected_entry().is_some_and(|e| e.kind == EntryKind::Folder);
+        let label =
+            if self.picker.selected_entry().is_some_and(|e| e.kind == EntryKind::Folder) { "Go into" } else { "Open" };
         h_flex()
             .flex_wrap()
             .gap(px(theme::SM))
@@ -275,18 +340,45 @@ impl FilePickerView {
             .items_center()
             .border_t_1()
             .border_color(color::border())
-            .child(div().flex_1().min_w(px(160.)).text_xs().text_color(color::text_muted()).child(self.picker.opens_line()))
-            .child(Checkbox::new("picker-show-all").label("Show all files").checked(self.picker.show_all()).on_click(cx.listener(|this, on: &bool, _, cx| {
-                this.picker.set_show_all(*on);
-                cx.notify();
-            })))
-            .child(Button::new("picker-cancel").label("Cancel").small().on_click(cx.listener(|_, _, _, cx| cx.emit(PickerEvent::Cancel))))
-            .child(Button::new("picker-open").primary().small().label(label).disabled(!can_open).on_click(cx.listener(|this, _, _, cx| this.open_selected(cx))))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w(px(160.))
+                    .text_xs()
+                    .text_color(color::text_muted())
+                    .child(self.picker.opens_line()),
+            )
+            .child(Checkbox::new("picker-show-all").label("Show all files").checked(self.picker.show_all()).on_click(
+                cx.listener(|this, on: &bool, _, cx| {
+                    this.picker.set_show_all(*on);
+                    cx.notify();
+                }),
+            ))
+            .child(
+                Button::new("picker-cancel")
+                    .label("Cancel")
+                    .small()
+                    .on_click(cx.listener(|_, _, _, cx| cx.emit(PickerEvent::Cancel))),
+            )
+            .child(
+                Button::new("picker-open")
+                    .primary()
+                    .small()
+                    .label(label)
+                    .disabled(!can_open)
+                    .on_click(cx.listener(|this, _, _, cx| this.open_selected(cx))),
+            )
     }
 }
 
 fn section_label(text: &'static str) -> impl IntoElement {
-    div().px(px(theme::SM)).pb(px(2.)).text_xs().font_weight(FontWeight::SEMIBOLD).text_color(color::text_muted()).child(text)
+    div()
+        .px(px(theme::SM))
+        .pb(px(2.))
+        .text_xs()
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(color::text_muted())
+        .child(text)
 }
 
 impl Render for FilePickerView {
@@ -337,16 +429,20 @@ impl Render for FilePickerView {
                             .child(Icon::new(standard::OPEN).small().text_color(color::accent_mark()))
                             .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child(self.title.clone()))
                             .child(div().flex_1())
-                            .child(div().text_xs().text_color(color::text_muted()).when(wide, |d| d.child("↑ ↓ Enter · Backspace up · Esc")))
-                            .child(icon_button("picker-close", IconName::Close, "Close (Esc)").on_click(cx.listener(|_, _, _, cx| cx.emit(PickerEvent::Cancel)))),
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(color::text_muted())
+                                    .when(wide, |d| d.child("↑ ↓ Enter · Backspace up · Esc")),
+                            )
+                            .child(
+                                icon_button("picker-close", IconName::Close, "Close (Esc)")
+                                    .on_click(cx.listener(|_, _, _, cx| cx.emit(PickerEvent::Cancel))),
+                            ),
                     )
-                    .child(
-                        h_flex()
-                            .flex_1()
-                            .min_h_0()
-                            .when(wide, |d| d.child(self.places_column(cx)))
-                            .child(v_flex().flex_1().min_w_0().min_h_0().child(self.top_row(wide, cx)).child(self.list(wide, cx))),
-                    )
+                    .child(h_flex().flex_1().min_h_0().when(wide, |d| d.child(self.places_column(cx))).child(
+                        v_flex().flex_1().min_w_0().min_h_0().child(self.top_row(wide, cx)).child(self.list(wide, cx)),
+                    ))
                     .child(self.footer(cx)),
             )
     }

@@ -62,9 +62,12 @@ fn action(name: &str) -> Option<Box<dyn Action>> {
 /// kitchen-shell's `load_keybindings` (an app binding its spaces' keys does it with the others).
 pub fn bind_keys(cx: &mut App) -> Keys {
     let context = KeyBindingContextPredicate::parse(CONTEXT).ok().map(Rc::new);
-    let load = |key: &str, name: &str, cx: &App| action(name).and_then(|a| KeyBinding::load(key, a, context.clone(), false, None, cx).ok());
+    let load = |key: &str, name: &str, cx: &App| {
+        action(name).and_then(|a| KeyBinding::load(key, a, context.clone(), false, None, cx).ok())
+    };
     let resolved = resolve(SECTION, CODE_KEYS, |key| load(key, "save", cx).is_some());
-    let bindings: Vec<KeyBinding> = resolved.iter().flat_map(|(name, keys)| keys.iter().filter_map(|key| load(key, name, cx))).collect();
+    let bindings: Vec<KeyBinding> =
+        resolved.iter().flat_map(|(name, keys)| keys.iter().filter_map(|key| load(key, name, cx))).collect();
     cx.bind_keys(bindings);
     *RESOLVED.lock().unwrap_or_else(|e| e.into_inner()) = Some(resolved.clone());
     resolved
@@ -73,8 +76,14 @@ pub fn bind_keys(cx: &mut App) -> Keys {
 /// The first key of `command` as people read it (`Ctrl+Alt+G`, `⌘⌥G` on macOS), for tooltips;
 /// the default when the keys were not bound yet, none when it has no key.
 pub fn key_label(command: &str) -> Option<String> {
-    let bound = RESOLVED.lock().unwrap_or_else(|e| e.into_inner()).as_ref().and_then(|keys| keys.iter().find(|(n, _)| n == command).and_then(|(_, k)| k.first().cloned()));
-    let key = bound.or_else(|| CODE_KEYS.iter().find(|(n, _)| *n == command).and_then(|(_, k)| k.first().map(|s| s.to_string())))?;
+    let bound = RESOLVED
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .and_then(|keys| keys.iter().find(|(n, _)| n == command).and_then(|(_, k)| k.first().cloned()));
+    let key = bound.or_else(|| {
+        CODE_KEYS.iter().find(|(n, _)| *n == command).and_then(|(_, k)| k.first().map(|s| s.to_string()))
+    })?;
     Some(readable(&key, cfg!(target_os = "macos")))
 }
 
@@ -83,7 +92,13 @@ pub fn readable(key: &str, mac: bool) -> String {
     let parts: Vec<&str> = key.split('-').collect();
     let (mods, last) = parts.split_at(parts.len().saturating_sub(1));
     let name = match last.first().copied().unwrap_or("") {
-        "enter" => if mac { "↩".to_string() } else { "Enter".to_string() },
+        "enter" => {
+            if mac {
+                "↩".to_string()
+            } else {
+                "Enter".to_string()
+            }
+        }
         k if k.chars().count() == 1 => k.to_uppercase(),
         k => {
             let mut c = k.chars();
@@ -104,7 +119,11 @@ pub fn readable(key: &str, mac: bool) -> String {
             (other, _) => other,
         })
         .collect();
-    if mac { format!("{}{name}", mods.concat()) } else { mods.iter().copied().chain([name.as_str()]).collect::<Vec<_>>().join("+") }
+    if mac {
+        format!("{}{name}", mods.concat())
+    } else {
+        mods.iter().copied().chain([name.as_str()]).collect::<Vec<_>>().join("+")
+    }
 }
 
 /// `what (key)` for a tooltip, or `what` when the command has no key.
