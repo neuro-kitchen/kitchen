@@ -20,7 +20,7 @@ sequence across apps ([§4.6](04-pipelines.md)).
 | `inputs` | Ports: name, type(s), optional or not, one or many |
 | `outputs` | Ports: name, type (at least one) |
 | `params` | Name, kind (number with range and unit, whole number, switch, text, choice), default, a hint |
-| `margin` | How far it looks beyond a piece, per axis: pixels around a tile, samples before and after a window |
+| `margin` | How far it looks beyond a piece, per axis: pixels around a tile, samples before and after a window. When the reach follows its parameters (a blur's sigma) or the data (a pyramid level's scale), this is the margin at its defaults, and the app's engine asks the op for its margin at the parameters it runs with ([§4.2](04-pipelines.md)) |
 | `source` | Where its code is: built in (app, version), a script (path, language, hash), a tool (name, operation, version), or a recipe (the pipeline's hash) |
 | `finish` | Optional: how the outputs of its pieces are joined after the last one (lucem's labels stitched across tiles). Without it, outputs are joined in piece order ([§4.3](04-pipelines.md)) |
 | `effects` | Set when the op acts outside the store (uploads to an archive, drives an instrument, sends a message, deletes a file): it is never reused from an earlier run, never previewed, and asks before each run unless the person allowed it for the session. Unset for nearly every op |
