@@ -5,11 +5,8 @@
 [project]
 license = "MIT OR Apache-2.0"
 
-[[layers]]
-name = "compute"
-# compute/: the CubeCL layer (backends, devices, launch geometry, tuning); depends on nothing of
-# ours. Its own repository after the split
-crates = ["kitchen-compute"]
+# Compute, below every layer here, is its own repository (neuro-kitchen/kitchen-compute,
+# decision 0018): any layer may depend on it.
 
 [[layers]]
 name = "contract"

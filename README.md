@@ -4,7 +4,8 @@ Shared code for the neuro-kitchen apps ([dsp-kitchen](https://github.com/neuro-k
 lucem, garnish, neuro-convert and every app made from
 [kitchen-template](https://github.com/neuro-kitchen/kitchen-template)): one shell for every app,
 which registers what it can do (commands, workspaces, settings) and gets the same menus, search,
-panels and look; and the backend pieces the apps share (pipeline, compute, network, downloads).
+panels and look; and the backend pieces the apps share (pipeline, network, downloads; compute is
+[kitchen-compute](https://github.com/neuro-kitchen/kitchen-compute)).
 
 The pipeline contract these crates are moving toward, Strata (a working name), is written down in
 [`standard/`](standard/README.md): the spec, its decisions, examples and the
@@ -43,12 +44,9 @@ kitchen-shell = { path = "../kitchen/interface/kitchen-shell" }
 In three layers ([architecture](standard/architecture.md)); dependencies point down only, checked
 by `cargo xtask check-layers` in CI against [`kitchen.toml`](kitchen.toml).
 
-**`compute/`**: the CubeCL layer, depending on nothing of ours; every crate that runs on a GPU
-reaches it through this one (its own repository after the split).
-
-| Crate | What it holds | Try it |
-|---|---|---|
-| `kitchen-compute` | The CubeCL layer every crate reaches a GPU through: the backend (CUDA, wgpu, the CPU) chosen at run time, device lifetime, launch geometry, autotune | its tests; GPU tests in [`notebooks/gpu-tests.ipynb`](notebooks/gpu-tests.ipynb) (Colab) |
+**Compute** is below these layers, in its own repository:
+[kitchen-compute](https://github.com/neuro-kitchen/kitchen-compute), the CubeCL layer every crate
+reaches a GPU through (decision 0018). Kitchen takes it from a tag (`v0.0.1`).
 
 **`contract/`**: the [standard](standard/README.md) as Rust types, depending on nothing of ours.
 
@@ -90,9 +88,8 @@ Settings ▸ Agents); what an agent may run without asking is a setting.
 
 ## Building
 
-`kitchen-compute`'s CPU backend downloads an LLVM bundle on its first build. A machine without a
-GPU builds and tests everything else; the CUDA and wgpu tests run on Colab (see the notebook
-above). `scripts/check-all.sh` builds and tests the workspace the way the release does.
+`scripts/check-all.sh` builds and tests the workspace the way CI does: stage A (no GUI), then
+stage B (GUI). No stage needs a GPU; compute's GPU tests are in kitchen-compute.
 
 ## Releasing
 
