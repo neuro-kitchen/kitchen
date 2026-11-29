@@ -8,7 +8,7 @@ authors.workspace = true
 license.workspace = true
 repository = "https://github.com/neuro-kitchen/kitchen"
 readme = "README.md"
-publish.workspace = true
+publish = true
 
 [dependencies]
 serde.workspace = true

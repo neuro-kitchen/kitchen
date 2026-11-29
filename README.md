@@ -12,20 +12,21 @@ The pipeline contract these crates are moving toward, Strata (a working name), i
 [roadmap](standard/roadmap.md). Kitchen follows it from 0.0.10. `docs/plans/` holds the plans in
 progress.
 
-Status: early work in progress. `kitchen-ui`, `kitchen-views` and `kitchen-shell` are on
-crates.io; the other crates come from git.
+Status: early work in progress. `kitchen-ui`, `kitchen-views`, `kitchen-shell`,
+`kitchen-contract`, `kitchen-downloads`, `kitchen-services` and `kitchen-tools` are on crates.io;
+the other crates come from git.
 
 ## Using it from an app
 
-`kitchen-ui`, `kitchen-views` and `kitchen-shell` are on crates.io (`kitchen-shell = "0.0.9"`).
+The crates above are on crates.io (`kitchen-shell = "0.0.10"`).
 Take every kitchen crate from the same source: all from crates.io, or all from the same git tag.
 Two copies of `kitchen-ui` would be two `Theme` globals. The other crates come from the tag:
 
 ```toml
 [dependencies]
-kitchen-ui = { git = "https://github.com/neuro-kitchen/kitchen", tag = "v0.0.9" }
-kitchen-shell = { git = "https://github.com/neuro-kitchen/kitchen", tag = "v0.0.9" }
-kitchen-pipeline = { git = "https://github.com/neuro-kitchen/kitchen", tag = "v0.0.9" }
+kitchen-ui = { git = "https://github.com/neuro-kitchen/kitchen", tag = "v0.0.10" }
+kitchen-shell = { git = "https://github.com/neuro-kitchen/kitchen", tag = "v0.0.10" }
+kitchen-engine = { git = "https://github.com/neuro-kitchen/kitchen", tag = "v0.0.10" }
 ```
 
 The repository is public: fetching it needs no token, locally or in an app's CI.
