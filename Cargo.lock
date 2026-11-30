@@ -4464,6 +4464,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "kitchen-pipeline"
+version = "0.0.10"
+dependencies = [
+ "gpui-kit",
+ "kitchen-contract",
+ "kitchen-shell",
+ "kitchen-ui",
+ "schemars 1.2.3",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "kitchen-scripts"
 version = "0.0.10"
 dependencies = [

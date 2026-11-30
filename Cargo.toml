@@ -44,6 +44,8 @@ members = [
     # The Code workspace: scripts that become commands and pipeline ops, change marks, an external
     # editor, completions
     "interface/kitchen-editor",
+    # The Pipeline workspace the apps share
+    "interface/kitchen-pipeline",
     # The agent workspace and the MCP host serving the registered commands
     "interface/kitchen-chat",
 
@@ -92,6 +94,7 @@ tar = "0.4.46"
 kitchen-downloads = { path = "runtime/kitchen-downloads", version = "0.0.10" }
 kitchen-shell = { path = "interface/kitchen-shell", version = "0.0.10" }
 kitchen-editor = { path = "interface/kitchen-editor", version = "0.0.10" }
+kitchen-pipeline = { path = "interface/kitchen-pipeline", version = "0.0.10" }
 kitchen-contract = { path = "contract/kitchen-contract", version = "0.0.10" }
 kitchen-engine = { path = "runtime/kitchen-engine", version = "0.0.10" }
 kitchen-scripts = { path = "runtime/kitchen-scripts", version = "0.0.10" }

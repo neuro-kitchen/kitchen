@@ -107,7 +107,7 @@ fn scripts_become_commands_and_nodes(cx: &mut TestAppContext) {
     // The broken one: its error on its line in the editor
     let broken = cx.update(|cx| ws.read(cx).scripts().iter().position(|s| s.name() == "broken")).unwrap();
     cx.update_window(window, |_, window, cx| ws.update(cx, |w, cx| w.select(broken, window, cx))).unwrap();
-    cx.update_window(window, |_, window, cx| window.click("scripts-run", cx)).unwrap();
+    cx.update_window(window, |_, window, cx| window.click("code-run", cx)).unwrap();
     wait_done(cx, window, &ws);
     let out = cx.update(|cx| ws.read(cx).output().cloned()).unwrap();
     assert!(!out.ok);

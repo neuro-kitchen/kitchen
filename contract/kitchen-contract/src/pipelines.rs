@@ -173,6 +173,29 @@ pub struct Pipeline {
     pub edges: Vec<Edge>,
     /// What is written, by name: an output port of a node (or a source, written as read).
     pub outputs: BTreeMap<String, Endpoint>,
+    /// Where an editor draws the sources and outputs (nodes carry their own [`Node::at`]); the
+    /// run ignores it.
+    #[serde(default, skip_serializing_if = "Layout::is_empty")]
+    pub layout: Layout,
+}
+
+/// Where an editor draws a pipeline's sources and outputs, by name (canvas units).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Layout {
+    /// Each source's place.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub sources: BTreeMap<String, [f32; 2]>,
+    /// Each output's place.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub outputs: BTreeMap<String, [f32; 2]>,
+}
+
+impl Layout {
+    /// Nothing placed.
+    pub fn is_empty(&self) -> bool {
+        self.sources.is_empty() && self.outputs.is_empty()
+    }
 }
 
 /// Something wrong with a graph, and where.
@@ -270,6 +293,7 @@ impl Pipeline {
             nodes: BTreeMap::new(),
             edges: Vec::new(),
             outputs: BTreeMap::new(),
+            layout: Layout::default(),
         }
     }
 

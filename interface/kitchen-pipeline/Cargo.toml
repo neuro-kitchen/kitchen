@@ -1,0 +1,23 @@
+[package]
+name = "kitchen-pipeline"
+description = "The Pipeline workspace the neuro-kitchen apps share: a canvas of typed nodes over kitchen's pipeline file, an inspector, a tool bar and the frame's menus; the app gives its operations, sources and runs"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository = "https://github.com/neuro-kitchen/kitchen"
+publish.workspace = true
+
+[dependencies]
+kitchen-contract.workspace = true
+gpui-kit.workspace = true
+kitchen-ui.workspace = true
+# Commands and menus for the frame
+kitchen-shell.workspace = true
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+gpui-kit = { workspace = true, features = ["test-support"] }
