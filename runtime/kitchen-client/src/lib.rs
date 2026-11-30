@@ -12,7 +12,10 @@ pub mod calls;
 pub mod local;
 pub mod runtime;
 
-pub use calls::{Answer, Caller, OpsFilter, Request, ResultsFilter, RunState, RuntimeError, Source, Target};
+pub use calls::{
+    Answer, Caller, OpsFilter, PreviewOutput, Request, ResultsFilter, RunState, RuntimeError, Source, SourceEntry,
+    Target,
+};
 #[cfg(not(target_family = "wasm"))]
-pub use local::{Cancel, Job, Local, MAX_REGION_BYTES, Produced, Runner};
+pub use local::{Cancel, Job, Local, MAX_REGION_BYTES, Produced, Runner, inside};
 pub use runtime::{Reply, Runtime};

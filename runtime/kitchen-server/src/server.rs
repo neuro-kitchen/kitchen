@@ -405,17 +405,27 @@ async fn identify(
 fn priority(bytes: &[u8]) -> i32 {
     use kitchen_wire::pb::request::Call;
     match kitchen_wire::pb::Request::decode(bytes).ok().and_then(|r| r.call) {
-        Some(Call::ResultRead(_) | Call::ResultRange(_) | Call::ResultExport(_)) => 0,
+        Some(
+            Call::ResultRead(_)
+            | Call::ResultRange(_)
+            | Call::ResultExport(_)
+            | Call::SourceRange(_)
+            | Call::Preview(_),
+        ) => 0,
         _ => 10,
     }
 }
 
-/// Whether `peer` may make `request`: running, cancelling and exporting change things.
+/// Whether `peer` may make `request`: running, cancelling, exporting and an app's own calls (they
+/// may change its state) need control.
 fn allowed(peer: &Peer, request: &Request) -> Result<(), RuntimeError> {
-    let changes = matches!(request, Request::Run { .. } | Request::RunCancel { .. } | Request::ResultExport { .. });
+    let changes = matches!(
+        request,
+        Request::Run { .. } | Request::RunCancel { .. } | Request::ResultExport { .. } | Request::AppCall { .. }
+    );
     if changes && !peer.can_control() {
         return Err(RuntimeError::Forbidden(format!(
-            "{} may read only: running, cancelling and exporting need control",
+            "{} may read only: running, cancelling, exporting and the app's own calls need control",
             peer.name
         )));
     }

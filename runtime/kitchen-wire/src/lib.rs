@@ -12,7 +12,9 @@ pub mod chunk;
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
 
-use kitchen_client::{Answer, Caller, OpsFilter, Request, ResultsFilter, RunState, RuntimeError, Source, Target};
+use kitchen_client::{
+    Answer, Caller, OpsFilter, PreviewOutput, Request, ResultsFilter, RunState, RuntimeError, Source, Target,
+};
 use kitchen_contract::{ContentId, Format, Type};
 use prost::Message;
 
@@ -130,6 +132,21 @@ pub fn encode_request(caller: &Caller, request: &Request) -> pb::Request {
             Call::ResultExport(pb::ResultExport { id: id.as_str().into(), path: path.to_string_lossy().into_owned() })
         }
         Request::Lineage { id } => Call::Lineage(pb::Lineage { id: id.as_str().into() }),
+        Request::Sources => Call::Sources(pb::Sources {}),
+        Request::SourceDescribe { path } => Call::SourceDescribe(pb::SourceDescribe { path: path.clone() }),
+        Request::SourceRange { path, array, start, size, compression } => Call::SourceRange(pb::SourceRange {
+            path: path.clone(),
+            array: array.clone(),
+            region: Some(pb::Region { start: start.clone(), size: size.clone() }),
+            compression: compression.clone(),
+        }),
+        Request::Preview { target, filling, start, size, options } => Call::Preview(pb::Preview {
+            target: json(target),
+            filling: Some(pb::Filling { sources: filling.iter().map(|(k, s)| (k.clone(), source(s))).collect() }),
+            region: Some(pb::Region { start: start.clone(), size: size.clone() }),
+            options: json(options),
+        }),
+        Request::AppCall { method, body } => Call::AppCall(pb::AppCall { method: method.clone(), body: json(body) }),
     };
     pb::Request { caller: Some(pb::Caller { by: caller.by.clone(), via: caller.via.clone() }), call: Some(call) }
 }
@@ -168,19 +185,7 @@ pub fn decode_request(message: pb::Request) -> Result<(Caller, Request), WireErr
         Call::Run(r) => {
             let mut fillings = Vec::new();
             for f in r.fillings {
-                let mut filling = BTreeMap::new();
-                for (name, s) in f.sources {
-                    let s = match s.by.ok_or_else(|| err(format!("source {name} is empty")))? {
-                        pb::source::By::Result(i) => Source::Result { id: id(&i)? },
-                        pb::source::By::Path(p) => Source::Path {
-                            path: p.path.into(),
-                            ty: Type(p.r#type),
-                            format: Format::parse(&p.format).map_err(WireError)?,
-                        },
-                    };
-                    filling.insert(name, s);
-                }
-                fillings.push(filling);
+                fillings.push(filling(f)?);
             }
             let target: Target = from_json(&r.target)?;
             let options = if r.options.is_empty() { BTreeMap::new() } else { from_json(&r.options)? };
@@ -210,8 +215,51 @@ pub fn decode_request(message: pb::Request) -> Result<(Caller, Request), WireErr
         }
         Call::ResultExport(r) => Request::ResultExport { id: id(&r.id)?, path: r.path.into() },
         Call::Lineage(r) => Request::Lineage { id: id(&r.id)? },
+        Call::Sources(_) => Request::Sources,
+        Call::SourceDescribe(d) => Request::SourceDescribe { path: d.path },
+        Call::SourceRange(r) => {
+            let region = r.region.unwrap_or_default();
+            Request::SourceRange {
+                path: r.path,
+                array: r.array,
+                start: region.start,
+                size: region.size,
+                compression: r.compression,
+            }
+        }
+        Call::Preview(p) => {
+            let region = p.region.unwrap_or_default();
+            Request::Preview {
+                target: from_json(&p.target)?,
+                filling: filling(p.filling.unwrap_or_default())?,
+                start: region.start,
+                size: region.size,
+                options: if p.options.is_empty() { BTreeMap::new() } else { from_json(&p.options)? },
+            }
+        }
+        Call::AppCall(a) => Request::AppCall {
+            method: a.method,
+            body: if a.body.is_empty() { serde_json::Value::Null } else { from_json(&a.body)? },
+        },
     };
     Ok((caller, request))
+}
+
+/// A filling's sources, from the wire.
+fn filling(f: pb::Filling) -> Result<BTreeMap<String, Source>, WireError> {
+    let mut filling = BTreeMap::new();
+    for (name, s) in f.sources {
+        let s = match s.by.ok_or_else(|| err(format!("source {name} is empty")))? {
+            pb::source::By::Result(i) => Source::Result { id: id(&i)? },
+            pb::source::By::Path(p) => Source::Path {
+                path: p.path.into(),
+                ty: Type(p.r#type),
+                format: Format::parse(&p.format).map_err(WireError)?,
+            },
+        };
+        filling.insert(name, s);
+    }
+    Ok(filling)
 }
 
 fn docs<T: serde::Serialize>(items: &[T]) -> pb::Documents {
@@ -260,6 +308,20 @@ pub fn encode_answer(answer: &Result<Answer, RuntimeError>) -> pb::Answer {
         Ok(Answer::Bytes { bytes }) => A::Bytes(bytes.clone()),
         Ok(Answer::Lineage { runs }) => A::Lineage(docs(runs)),
         Ok(Answer::Done) => A::Done(pb::Done {}),
+        Ok(Answer::Sources { sources }) => A::Sources(docs(sources)),
+        Ok(Answer::Described { description }) => A::Described(json(description)),
+        Ok(Answer::AppAnswer { body }) => A::AppAnswer(json(body)),
+        Ok(Answer::Previewed { outputs }) => A::Previewed(pb::Previewed {
+            outputs: outputs
+                .iter()
+                .map(|o| {
+                    let mut c =
+                        chunk::array(&o.name, 0, &o.dtype, &o.shape, None, 0, &o.data, chunk::Compression::None, true);
+                    c.encoding = format!("raw;type={}", o.ty.0);
+                    c
+                })
+                .collect(),
+        }),
         Ok(Answer::Array { dtype, shape, chunks }) => {
             A::Array(pb::ArrayInfo { dtype: dtype.clone(), shape: shape.clone(), chunks: chunks.clone() })
         }
@@ -304,6 +366,22 @@ pub fn decode_answer(message: pb::Answer) -> Result<Result<Answer, RuntimeError>
         A::Bytes(b) => Answer::Bytes { bytes: b },
         A::Lineage(d) => Answer::Lineage { runs: undocs(d)? },
         A::Done(_) => Answer::Done,
+        A::Sources(d) => Answer::Sources { sources: undocs(d)? },
+        A::Described(b) => Answer::Described { description: from_json(&b)? },
+        A::AppAnswer(b) => {
+            Answer::AppAnswer { body: if b.is_empty() { serde_json::Value::Null } else { from_json(&b)? } }
+        }
+        A::Previewed(p) => Answer::Previewed {
+            outputs: p
+                .outputs
+                .into_iter()
+                .map(|c| {
+                    let data = chunk::bytes(&c)?;
+                    let ty = c.encoding.split_once(";type=").map(|(_, t)| t.to_string()).unwrap_or_default();
+                    Ok(PreviewOutput { name: c.stream, ty: Type(ty), dtype: c.dtype, shape: c.shape, data })
+                })
+                .collect::<Result<_, WireError>>()?,
+        },
         A::Array(a) => Answer::Array { dtype: a.dtype, shape: a.shape, chunks: a.chunks },
         A::Region(c) => {
             let data = chunk::bytes(&c)?;

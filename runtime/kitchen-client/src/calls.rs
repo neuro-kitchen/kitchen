@@ -214,6 +214,81 @@ pub enum Request {
         /// The result.
         id: ContentId,
     },
+    /// What the runtime's folder holds that its app reads (a viewer's file list).
+    Sources,
+    /// How the app describes source `path` (relative to the runtime's folder): its own JSON (lucem:
+    /// an image's levels, channels and pixel size).
+    SourceDescribe {
+        /// The source, relative to the runtime's folder.
+        path: String,
+    },
+    /// A region of one of a source's arrays, as the app reads its format (a viewer's tile).
+    SourceRange {
+        /// The source, relative to the runtime's folder.
+        path: String,
+        /// The array, as the app names its arrays (lucem: `<level>/<channel>`).
+        #[serde(default)]
+        array: String,
+        /// The region's first element along each dimension.
+        start: Vec<u64>,
+        /// Its size along each dimension.
+        size: Vec<u64>,
+        /// How the bytes travel on the wire (`""` or `none`, `lz4`, `zstd`).
+        #[serde(default)]
+        compression: String,
+    },
+    /// An op or a pipeline on one piece of its sources: the outputs, not stored, no run record
+    /// (standard §4.4: how an app previews is its own).
+    Preview {
+        /// What runs.
+        target: Target,
+        /// Source name → what fills it.
+        filling: BTreeMap<String, Source>,
+        /// The piece's first element along each dimension of the app's walk.
+        start: Vec<u64>,
+        /// Its size along each dimension.
+        size: Vec<u64>,
+        /// Run options (the level, …).
+        #[serde(default)]
+        options: BTreeMap<String, serde_json::Value>,
+    },
+    /// One of the app's own calls, for what the contract does not say yet (lucem's histology
+    /// service); its body and answer are the app's JSON.
+    AppCall {
+        /// The method (`hist.apply`).
+        method: String,
+        /// Its arguments.
+        #[serde(default)]
+        body: serde_json::Value,
+    },
+}
+
+/// A source the runtime's folder holds.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SourceEntry {
+    /// Its path, relative to the runtime's folder.
+    pub path: String,
+    /// Its type.
+    #[serde(rename = "type")]
+    pub ty: Type,
+    /// Its format.
+    pub format: kitchen_contract::Format,
+}
+
+/// One output of a preview: its elements, little-endian, in C order.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PreviewOutput {
+    /// The output's name (the pipeline's, or the op's port).
+    pub name: String,
+    /// Its type.
+    #[serde(rename = "type")]
+    pub ty: Type,
+    /// The element type (`f32`, `u32`, …).
+    pub dtype: String,
+    /// Elements along each dimension.
+    pub shape: Vec<u64>,
+    /// The elements.
+    pub data: Vec<u8>,
 }
 
 /// The answer to a [`Request`].
@@ -297,6 +372,26 @@ pub enum Answer {
     Lineage {
         /// The runs, nearest first.
         runs: Vec<RunRecord>,
+    },
+    /// To `sources`.
+    Sources {
+        /// What the folder holds that the app reads.
+        sources: Vec<SourceEntry>,
+    },
+    /// To `source.describe`: the app's description.
+    Described {
+        /// The app's JSON.
+        description: serde_json::Value,
+    },
+    /// To `preview`: each output for the piece.
+    Previewed {
+        /// The outputs.
+        outputs: Vec<PreviewOutput>,
+    },
+    /// To an app's own call.
+    AppAnswer {
+        /// The app's JSON.
+        body: serde_json::Value,
     },
     /// Done, nothing to say (`run.cancel`, `result.export`).
     Done,

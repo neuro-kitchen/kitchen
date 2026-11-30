@@ -126,6 +126,36 @@ message Lineage {
 }
 
 // One call: who, and what.
+// What the runtime's folder holds that its app reads.
+message Sources {}
+
+// The app's description of a source (its JSON).
+message SourceDescribe {
+  string path = 1;
+}
+
+// A region of one of a source's arrays, as the app reads its format.
+message SourceRange {
+  string path = 1;
+  string array = 2;
+  Region region = 3;
+  string compression = 4;
+}
+
+// An op or a pipeline on one piece: outputs returned, not stored.
+message Preview {
+  bytes target = 1;
+  Filling filling = 2;
+  Region region = 3;
+  bytes options = 4;
+}
+
+// One of the app's own calls (JSON body and answer).
+message AppCall {
+  string method = 1;
+  bytes body = 2;
+}
+
 message Request {
   Caller caller = 1;
   oneof call {
@@ -142,6 +172,11 @@ message Request {
     Lineage lineage = 12;
     ResultArray result_array = 13;
     ResultRange result_range = 14;
+    Sources sources = 15;
+    SourceDescribe source_describe = 16;
+    SourceRange source_range = 17;
+    Preview preview = 18;
+    AppCall app_call = 19;
   }
 }
 
@@ -214,7 +249,16 @@ message Answer {
     ArrayInfo array = 12;
     // A region of an array (`result.range`): raw elements, little-endian, C order.
     Chunk region = 13;
+    Documents sources = 14;
+    bytes described = 15;
+    Previewed previewed = 16;
+    bytes app_answer = 17;
   }
+}
+
+// A preview's outputs: each a chunk (its stream is the output's name, its encoding the type).
+message Previewed {
+  repeated Chunk outputs = 1;
 }
 
 // An array's element type ("u8", "u16", "f32", …), shape, and a chunk's shape.
