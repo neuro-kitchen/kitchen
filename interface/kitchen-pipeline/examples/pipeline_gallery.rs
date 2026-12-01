@@ -16,8 +16,8 @@ use std::sync::Arc;
 use gpui_kit::TestSupportExt as _;
 use gpui_kit::assets::IconName;
 use gpui_kit::{
-    AnyView, AnyWindowHandle, App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _, Render,
-    SharedString, Styled as _, WeakEntity, Window, WindowOptions, div,
+    AnyView, AnyWindowHandle, App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
+    ParentElement as _, Render, SharedString, Styled as _, WeakEntity, Window, WindowOptions, div,
 };
 use kitchen_contract::{
     Catalog, Edge, Endpoint, Margin, Node, OpSource, OpSpec, ParamSpec, ParamValue, Pipeline, PortSpec, Type,
@@ -218,7 +218,9 @@ impl PipelineHost for DspkLike {
             explainer: Some(format!("# {page}\n\nWhat **{page}** does, and when to use it.")),
             links: vec![
                 OpLink::docs(format!("https://neuro-kitchen.github.io/dsp-kitchen/operations/#{page}")),
-                OpLink::source(format!("https://github.com/neuro-kitchen/dsp-kitchen/blob/main/lib/dspk-ops/src/{page}.rs")),
+                OpLink::source(format!(
+                    "https://github.com/neuro-kitchen/dsp-kitchen/blob/main/lib/dspk-ops/src/{page}.rs"
+                )),
                 OpLink::kernel(format!(
                     "https://github.com/neuro-kitchen/dsp-kitchen/blob/main/lib/dspk-ops/src/kernels/{page}.rs"
                 )),
@@ -239,7 +241,12 @@ impl PipelineHost for DspkLike {
 }
 
 /// The workspace over the fixture, its commands registered.
-pub fn workspace(registry: &Registry, host: Rc<DspkLike>, window: &mut Window, cx: &mut App) -> Entity<PipelineWorkspace> {
+pub fn workspace(
+    registry: &Registry,
+    host: Rc<DspkLike>,
+    window: &mut Window,
+    cx: &mut App,
+) -> Entity<PipelineWorkspace> {
     let ws = cx.new(|cx| PipelineWorkspace::new(host, chain(), window, cx));
     PipelineWorkspace::register(ws.downgrade(), registry);
     ws

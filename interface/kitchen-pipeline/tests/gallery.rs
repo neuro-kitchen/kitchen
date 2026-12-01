@@ -8,9 +8,13 @@
 mod gallery;
 
 use gpui_kit::test::TestWindowExt as _;
-use gpui_kit::{AnyWindowHandle, AppContext as _, Bounds, Entity, Point, TestAppContext, WindowBounds, WindowOptions, px, size};
+use gpui_kit::{
+    AnyWindowHandle, AppContext as _, Bounds, Entity, Point, TestAppContext, WindowBounds, WindowOptions, px, size,
+};
 use kitchen_contract::ParamValue;
-use kitchen_pipeline::{CardStyle, ItemId, NodeState, OutputKind, PaneTab, PipelineHost, PipelineWorkspace, ToolbarDock};
+use kitchen_pipeline::{
+    CardStyle, ItemId, NodeState, OutputKind, PaneTab, PipelineHost, PipelineWorkspace, ToolbarDock,
+};
 use kitchen_shell::Shell;
 use kitchen_ui::theme::{self, Look, Palette};
 

@@ -15,8 +15,8 @@ use gpui_kit::component::{Disableable as _, Icon, Selectable as _, Sizable as _,
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, AppContext as _, Bounds, Context, Entity, FontWeight, InteractiveElement as _, IntoElement,
-    ParentElement as _, Pixels, Render, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window,
-    canvas, div, px,
+    ParentElement as _, Pixels, Render, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, canvas, div,
+    px,
 };
 use kitchen_contract::{Pipeline, Type};
 use kitchen_shell::{CommandSpec, MenuItem, MenuSpec, Registry};
@@ -286,14 +286,19 @@ impl PipelineWorkspace {
             ));
         }
         let t = this.clone();
-        registry.add(CommandSpec::new("pipeline.layers", "Show the layers and recipes", IconName::Layers, move |_, cx| {
-            if let Some(w) = t.upgrade() {
-                w.update(cx, |w, cx| {
-                    let open = !w.pane_open;
-                    w.set_pane_open(open, cx)
-                });
-            }
-        }));
+        registry.add(CommandSpec::new(
+            "pipeline.layers",
+            "Show the layers and recipes",
+            IconName::Layers,
+            move |_, cx| {
+                if let Some(w) = t.upgrade() {
+                    w.update(cx, |w, cx| {
+                        let open = !w.pane_open;
+                        w.set_pane_open(open, cx)
+                    });
+                }
+            },
+        ));
         let t = this.clone();
         registry.provide("pipeline.operations", move |cx| {
             let Some(w) = t.upgrade() else { return Vec::new() };

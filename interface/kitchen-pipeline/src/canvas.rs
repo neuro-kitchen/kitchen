@@ -21,14 +21,14 @@ use std::cell::Cell;
 use std::collections::{BTreeSet, HashMap};
 use std::rc::Rc;
 
-use gpui_kit::assets::IconName;
-use gpui_kit::component::{Icon, Selectable as _, Sizable as _, h_flex, v_flex};
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::TestSupportExt as _;
+use gpui_kit::assets::IconName;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
+use gpui_kit::component::{Icon, Selectable as _, Sizable as _, h_flex, v_flex};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Bounds, Context, Entity, EventEmitter, FocusHandle, Focusable as _, FontWeight,
     Hsla, InteractiveElement as _, IntoElement, KeyDownEvent, KeyUpEvent, MouseButton, MouseDownEvent, MouseMoveEvent,
@@ -285,8 +285,13 @@ impl GraphCanvas {
         });
         let focus = input.read(cx).focus_handle(cx);
         window.focus(&focus, cx);
-        self.editing =
-            Some(ParamEdit { node: id.to_string(), name: row.spec.name.clone(), kind: row.spec.kind.clone(), input, _sub: sub });
+        self.editing = Some(ParamEdit {
+            node: id.to_string(),
+            name: row.spec.name.clone(),
+            kind: row.spec.kind.clone(),
+            input,
+            _sub: sub,
+        });
         cx.notify();
     }
 
@@ -1162,7 +1167,9 @@ impl GraphCanvas {
                                 let (me, node, name, o) = (me.clone(), node.clone(), name.clone(), o.clone());
                                 m = m.item(PopupMenuItem::new(label_of(&o)).checked(o == current).on_click(
                                     move |_, _, cx| {
-                                        let _ = me.update(cx, |c, cx| c.set_param(&node, &name, ParamValue::Text(o.clone()), cx));
+                                        let _ = me.update(cx, |c, cx| {
+                                            c.set_param(&node, &name, ParamValue::Text(o.clone()), cx)
+                                        });
                                     },
                                 ));
                             }
@@ -1304,15 +1311,7 @@ impl GraphCanvas {
             .map(|i| {
                 let (x, y) = self.pos(i, cx);
                 let (_, _, _, accent) = self.describe(i, cx);
-                (
-                    (
-                        (x - ex0) * scale + 6.0,
-                        (y - ey0) * scale + 6.0,
-                        NODE_W * scale,
-                        self.height(i, cx) * scale,
-                    ),
-                    accent,
-                )
+                (((x - ex0) * scale + 6.0, (y - ey0) * scale + 6.0, NODE_W * scale, self.height(i, cx) * scale), accent)
             })
             .collect();
         let view = ((vw0 - ex0) * scale + 6.0, (vh0 - ey0) * scale + 6.0, (vw1 - vw0) * scale, (vh1 - vh0) * scale);

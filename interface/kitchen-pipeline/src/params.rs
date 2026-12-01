@@ -164,7 +164,11 @@ mod tests {
     fn numbers_step_by_their_range_or_their_size_and_stay_in_range() {
         let hz = number(Some(0.0), Some(20_000.0));
         assert_eq!(stepped(&ParamValue::Number(400.0), &hz, 1.0), Some(ParamValue::Number(600.0)));
-        assert_eq!(stepped(&ParamValue::Number(0.0), &hz, -1.0), Some(ParamValue::Number(0.0)), "not below its minimum");
+        assert_eq!(
+            stepped(&ParamValue::Number(0.0), &hz, -1.0),
+            Some(ParamValue::Number(0.0)),
+            "not below its minimum"
+        );
         let open = number(None, None);
         assert_eq!(stepped(&ParamValue::Number(300.0), &open, 1.0), Some(ParamValue::Number(310.0)));
         assert_eq!(stepped(&ParamValue::Number(6000.0), &open, -1.0), Some(ParamValue::Number(5900.0)));

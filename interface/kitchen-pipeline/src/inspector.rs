@@ -397,14 +397,12 @@ impl Inspector {
             sec
         });
         let help = host.op_help(&spec.id);
-        let explainer = help.as_ref().and_then(|h| h.explainer.clone()).map(|text| {
-            match &self.explainer {
-                Some((op, view)) if *op == spec.id => view.clone(),
-                _ => {
-                    let view = cx.new(|cx| TextView::new(text, cx));
-                    self.explainer = Some((spec.id.clone(), view.clone()));
-                    view
-                }
+        let explainer = help.as_ref().and_then(|h| h.explainer.clone()).map(|text| match &self.explainer {
+            Some((op, view)) if *op == spec.id => view.clone(),
+            _ => {
+                let view = cx.new(|cx| TextView::new(text, cx));
+                self.explainer = Some((spec.id.clone(), view.clone()));
+                view
             }
         });
         let links = help.map(|h| h.links).unwrap_or_default();
@@ -419,9 +417,10 @@ impl Inspector {
                     .tooltip(SharedString::from(l.url))
                     .on_click(move |_, _, cx| cx.open_url(&url))
             });
-            Section::new("About").boxed().child(h_flex().flex_wrap().gap(px(theme::XS)).children(buttons)).children(
-                explainer.map(|v| div().w_full().text_sm().child(v)),
-            )
+            Section::new("About")
+                .boxed()
+                .child(h_flex().flex_wrap().gap(px(theme::XS)).children(buttons))
+                .children(explainer.map(|v| div().w_full().text_sm().child(v)))
         });
         let inputs = (!spec.inputs.is_empty()).then(|| {
             let mut sec = Section::new("Inputs").boxed();

@@ -11,8 +11,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use gpui_kit::assets::IconName;
 use gpui_kit::TestSupportExt as _;
+use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{Disableable as _, Icon, Selectable as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -237,8 +237,11 @@ impl SidePane {
                     let _ = canvas.update(cx, |c, cx| c.add_op(&op, None, cx));
                 });
             let used = (!uses.is_empty()).then(|| {
-                h_flex().flex_wrap().gap(px(4.)).child(div().text_xs().text_color(color::text_muted()).child("Used by")).children(
-                    uses.into_iter().map(|id| {
+                h_flex()
+                    .flex_wrap()
+                    .gap(px(4.))
+                    .child(div().text_xs().text_color(color::text_muted()).child("Used by"))
+                    .children(uses.into_iter().map(|id| {
                         let canvas = self.canvas.downgrade();
                         let item = ItemId::Node(id.clone());
                         div()
@@ -251,8 +254,7 @@ impl SidePane {
                             .on_click(move |_, _, cx| {
                                 let _ = canvas.update(cx, |c, cx| c.reveal(&item, cx));
                             })
-                    }),
-                )
+                    }))
             });
             let card = v_flex()
                 .p(px(theme::SM))
@@ -331,7 +333,9 @@ impl Render for SidePane {
                     .child(tab("pipeline-tab-layers", "Layers", PaneTab::Layers, self.tab == PaneTab::Layers, cx))
                     .child(tab("pipeline-tab-recipes", "Recipes", PaneTab::Recipes, self.tab == PaneTab::Recipes, cx)),
             )
-            .child(div().id("pipeline-side-pane-body").flex_1().min_h_0().overflow_y_scroll().p(px(theme::SM)).child(body))
+            .child(
+                div().id("pipeline-side-pane-body").flex_1().min_h_0().overflow_y_scroll().p(px(theme::SM)).child(body),
+            )
     }
 }
 
@@ -370,13 +374,7 @@ mod tests {
         let depths: Vec<(ItemId, usize)> = rows.iter().map(|r| (r.item.clone(), r.depth)).collect();
         assert_eq!(
             depths,
-            vec![
-                (src.clone(), 0),
-                (na.clone(), 1),
-                (nb.clone(), 2),
-                (ItemId::Output(out), 3),
-                (ItemId::Node(lone), 0)
-            ]
+            vec![(src.clone(), 0), (na.clone(), 1), (nb.clone(), 2), (ItemId::Output(out), 3), (ItemId::Node(lone), 0)]
         );
         assert!(rows[0].has_children);
         // Folding the band-pass hides what it feeds, which is not listed elsewhere either
