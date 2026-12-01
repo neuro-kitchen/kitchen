@@ -30,7 +30,7 @@ fn open(cx: &mut TestAppContext) -> (AnyWindowHandle, gpui_kit::Entity<view::Gal
             .expect("open test window")
     });
     frame(cx, window);
-    (window.into(), gallery)
+    (window, gallery)
 }
 
 #[gpui_kit::test]
@@ -156,7 +156,85 @@ fn page_id(page: view::Page) -> &'static str {
         view::Page::Code => "page-code",
         view::Page::Chat => "page-chat",
         view::Page::Timeline => "page-timeline",
+        view::Page::Table => "page-table",
     }
+}
+
+/// The table page: a sorting's units with row marks, a filter on the label, selection (click,
+/// shift for a range, ctrl for one more), a bar column and the summary folded; the units similar
+/// to the one selected in a compact list, their similarity as a bar.
+#[gpui_kit::test]
+fn the_units_table_filters_selects_and_lists_similar_units(cx: &mut TestAppContext) {
+    use gpui_kit::Modifiers;
+    use kitchen_ui::table::TableEvent;
+    let (window, gallery) = open(cx);
+    cx.update_window(window, |_, window, cx| window.click("page-table", cx)).unwrap();
+    frame(cx, window);
+    let (units, similar) = cx.update(|cx| (gallery.read(cx).units.clone(), gallery.read(cx).similar.clone()));
+    assert_eq!(cx.update(|cx| units.read(cx).shown_rows().len()), view::UNITS);
+    assert!(!cx.update(|cx| units.read(cx).spec().summary), "the summary starts folded");
+    assert_eq!(cx.update(|cx| units.read(cx).filter_values().to_vec()), ["good", "mua", "noise"]);
+
+    // A click selects a unit and lists the units like it; shift adds the range, ctrl one more
+    cx.update_window(window, |_, window, cx| window.click("units-row-0", cx)).unwrap();
+    frame(cx, window);
+    assert_eq!(cx.update(|cx| units.read(cx).selected_rows()), vec![0]);
+    assert_eq!(cx.update(|cx| gallery.read(cx).similar_to), Some(0));
+    assert_eq!(cx.update(|cx| similar.read(cx).data().rows()), 8);
+    cx.update_window(window, |_, window, cx| window.click_with_modifiers("units-row-2", Modifiers::shift(), cx))
+        .unwrap();
+    frame(cx, window);
+    assert_eq!(cx.update(|cx| units.read(cx).selected_rows()), vec![0, 1, 2]);
+    cx.update_window(window, |_, window, cx| window.click_with_modifiers("units-row-1", Modifiers::control(), cx))
+        .unwrap();
+    frame(cx, window);
+    assert_eq!(cx.update(|cx| units.read(cx).selected_rows()), vec![0, 2]);
+    assert_eq!(cx.update(|cx| gallery.read(cx).unit_picks.len()), 3);
+
+    // The label filter keeps the good units only
+    cx.update(|cx| units.update(cx, |t, cx| t.set_filter(Some("good".into()), cx)));
+    frame(cx, window);
+    let good = cx.update(|cx| units.read(cx).shown_rows());
+    assert!(!good.is_empty() && good.len() < view::UNITS);
+    assert!(good.iter().all(|&u| view::unit_features(u).0 == "good"));
+    cx.update(|cx| {
+        units.update(cx, |t, cx| {
+            t.set_filter(None, cx);
+            cx.emit(TableEvent::FilterChanged(None));
+        })
+    });
+    frame(cx, window);
+    assert_eq!(cx.update(|cx| units.read(cx).shown_rows().len()), view::UNITS);
+    assert_eq!(cx.update(|cx| gallery.read(cx).unit_filters.clone()), vec![None]);
+
+    // Unfolding the summary computes it; both themes, every density and line style draw
+    cx.update(|cx| units.update(cx, |t, cx| t.toggle_summary(cx)));
+    frame(cx, window);
+    assert_eq!(cx.update(|cx| units.read(cx).summaries().map(|s| s.len())), Some(6));
+    for (density, lines, dark) in [
+        (kitchen_ui::table::Density::Comfortable, kitchen_ui::table::Lines::Grid, true),
+        (kitchen_ui::table::Density::Compact, kitchen_ui::table::Lines::None, false),
+    ] {
+        cx.update(|cx| {
+            theme::use_look(theme::look().with_dark(dark), cx);
+            units.update(cx, |t, cx| {
+                let style = kitchen_ui::table::TableStyle {
+                    density,
+                    lines,
+                    header: kitchen_ui::table::HeaderStyle::Plain,
+                    numbers_sans: true,
+                    bar: kitchen_ui::table::BarColor::Accent,
+                    ..Default::default()
+                };
+                t.set_style(style, cx)
+            });
+        });
+        frame(cx, window);
+    }
+    // A click in the similar list selects one there (a single selection)
+    cx.update_window(window, |_, window, cx| window.click("similar-row-1", cx)).unwrap();
+    frame(cx, window);
+    assert_eq!(cx.update(|cx| similar.read(cx).selected_rows()), vec![1]);
 }
 
 /// The timeline page: the morning's actions summarised to a few episodes, every action on demand,

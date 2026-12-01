@@ -1,0 +1,36 @@
+[package]
+name = "kitchen-table"
+description = "One table for the neuro-kitchen apps: Arrow arrays with each column's role, unit and label; the table view (typed filters, search, sort, CSV), row order, Parquet; arrow compute kernels everywhere (wasm too), Polars on native"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository = "https://github.com/neuro-kitchen/kitchen"
+readme = "README.md"
+keywords = ["arrow", "table", "parquet", "polars", "wasm"]
+categories = ["data-structures", "science", "wasm"]
+publish = true
+
+[features]
+default = []
+# Polars (lazy queries, group-by, joins), converted to and from Arrow at the edge. Native only:
+# Polars does not build for wasm32 (polars-core → polars-async → tokio → mio), so the dependency
+# exists only off wasm and the feature does nothing there.
+polars = ["dep:polars", "dep:polars-arrow", "arrow/ffi"]
+
+[dependencies]
+arrow.workspace = true
+parquet.workspace = true
+bytes.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+
+# Off wasm: zstd for Parquet (C, through zstd-sys), and Polars
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+parquet = { workspace = true, features = ["zstd"] }
+polars = { workspace = true, optional = true }
+polars-arrow = { workspace = true, optional = true }
+
+[dev-dependencies]
+serde_json.workspace = true

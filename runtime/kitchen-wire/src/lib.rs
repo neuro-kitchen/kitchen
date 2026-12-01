@@ -1,4 +1,4 @@
-//! The runtime API on the wire (decision 0017): `contract/proto/kitchen/runtime/v1/runtime.proto`'s
+//! The runtime API on the wire (decision 0017): `data/proto/kitchen/runtime/v1/runtime.proto`'s
 //! messages ([`pb`]), conversions between them and the client's calls ([`encode_request`],
 //! [`decode_request`], [`encode_answer`], [`decode_answer`]), the framing every stream uses
 //! ([`write_frame`], [`read_frame`]: a 4-byte big-endian length, then the message), and data chunks

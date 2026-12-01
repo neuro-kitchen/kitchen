@@ -343,12 +343,12 @@ fn aliases_in(text: &str) -> Vec<String> {
     let mut out = Vec::new();
     for (at, _) in text.match_indices("IconName") {
         let rest = text[at + "IconName".len()..].trim_start();
-        if let Some(after) = rest.strip_prefix("as") {
-            if after.starts_with(char::is_whitespace) {
-                let name = ident_at(after.trim_start());
-                if !name.is_empty() && name != "_" {
-                    out.push(name);
-                }
+        if let Some(after) = rest.strip_prefix("as")
+            && after.starts_with(char::is_whitespace)
+        {
+            let name = ident_at(after.trim_start());
+            if !name.is_empty() && name != "_" {
+                out.push(name);
             }
         }
     }

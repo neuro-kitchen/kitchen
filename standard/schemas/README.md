@@ -1,7 +1,7 @@
 # Schemas
 
 JSON Schemas of the contract's documents, generated from the core's reference implementation
-(principle 9), `contract/kitchen-contract`. A test fails when one differs from the types; regenerate
+(principle 9), `data/kitchen-contract`. A test fails when one differs from the types; regenerate
 with `UPDATE_SCHEMAS=1 cargo test -p kitchen-contract --test schemas` and commit the result.
 
 - `type.json`: a type's description ([spec §1](../spec/01-types.md))

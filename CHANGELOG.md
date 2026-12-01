@@ -6,6 +6,47 @@ All notable changes to kitchen are written here. The format follows
 
 ## [Unreleased]
 
+## [0.0.12] - 2026-12-01
+
+### Added
+
+- **`kitchen-table`** (`data/kitchen-table`, published): one table for lucem, garnish and
+  dsp-kitchen, on Arrow arrays (arrow-rs 60.2), on native and on `wasm32-unknown-unknown`
+  (dsp-kitchen plan 52, "Tables"):
+  - `Table`: a `RecordBatch` and each column's role (measure, group, id), unit and label, kept in
+    the Arrow field metadata so Parquet carries them; `values`, `labels`, `text`, `groups`,
+    `axis_label`, `stats` (garnish's table);
+  - `TableView`: each cell's text and number, typed filters (`> 10`, `10..50`, `= Tumor`,
+    `!= Tumor`, text), search, sort, CSV out and in (lucem's table view);
+  - `order` and `rows_in_order`: the row order a view asks for, as indices (dspk's table);
+  - Parquet from and to bytes everywhere and files off wasm; Snappy by default; on wasm the
+    pure-Rust codecs (Snappy, gzip, LZ4, Brotli), off wasm zstd too;
+  - two engines behind one API: arrow compute kernels always (sort, filter, take, casts,
+    summaries), and with the `polars` feature (native only; Polars 0.55.2) `query`, `group_by`,
+    `join`, `to_polars` / `from_polars` through the Arrow C Data Interface (zero-copy for numbers;
+    text as views over the same bytes).
+- **The kitchen-ui table's options**, each off by default (today's table unchanged):
+  `TableOptions` (summary open, folded or off; single or multiple row selection, reported as
+  `TableEvent::RowsSelected`; a toolbar line with a filter menu on one text column and the row
+  and selection counts, `TableEvent::FilterChanged`; compact), row marks
+  (`TableView::set_row_colors`), bar cells (`Column::bar`, `Column::bar_range`), and
+  `TableStyle` (density, stripes or grid lines, header style, mono or proportional numbers and
+  text, selection and hover colours, bar colour; its default follows the theme). Plain functions
+  for tests and other front ends: `view_order`, `distinct_text`, `click_selection`. With the
+  `kitchen-table` feature, `TableData::from_table` and `TableData::roles_of` feed it a
+  kitchen-table table.
+- The gallery's **Table** page: a sorting's units (row marks, label filter, selection, amplitude
+  as bars, summary folded) and a compact "Similar units" list; its headless test.
+
+### Changed
+
+- **The `contract/` layer is `data/`** (folder and `kitchen.toml` layer): it holds
+  kitchen-contract and kitchen-table. Crate names are unchanged; `runtime.proto` is at
+  `data/proto/`.
+- kitchen-ui: `Column` has a `bar` field, and `TableEvent` two more variants (code that builds a
+  `Column` literally or matches `TableEvent` exhaustively changes); table rows have the id
+  `<table id>-row-<position>`.
+
 ## [0.0.11] - 2026-12-01
 
 ### Added

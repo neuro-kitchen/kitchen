@@ -26,6 +26,19 @@ The shared UI of the neuro-kitchen apps, for desktop apps built on
 - **Chat pane** (`chat::ChatPane`): an agent conversation (user, agent and tool-call rows, agent
   text streaming in) and a prompt box with context chips. It holds no agent: it emits `Send` and
   `Stop`, the app pushes messages in, and the conversation is plain serializable data.
+- **Table** (`table::TableView`): plain columns in (numbers or text; a kitchen-table table
+  through the `kitchen-table` feature), a header that sorts and resizes, a column summary that
+  folds down, virtual rows. Options, each off by default (`TableOptions`, `TableStyle`):
+  - row marks (a colour per row, a dot before the first column);
+  - a toolbar line: a filter menu on one text column ("All labels ▾"), the row and selection
+    counts;
+  - row selection, single or multiple (click, shift, ctrl or cmd), reported as an event;
+  - bar cells: a number column drawn as an in-cell bar over its range, in the row's colour or
+    the accent;
+  - compact (no header, few columns: a side list);
+  - the summary open, folded or off;
+  - theming: density, stripes or grid lines, header style, mono or proportional numbers and
+    text, selection and hover colours, bar colour; the default follows the app's theme.
 - **Parameter editor**: edits any op that serialises to a JSON object. Numbers become inputs,
   choices become menus and switches become checkboxes.
 - **Icons**:
@@ -56,17 +69,22 @@ Section::new("Display").child(row("Opacity", slider("opacity", 0.8, (0.0, 1.0), 
 ## Gallery
 
 `cargo run -p kitchen-ui --example gallery` (in the repository) opens a window showing every
-widget and token, on three pages:
+widget and token, on five pages:
 
 - **Widgets**: the labelled rows in a wide pane and a narrow one; a boxed section and icon
   buttons; the parameter editor on a demo band filter; an empty state; every colour token with
   its hex value, the type scale and the spacing scale;
 - **Code and diffs**: a Rust snippet with an error mark, an editable Python script, markdown
   notes, a `session.json` diff to accept or reject hunk by hunk, a text diff;
-- **Chat**: a short conversation with a tool call, and buttons standing in for an agent.
+- **Chat**: a short conversation with a tool call, and buttons standing in for an agent;
+- **Timeline**: a morning's work summarised into episodes;
+- **Table**: a sorting's 279 units (row marks in each unit's colour, a filter on the label,
+  selection, amplitude as a bar, the summary folded) and a compact "Similar units" list for the
+  unit selected, the similarity as a bar.
 
 Its header switches the page, dark and light, the app palette, the accent (suggested swatches or any
-colour) and the text size. A headless test draws the gallery in every look, reviews a diff and sends a prompt.
+colour) and the text size. A headless test draws the gallery in every look, reviews a diff, sends
+a prompt and selects units in the table.
 
 ## Licence
 

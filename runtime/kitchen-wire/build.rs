@@ -1,7 +1,7 @@
-//! Generates the wire types from `contract/proto/kitchen/runtime/v1/runtime.proto`.
+//! Generates the wire types from `data/proto/kitchen/runtime/v1/runtime.proto`.
 
-const PROTO_DIR: &str = "../../contract/proto";
-const PROTO: &str = "../../contract/proto/kitchen/runtime/v1/runtime.proto";
+const PROTO_DIR: &str = "../../data/proto";
+const PROTO: &str = "../../data/proto/kitchen/runtime/v1/runtime.proto";
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("cargo:rerun-if-changed={PROTO}");

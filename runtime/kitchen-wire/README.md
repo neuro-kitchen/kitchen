@@ -3,7 +3,7 @@
 The runtime API on the wire ([standard §6](../../standard/spec/06-runtime-api.md), decision 0017):
 
 - `pb`: the messages of
-  [`contract/proto/kitchen/runtime/v1/runtime.proto`](../../contract/proto/kitchen/runtime/v1/runtime.proto),
+  [`data/proto/kitchen/runtime/v1/runtime.proto`](../../data/proto/kitchen/runtime/v1/runtime.proto),
   compiled with prost and protox (no `protoc` needed);
 - conversions to and from `kitchen-client`'s calls (`encode_request`, `decode_answer`, …), with
   documents (ops, pipelines, records) carried as their JSON inside;

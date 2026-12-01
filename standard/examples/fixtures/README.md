@@ -1,7 +1,7 @@
 # Fixtures
 
 The examples as data, read and checked by kitchen-contract's tests
-(`contract/kitchen-contract/tests/examples.rs`): what each example's walkthrough says on paper,
+(`data/kitchen-contract/tests/examples.rs`): what each example's walkthrough says on paper,
 checked on every pull request.
 
 | File | Example |
