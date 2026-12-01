@@ -6,6 +6,29 @@ All notable changes to kitchen are written here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **The Pipeline workspace takes what dsp-kitchen's canvas had** (dsp-kitchen plan 50, batch K1),
+  each through a `PipelineHost` method with a default, so an app that does not use it changes
+  nothing:
+  - cards with the operation's parameters as rows (`CardStyle::Params`): numbers dragged to step
+    them (by a hundredth of their range, or by their size) or clicked to type one, choices from a
+    menu, switches; at most four rows and "+N more";
+  - dots flowing along the edges into a running node, off with `reduced_motion`;
+  - a left pane with **Layers** (the graph as a tree per source, folding) and **Recipes**
+    (`recipes()`: this project's, built in, the person's library; Apply; the nodes that use one);
+  - **presets** of an operation's parameters in the inspector (`presets(op)`);
+  - the app's own **parameter editor** in the inspector (`param_editor`: dsp-kitchen's channel
+    table);
+  - an operation's **help** in the inspector (`op_help`: links to its docs, source and GPU kernel,
+    and its Markdown explainer);
+  - the tool bar **docked** at the top, bottom, left or right (`ToolbarDock`, Pipeline › Tool
+    bar), and under 760 px the side panes **float** over the canvas;
+  - **shown and written outputs** (`output_kind`: `view:<id>` is shown in a view, not written).
+- `examples/pipeline_gallery.rs`: the workspace on a dsp-kitchen-shaped catalog (band-pass, notch,
+  CAR, remap, crossings, a view and a written output); `tests/gallery.rs` drives it headless.
+  `scripts/check-all.sh` stage B tests kitchen-pipeline.
+
 ## [0.0.10] - 2026-11-29
 
 Kitchen follows the standard (phase 2): the contract, the runtime and the interface, in layers.
