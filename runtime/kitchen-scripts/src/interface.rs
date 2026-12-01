@@ -701,7 +701,7 @@ fn read_header(text: &str, language: Language, opts: &Options, raw: &mut RawSign
                     d.insert("min".into(), lo.trim().to_string());
                     d.insert("max".into(), hi.trim().to_string());
                 } else if inside.contains('|') {
-                    let opts: Vec<String> = inside.split('|').map(|o| q(o)).collect();
+                    let opts: Vec<String> = inside.split('|').map(&q).collect();
                     d.insert("choices".into(), format!("[{}]", opts.join(", ")));
                 }
             }
@@ -767,16 +767,14 @@ fn read_decorated(text: &str, opts: &Options) -> Option<RawSignature> {
                 _ => {}
             }
         }
-        if is_op {
-            if let Some(def) = read_def_at(&rest) {
-                return Some(RawSignature {
-                    function: def.function,
-                    args: def.args,
-                    returns: def.returns,
-                    doc: def.doc,
-                    ..raw
-                });
-            }
+        if is_op && let Some(def) = read_def_at(&rest) {
+            return Some(RawSignature {
+                function: def.function,
+                args: def.args,
+                returns: def.returns,
+                doc: def.doc,
+                ..raw
+            });
         }
         i = j.max(i + 1);
     }

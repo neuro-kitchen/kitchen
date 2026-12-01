@@ -79,7 +79,7 @@ fn answer(agents: &Entity<AgentWorkspace>, host: &Entity<McpHost>, prompt: &str,
                     Ok(v) => format!("Done: {v}"),
                     Err(e) => format!("It did not run: {e}"),
                 };
-                let _ = chat2.update(cx, |c, cx| {
+                chat2.update(cx, |c, cx| {
                     c.push(ChatMessage::Agent { text }, cx);
                     c.set_running(false, cx);
                 });
@@ -155,10 +155,9 @@ pub fn open(
     host.read(cx).refresh_tools();
     let _ = registry.bind_keys(None, cx);
     #[cfg(unix)]
-    if let Some(path) = socket {
-        if let Err(e) = host.read(cx).listen(path) {
+    if let Some(path) = socket
+        && let Err(e) = host.read(cx).listen(path) {
             eprintln!("MCP socket: {e}");
         }
-    }
     (window, Gallery { shell, host, agents, changes, registry, project })
 }

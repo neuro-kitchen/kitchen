@@ -77,7 +77,7 @@ pub fn script_errors(path: &Path, language: Language, stderr: &str) -> Vec<(usiz
                 .filter_map(|l| {
                     l.split(", line ").nth(1)?.split(|c: char| !c.is_ascii_digit()).next()?.parse::<usize>().ok()
                 })
-                .last();
+                .next_back();
             if let Some(n) = line {
                 out.push((n, last));
             }

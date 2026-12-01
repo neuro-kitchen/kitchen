@@ -107,7 +107,7 @@ pub fn fit(source: &[f64], reference: &[f64]) -> Result<Alignment, SyncError> {
     // one side shifts the pairs after it: those intervals disagree and are left out)
     let paired = |i: usize| {
         let j = i as isize + shift;
-        (j >= 0 && (j as usize) < reference.len()).then(|| j as usize)
+        (j >= 0 && (j as usize) < reference.len()).then_some(j as usize)
     };
     let mut pairs = Vec::new();
     for i in 0..source.len() - 1 {

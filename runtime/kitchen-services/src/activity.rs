@@ -90,7 +90,7 @@ pub fn generation() -> u64 {
 /// `a`, done for the person working now (unless it says).
 fn for_now(mut a: Entry) -> Entry {
     if a.by.is_empty() {
-        a.by = crate::people::who().into();
+        a.by = crate::people::who();
     }
     a
 }
@@ -164,10 +164,10 @@ pub fn command(
             start: t,
             end: t,
             lane: actor.lane().into(),
-            kind: if group.is_empty() { "Commands".into() } else { String::from(group.to_string()) },
-            title: title.to_string().into(),
-            detail: detail.join("  ").into(),
-            source: source.into(),
+            kind: if group.is_empty() { "Commands".into() } else { group.to_string() },
+            title: title.to_string(),
+            detail: detail.join("  "),
+            source,
             assets: Vec::new(),
             by,
         })
@@ -180,12 +180,7 @@ pub fn focus(workspace: &str) {
     with(|l| l.workspace = name.clone());
     open(
         "focus",
-        Entry {
-            lane: "Focus".into(),
-            kind: String::from(name.clone()),
-            title: format!("In {name}").into(),
-            ..Default::default()
-        },
+        Entry { lane: "Focus".into(), kind: name.clone(), title: format!("In {name}"), ..Default::default() },
     );
 }
 
@@ -195,8 +190,8 @@ pub fn job_started(id: u64, kind: &str, name: &str) {
         format!("job-{id}"),
         Entry {
             lane: "Jobs".into(),
-            kind: kind.to_string().into(),
-            title: name.to_string().into(),
+            kind: kind.to_string(),
+            title: name.to_string(),
             source: "job".into(),
             ..Default::default()
         },
@@ -213,13 +208,13 @@ pub fn job_ended(id: u64) {
 pub fn produced(title: &str, assets: Vec<String>) {
     let t = now();
     with(|l| match l.items.iter_mut().rev().find(|a| a.title == title) {
-        Some(a) => a.assets.extend(assets.into_iter()),
+        Some(a) => a.assets.extend(assets),
         None => l.items.push(for_now(Entry {
             start: t,
             end: t,
             lane: Actor::Person.lane().into(),
             kind: "Output".into(),
-            title: title.to_string().into(),
+            title: title.to_string(),
             assets: assets.into_iter().collect(),
             ..Default::default()
         })),
