@@ -6,6 +6,35 @@ All notable changes to kitchen are written here. The format follows
 
 ## [Unreleased]
 
+## [0.0.13] - 2026-12-01
+
+### Added
+
+- **The shared start page** (`kitchen-web` `web/start/`): the app's mark and name, then Drawing,
+  Threads, Compute and the app's download with its progress, for every app's web build. The app
+  gives `app.json` (name, mark, colours, font, its files); the download starts at once and the
+  checks run beside it; Skip stops waiting on a check that hangs (a WebGPU adapter request).
+  `web/start/stage.sh` copies the page into an app's build, writes `.br` and `.gz` beside every
+  `.wasm` and `.js` and fills the module's sizes in; on a host that sends files as they are
+  (GitHub Pages, a plain file server) the page fetches the `.gz` and inflates it, so the app
+  travels compressed everywhere.
+- **`kitchen_downloads::programs`**: released programs an app installs and finds (`ReleasedProgram`:
+  the app, its data folder's variable, the release's base URL; install checked against the
+  manifest's SHA-256 and size; locate next to the app, then the installed one), shared by
+  dsp-kitchen's sorters and lucem's plugins.
+- **DiffView** (kitchen-ui): split (side-by-side) mode, word-level spans on changed lines, the
+  Patience algorithm for code (`Diff::code`, `DiffAlgorithm`), a snapshot timeline
+  (`SnapshotRef`), and review comments on lines (`DiffComment`, `DiffLineAnchor`); gallery page
+  and tests.
+- **Recipes** (kitchen-pipeline): `RecipeEntry` gains `version` and `labels` (shown as `v1` and
+  chips; `RecipeEntry::new`, `.version()`, `.labels()`); a card drags onto the canvas;
+  `PipelineHost::recipes_place` shows where the person's library is.
+
+### Changed
+
+- `RecipeEntry` has two more fields: build it with `RecipeEntry::new(...)`.
+- clippy 1.100's suggestions applied (no behaviour change).
+
 ## [0.0.12] - 2026-12-01
 
 ### Added

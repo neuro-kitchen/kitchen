@@ -4900,7 +4900,7 @@ checksum = "e2db585e1d738fc771bf08a151420d3ed193d9d895a36df7f6f8a9456b911ddc"
 
 [[package]]
 name = "kitchen-chat"
-version = "0.0.12"
+version = "0.0.13"
 dependencies = [
  "agent-client-protocol",
  "async-channel",
@@ -4916,7 +4916,7 @@ dependencies = [
 
 [[package]]
 name = "kitchen-client"
-version = "0.0.12"
+version = "0.0.13"
 dependencies = [
  "jiff 1.0.3",
  "kitchen-contract",
@@ -4928,7 +4928,7 @@ dependencies = [
 
 [[package]]
 name = "kitchen-contract"
-version = "0.0.12"
+version = "0.0.13"
 dependencies = [
  "schemars 1.2.3",
  "serde",
@@ -4939,7 +4939,7 @@ dependencies = [
 
 [[package]]
 name = "kitchen-downloads"
-version = "0.0.12"
+version = "0.0.13"
 dependencies = [
  "flate2",
  "serde",
@@ -4951,7 +4951,7 @@ dependencies = [
 
 [[package]]
 name = "kitchen-editor"
-version = "0.0.12"
+version = "0.0.13"
 dependencies = [
  "anyhow",
  "gpui-kit",
@@ -4965,7 +4965,7 @@ dependencies = [
 
 [[package]]
 name = "kitchen-engine"
-version = "0.0.12"
+version = "0.0.13"
 dependencies = [
  "kitchen-contract",
  "serde",
@@ -4975,7 +4975,7 @@ dependencies = [
 
 [[package]]
 name = "kitchen-network"
-version = "0.0.12"
+version = "0.0.13"
 dependencies = [
  "getrandom 0.2.17",
  "getrandom 0.4.3",
@@ -4994,7 +4994,7 @@ dependencies = [
 
 [[package]]
 name = "kitchen-pipeline"
-version = "0.0.12"
+version = "0.0.13"
 dependencies = [
  "gpui-kit",
  "kitchen-contract",
@@ -5008,7 +5008,7 @@ dependencies = [
 
 [[package]]
 name = "kitchen-scripts"
-version = "0.0.12"
+version = "0.0.13"
 dependencies = [
  "kitchen-contract",
  "kitchen-engine",
@@ -5020,7 +5020,7 @@ dependencies = [
 
 [[package]]
 name = "kitchen-server"
-version = "0.0.12"
+version = "0.0.13"
 dependencies = [
  "bytes",
  "getrandom 0.4.3",
@@ -5047,7 +5047,7 @@ dependencies = [
 
 [[package]]
 name = "kitchen-services"
-version = "0.0.12"
+version = "0.0.13"
 dependencies = [
  "serde",
  "serde_json",
@@ -5056,7 +5056,7 @@ dependencies = [
 
 [[package]]
 name = "kitchen-shell"
-version = "0.0.12"
+version = "0.0.13"
 dependencies = [
  "gpui-kit",
  "jiff 1.0.3",
@@ -5075,7 +5075,7 @@ dependencies = [
 
 [[package]]
 name = "kitchen-store"
-version = "0.0.12"
+version = "0.0.13"
 dependencies = [
  "kitchen-contract",
  "serde",
@@ -5087,7 +5087,7 @@ dependencies = [
 
 [[package]]
 name = "kitchen-table"
-version = "0.0.12"
+version = "0.0.13"
 dependencies = [
  "arrow",
  "bytes",
@@ -5101,7 +5101,7 @@ dependencies = [
 
 [[package]]
 name = "kitchen-tools"
-version = "0.0.12"
+version = "0.0.13"
 dependencies = [
  "kitchen-contract",
  "kitchen-downloads",
@@ -5111,7 +5111,7 @@ dependencies = [
 
 [[package]]
 name = "kitchen-ui"
-version = "0.0.12"
+version = "0.0.13"
 dependencies = [
  "gpui-kit",
  "jiff 1.0.3",
@@ -5123,7 +5123,7 @@ dependencies = [
 
 [[package]]
 name = "kitchen-views"
-version = "0.0.12"
+version = "0.0.13"
 dependencies = [
  "gpui-kit",
  "image",
@@ -5136,7 +5136,7 @@ dependencies = [
 
 [[package]]
 name = "kitchen-web"
-version = "0.0.12"
+version = "0.0.13"
 dependencies = [
  "futures-channel",
  "futures-util",
@@ -5155,7 +5155,7 @@ dependencies = [
 
 [[package]]
 name = "kitchen-wire"
-version = "0.0.12"
+version = "0.0.13"
 dependencies = [
  "kitchen-client",
  "kitchen-contract",
