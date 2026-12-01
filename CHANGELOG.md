@@ -6,6 +6,8 @@ All notable changes to kitchen are written here. The format follows
 
 ## [Unreleased]
 
+## [0.0.11] - 2026-12-01
+
 ### Added
 
 - **The Pipeline workspace takes what dsp-kitchen's canvas had** (dsp-kitchen plan 50, batch K1),
