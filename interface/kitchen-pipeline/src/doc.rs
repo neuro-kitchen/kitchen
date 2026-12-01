@@ -110,6 +110,34 @@ pub struct RecipeEntry {
     pub summary: SharedString,
     /// Where it comes from.
     pub origin: RecipeOrigin,
+    /// Its version (`v1`), shown beside where it comes from; 0 when it has none.
+    pub version: u32,
+    /// Its labels (`filter`, `ephys`), shown as chips.
+    pub labels: Vec<SharedString>,
+}
+
+impl RecipeEntry {
+    /// A recipe with no version and no labels.
+    pub fn new(
+        op: impl Into<String>,
+        title: impl Into<SharedString>,
+        summary: impl Into<SharedString>,
+        origin: RecipeOrigin,
+    ) -> Self {
+        Self { op: op.into(), title: title.into(), summary: summary.into(), origin, version: 0, labels: Vec::new() }
+    }
+
+    /// With its version.
+    pub fn version(mut self, version: u32) -> Self {
+        self.version = version;
+        self
+    }
+
+    /// With its labels.
+    pub fn labels(mut self, labels: impl IntoIterator<Item = impl Into<SharedString>>) -> Self {
+        self.labels = labels.into_iter().map(Into::into).collect();
+        self
+    }
 }
 
 /// A named set of parameter values for one operation ("Spikes", "LFP"), offered in the inspector
@@ -231,6 +259,12 @@ pub trait PipelineHost: 'static {
     /// the pane says how to make one.
     fn recipes(&self, _cx: &App) -> Vec<RecipeEntry> {
         Vec::new()
+    }
+
+    /// Where the person's library of recipes is kept (`~/.local/share/app/recipes`), shown under
+    /// the Recipes pane. None: not shown.
+    fn recipes_place(&self, _cx: &App) -> Option<SharedString> {
+        None
     }
 
     /// Named parameter sets of operation `op`, offered in the inspector.
