@@ -6,6 +6,9 @@ members = [
     # ---- data/: the waist (types, ops, results, pipelines); depends on nothing of ours ----
     # The contract as Rust types: types, ops, results and run records, pipelines and their check
     "data/kitchen-contract",
+    # One table for every app: Arrow arrays with each column's role, unit and label; the table
+    # view, row order, Parquet; arrow kernels everywhere (wasm too), Polars on native
+    "data/kitchen-table",
 
     # ---- runtime/: one back end for every app ----
     # The engine: runs a checked pipeline over the data each app walks, piece by piece
@@ -96,6 +99,16 @@ kitchen-shell = { path = "interface/kitchen-shell", version = "0.0.11" }
 kitchen-editor = { path = "interface/kitchen-editor", version = "0.0.11" }
 kitchen-pipeline = { path = "interface/kitchen-pipeline", version = "0.0.11" }
 kitchen-contract = { path = "data/kitchen-contract", version = "0.0.11" }
+kitchen-table = { path = "data/kitchen-table", version = "0.0.11" }
+# Tables (kitchen-table): Arrow arrays and their compute kernels, Parquet. Default features off:
+# kitchen-table names what it uses. Parquet's codecs here are pure Rust (they build for wasm32);
+# kitchen-table adds zstd (C) off wasm.
+arrow = { version = "60.2.0", default-features = false }
+parquet = { version = "60.2.0", default-features = false, features = ["arrow", "snap", "brotli", "flate2-zlib-rs", "lz4", "simdutf8"] }
+# Polars (kitchen-table's `polars` feature, native only), as lucem, garnish and dsp-kitchen use it;
+# polars-arrow for its C Data Interface (Arrow <-> Polars)
+polars = { version = "0.55.2", default-features = false, features = ["lazy", "fmt", "parquet", "dtype-slim"] }
+polars-arrow = { version = "0.55.2", default-features = false }
 kitchen-engine = { path = "runtime/kitchen-engine", version = "0.0.11" }
 kitchen-scripts = { path = "runtime/kitchen-scripts", version = "0.0.11" }
 # The Agent Client Protocol (official Rust SDK): the chat's agent, started by the app

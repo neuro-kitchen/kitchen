@@ -85,6 +85,10 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: browser
+      # kitchen-table builds for the browser without Polars (its arrow engine, Parquet's pure-Rust
+      # codecs)
+      - name: kitchen-table for wasm32
+        run: cargo check -p kitchen-table --target wasm32-unknown-unknown
       # The CLI's version must be the wasm-bindgen crate's (Cargo.lock)
       - name: wasm-bindgen-cli
         run: |

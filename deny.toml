@@ -19,6 +19,14 @@ ignore = [
     # nightly; kitchen builds on stable. The fixed 5.1.0 is outside spake2 0.4's `^4`, and 4.2.0
     # is yanked. Remove when a stable spake2 takes curve25519-dalek 5.1.
     { id = "RUSTSEC-2026-0620", reason = "AVX-512 backend is nightly-only in 4.1.3; kitchen builds on stable" },
+    # quick-xml 0.39 (quadratic time on a start tag with many attributes; unbounded namespace
+    # declarations in NsReader): reached only through Polars' object_store (cloud storage), which
+    # Polars 0.55 compiles in with `parquet`, behind kitchen-table's optional `polars` feature;
+    # kitchen parses no XML with it (kitchen-table reads Parquet through arrow-rs). object_store
+    # 0.13 pins quick-xml 0.39 and Polars 0.55.2 (the newest) takes object_store 0.13: remove these
+    # when Polars moves on. lucem and dsp-kitchen ignore the same two.
+    { id = "RUSTSEC-2026-0194", reason = "only via Polars' object_store (kitchen-table's optional polars feature); no fixed version reachable yet" },
+    { id = "RUSTSEC-2026-0195", reason = "only via Polars' object_store (kitchen-table's optional polars feature); no fixed version reachable yet" },
 ]
 
 [licenses]

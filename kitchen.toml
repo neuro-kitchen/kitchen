@@ -10,8 +10,8 @@ license = "MIT OR Apache-2.0"
 
 [[layers]]
 name = "data"
-# data/: types, ops, results, pipelines; depends on nothing of ours
-crates = ["kitchen-contract"]
+# data/: types, ops, results, pipelines; tables; depends on nothing of ours
+crates = ["kitchen-contract", "kitchen-table"]
 
 [[layers]]
 name = "runtime"
