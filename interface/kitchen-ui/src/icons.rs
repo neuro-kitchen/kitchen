@@ -75,7 +75,8 @@ mod frame_icons {
         pub FrameIcons,
         [Map, Table, ListChecks, Split, Workflow, CodeXml, PanelsTopLeft, SunMoon, House, Monitor, Download, Clock, FolderUp, FileSpreadsheet, FileImage, FileCode,
          // The Pipeline workspace (kitchen-pipeline) and the table (kitchen-ui's table)
-         LogIn, LogOut, Copy, Trash, Eye, EyeOff, ZoomIn, ZoomOut, Maximize, Grip, MousePointer2, Hand, Play, Package, PanelRight, Unlink, RotateCcw, Undo2, Redo2, TriangleAlert, ChevronUp, FilePlus, FileText, Save, SquareTerminal, ExternalLink, GitCompare, Folder, PanelLeft, Check]
+         LogIn, LogOut, Copy, Trash, Eye, EyeOff, ZoomIn, ZoomOut, Maximize, Grip, MousePointer2, Hand, Play, Package, PanelRight, Unlink, RotateCcw, Undo2, Redo2, TriangleAlert, ChevronUp, FilePlus, FileText, Save, SquareTerminal, ExternalLink, GitCompare, Folder, PanelLeft, Check,
+         Layers, BookOpen, Cpu, PanelTop, PanelBottom, ChevronRight, ChevronDown]
     );
 }
 
