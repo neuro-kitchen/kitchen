@@ -13,13 +13,13 @@ export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-2}"
 
 declare -A CRATES=(
   [A]="kitchen-contract kitchen-engine kitchen-scripts kitchen-store kitchen-services kitchen-client kitchen-wire kitchen-server kitchen-web kitchen-tools kitchen-network kitchen-downloads"
-  [B]="kitchen-ui kitchen-views kitchen-shell kitchen-editor kitchen-chat"
+  [B]="kitchen-ui kitchen-views kitchen-shell kitchen-editor kitchen-pipeline kitchen-chat"
 )
 # Compute's stages (the CPU backend, the GPU) run in neuro-kitchen/kitchen-compute
 declare -A FEATURES=([A]="" [B]="")
 declare -A WHAT=(
   [A]="no GUI: contract, engine, scripts, store, services, client, wire, server, web, tools, network, downloads"
-  [B]="GUI: theme, views, frame, code, agent (needs the GPUI system libraries on Linux)"
+  [B]="GUI: theme, views, frame, code, pipeline, agent (needs the GPUI system libraries on Linux)"
 )
 
 stages=("$@")

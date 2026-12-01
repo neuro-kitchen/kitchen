@@ -12,7 +12,7 @@
 //! - **Results, lineage, export** are the store's ([`Workspace`]).
 
 use std::collections::{BTreeMap, HashMap};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, RwLock};
@@ -23,7 +23,10 @@ use kitchen_contract::{
 };
 use kitchen_store::Workspace;
 
-use crate::calls::{Answer, Caller, OpsFilter, Request, ResultsFilter, RunState, RuntimeError, Source, Target};
+use crate::calls::{
+    Answer, Caller, OpsFilter, PreviewOutput, Request, ResultsFilter, RunState, RuntimeError, Source, SourceEntry,
+    Target,
+};
 use crate::runtime::{Reply, Runtime};
 
 /// Stops a run from another thread, between pieces.
@@ -76,6 +79,72 @@ pub struct Produced {
 pub trait Runner: Send + Sync {
     /// Runs `job`; what it wrote.
     fn run(&self, job: &Job, cancel: &Cancel, progress: &mut dyn FnMut(usize, usize)) -> Result<Vec<Produced>, String>;
+
+    /// What `folder` holds that the app reads (`sources`): paths relative to it.
+    fn sources(&self, folder: &Path) -> Result<Vec<SourceEntry>, RuntimeError> {
+        let _ = folder;
+        Ok(Vec::new())
+    }
+
+    /// The app's description of the source at `path` (`source.describe`).
+    fn describe(&self, path: &Path) -> Result<serde_json::Value, RuntimeError> {
+        let _ = path;
+        Err(RuntimeError::Unsupported("this app does not describe its sources".into()))
+    }
+
+    /// A region of one of the source's arrays (`source.range`): its element type and elements,
+    /// little-endian, in C order.
+    fn source_range(
+        &self,
+        path: &Path,
+        array: &str,
+        start: &[u64],
+        size: &[u64],
+    ) -> Result<(String, Vec<u8>), RuntimeError> {
+        let _ = (path, array, start, size);
+        Err(RuntimeError::Unsupported("this app does not read its sources by range".into()))
+    }
+
+    /// `target` on one piece of its sources (`inputs`: source name → file or folder), not stored.
+    fn preview(
+        &self,
+        target: &Target,
+        inputs: &BTreeMap<String, PathBuf>,
+        start: &[u64],
+        size: &[u64],
+        options: &BTreeMap<String, serde_json::Value>,
+    ) -> Result<Vec<PreviewOutput>, RuntimeError> {
+        let _ = (target, inputs, start, size, options);
+        Err(RuntimeError::Unsupported("this app does not preview".into()))
+    }
+
+    /// One of the app's own calls (`app.call`).
+    fn app_call(
+        &self,
+        folder: &Path,
+        method: &str,
+        body: serde_json::Value,
+    ) -> Result<serde_json::Value, RuntimeError> {
+        let _ = (folder, body);
+        Err(RuntimeError::Unsupported(format!("this app has no call {method}")))
+    }
+}
+
+/// `path` inside `folder`: a relative path without `..`, or an absolute one under it; anything
+/// else is refused (a caller reads only what the runtime's folder holds).
+pub fn inside(folder: &Path, path: &Path) -> Result<PathBuf, RuntimeError> {
+    use std::path::Component;
+    let refused = || RuntimeError::Forbidden(format!("{} is outside the runtime's folder", path.display()));
+    if path.components().any(|c| matches!(c, Component::ParentDir)) {
+        return Err(refused());
+    }
+    let full = if path.is_absolute() { path.to_path_buf() } else { folder.join(path) };
+    // A link inside the folder must not lead out of it
+    let full = full.canonicalize().unwrap_or(full);
+    if !full.starts_with(folder) {
+        return Err(refused());
+    }
+    Ok(full)
 }
 
 struct Entry {
@@ -88,6 +157,8 @@ type Work = Box<dyn FnOnce() + Send>;
 /// The in-process runtime of one app.
 pub struct Local {
     app: String,
+    /// The folder it runs for: its sources, and its store in `.<app>/`.
+    folder: PathBuf,
     catalog: RwLock<Catalog>,
     store: Workspace,
     runner: Arc<dyn Runner>,
@@ -128,8 +199,10 @@ impl Local {
                 })
                 .map_err(|e| RuntimeError::Io(e.to_string()))?;
         }
+        let folder = folder.canonicalize().map_err(|e| RuntimeError::Io(format!("{}: {e}", folder.display())))?;
         Ok(Self {
             app: app.into(),
+            folder,
             catalog: RwLock::new(catalog),
             store,
             runner,
@@ -489,6 +562,65 @@ impl Runtime for Local {
                 Ok(Answer::Done)
             }
             Request::Lineage { id } => Ok(Answer::Lineage { runs: self.store.lineage(&id).map_err(io)? }),
+            Request::Sources => Ok(Answer::Sources { sources: self.runner.sources(&self.folder)? }),
+            Request::SourceDescribe { path } => {
+                let path = inside(&self.folder, Path::new(&path))?;
+                Ok(Answer::Described { description: self.runner.describe(&path)? })
+            }
+            Request::SourceRange { path, array, start, size, compression } => {
+                if !["", "none", "lz4", "zstd"].contains(&compression.as_str()) {
+                    return Err(RuntimeError::Invalid(format!("compression {compression:?}: none, lz4 or zstd")));
+                }
+                if start.len() != size.len() {
+                    return Err(RuntimeError::Invalid("a region's start and size have one value per dimension".into()));
+                }
+                let elements: u64 = size.iter().product();
+                if elements.saturating_mul(8) > MAX_REGION_BYTES as u64 {
+                    return Err(RuntimeError::Invalid(format!("a region of {elements} elements: ask for tiles")));
+                }
+                let path = inside(&self.folder, Path::new(&path))?;
+                let (dtype, data) = self.runner.source_range(&path, &array, &start, &size)?;
+                Ok(Answer::Region { dtype, start, size, data, compression })
+            }
+            Request::Preview { target, filling, start, size, options } => {
+                let mut inputs = BTreeMap::new();
+                for (name, s) in filling {
+                    let p = match s {
+                        Source::Result { id } => {
+                            self.store.locate(&id).map_err(|e| RuntimeError::NotFound(e.to_string()))?
+                        }
+                        Source::Path { path, .. } => inside(&self.folder, &path)?,
+                    };
+                    inputs.insert(name, p);
+                }
+                Ok(Answer::Previewed { outputs: self.runner.preview(&target, &inputs, &start, &size, &options)? })
+            }
+            Request::AppCall { method, body } => {
+                Ok(Answer::AppAnswer { body: self.runner.app_call(&self.folder, &method, body)? })
+            }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_source_path_stays_inside_the_folder() {
+        let dir = std::env::temp_dir().join(format!("kitchen-inside-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("slides")).unwrap();
+        let dir = dir.canonicalize().unwrap();
+        assert_eq!(inside(&dir, Path::new("slides/a.zarr")).unwrap(), dir.join("slides/a.zarr"));
+        assert_eq!(inside(&dir, &dir.join("slides")).unwrap(), dir.join("slides"));
+        for bad in ["../etc/passwd", "slides/../../x", "/etc/passwd"] {
+            assert!(matches!(inside(&dir, Path::new(bad)), Err(RuntimeError::Forbidden(_))), "{bad}");
+        }
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink("/etc", dir.join("out")).unwrap();
+            assert!(inside(&dir, Path::new("out/passwd")).is_err(), "a link leading out is refused");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

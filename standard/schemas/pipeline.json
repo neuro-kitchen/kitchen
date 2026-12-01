@@ -19,6 +19,39 @@
       "pattern": "^[A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+)?$",
       "type": "string"
     },
+    "Layout": {
+      "additionalProperties": false,
+      "description": "Where an editor draws a pipeline's sources and outputs, by name (canvas units).",
+      "properties": {
+        "outputs": {
+          "additionalProperties": {
+            "items": {
+              "format": "float",
+              "type": "number"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "type": "array"
+          },
+          "description": "Each output's place.",
+          "type": "object"
+        },
+        "sources": {
+          "additionalProperties": {
+            "items": {
+              "format": "float",
+              "type": "number"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "type": "array"
+          },
+          "description": "Each source's place.",
+          "type": "object"
+        }
+      },
+      "type": "object"
+    },
     "Node": {
       "additionalProperties": false,
       "description": "One op in the pipeline.",
@@ -108,6 +141,10 @@
         "$ref": "#/$defs/Edge"
       },
       "type": "array"
+    },
+    "layout": {
+      "$ref": "#/$defs/Layout",
+      "description": "Where an editor draws the sources and outputs (nodes carry their own [`Node::at`]); the\nrun ignores it."
     },
     "nodes": {
       "additionalProperties": {

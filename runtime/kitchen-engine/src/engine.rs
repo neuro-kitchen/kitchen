@@ -112,6 +112,21 @@ impl<D: Domain> Engine<D> {
         graph.check(&self.catalog).map_err(PipelineError::Invalid)
     }
 
+    /// The margin `graph`'s sources are read with on `domain`: each op's own at its parameters
+    /// ([`Operation::margin`]), added along each path to an output. A view makes its preview's
+    /// piece with it.
+    pub fn margin(&self, graph: &Graph, domain: &D) -> Result<crate::types::Context> {
+        let plan = self.check(graph)?;
+        Ok(self.plan_margin(&plan, domain))
+    }
+
+    fn plan_margin(&self, plan: &Plan, domain: &D) -> crate::types::Context {
+        plan.margin_with(|_, op, params| match self.ops.get(op) {
+            Some(o) => o.margin(params, domain),
+            None => self.catalog.get(op).map(|s| s.margin).unwrap_or_default(),
+        })
+    }
+
     /// Runs `graph` over `domain`, writing its outputs; `progress` after each piece.
     pub fn run(
         &self,
@@ -122,7 +137,8 @@ impl<D: Domain> Engine<D> {
     ) -> Result<RunReport> {
         let started = Instant::now();
         let plan = self.check(graph)?;
-        let pieces = domain.pieces(graph, plan.margin)?;
+        let margin = self.plan_margin(&plan, domain);
+        let pieces = domain.pieces(graph, margin)?;
         let mut report = RunReport { scripts: self.scripts(&plan), ..Default::default() };
         for piece in &pieces {
             if cancel.is_cancelled() {
@@ -373,6 +389,46 @@ mod tests {
         let piece = windows(40, 10, Context::time(3, 0))[2];
         let p = e.preview(&graph(), &line, &piece).unwrap();
         assert_eq!(p["out"], whole(&data, 2.0)[20..30]);
+    }
+
+    /// A moving sum whose reach is its parameter `k`.
+    struct Reach(OpSpec);
+
+    impl Operation<Line> for Reach {
+        fn spec(&self) -> &OpSpec {
+            &self.0
+        }
+        fn margin(&self, params: &BTreeMap<String, ParamValue>, _: &Line) -> Context {
+            Context::time(params["k"].as_f64().unwrap() as usize, 0)
+        }
+        fn run(&self, mut call: Call<'_, Line>) -> std::result::Result<BTreeMap<String, Vec<f64>>, String> {
+            let k = call.number("k")? as usize;
+            let x = call.take("x")?;
+            let y = (0..x.len()).map(|i| x[i.saturating_sub(k)..=i].iter().sum()).collect();
+            Ok(BTreeMap::from([("y".to_string(), y)]))
+        }
+    }
+
+    #[test]
+    fn an_op_whose_margin_follows_its_parameters_has_no_seams() {
+        let data: Vec<f64> = (0..100).map(|i| (i * 7 % 13) as f64).collect();
+        let mut line = Line { data: data.clone(), window: 16, out: BTreeMap::new(), reads: 0 };
+        let mut e = Engine::new(&line);
+        // Declares no margin: only the op knows its reach
+        let spec = OpSpec::new("reach", "Reach")
+            .input(PortSpec::new("x", "signal"))
+            .output(PortSpec::new("y", "signal"))
+            .param(ParamSpec::integer("k", 1));
+        e.add(Reach(spec)).unwrap();
+        let mut g = Graph::new("line");
+        g.sources.insert("raw".into(), PortType::new("signal"));
+        g.nodes.insert("r".into(), Node::new("reach").with("k", ParamValue::Integer(5)));
+        g.connect("raw".parse().unwrap(), "r.x".parse().unwrap());
+        g.outputs.insert("out".into(), "r.y".parse().unwrap());
+        assert_eq!(e.margin(&g, &line).unwrap(), Context::time(5, 0));
+        e.run(&g, &mut line, &Cancel::new(), &mut |_| {}).unwrap();
+        let whole: Vec<f64> = (0..100usize).map(|i| data[i.saturating_sub(5)..=i].iter().sum()).collect();
+        assert_eq!(line.out["out"], whole);
     }
 
     #[test]

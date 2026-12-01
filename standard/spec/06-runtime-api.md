@@ -25,7 +25,14 @@ stdio (tools, tests).*
 | `result.range` | the same, and a region (a start and a size along each dimension; a tile, a window) | that region's elements, little-endian in C order; never the whole result |
 | `result.export` | a result ID, a path | the file written there, its run record beside it |
 | `lineage` | a result ID | the runs and results it came from, back to the sources |
+| `sources` | — | what the runtime's folder holds that its app reads: paths (relative to the folder), types, formats (a viewer's file list) |
+| `source.describe` | a source's path | the app's description of it, as the app's JSON (lucem: an image's levels, channels, pixel size) |
+| `source.range` | a source's path, one of its arrays as the app names them, a region | that region's elements, as `result.range`; the app reads its own formats (an OME-Zarr, a TIFF), so a source is read without being kept |
+| `app.call` | a method, a JSON body | the app's JSON: an app's own calls, for what the contract does not say yet (lucem's histology service); they need a caller that may control |
 | `offers` / `pin` | a screen | what it offers; pin an op there as a command |
+
+Paths a caller gives (`sources`, `source.*`, a `preview`'s filling) are inside the runtime's
+folder: a path with `..`, an absolute one outside it, or a link that leads out is refused.
 
 Errors say what to do: "this pipeline uses `script:boost`, which fails its check at line 12;
 open it in Code", or "`convert:nwb` is not an op of dsp-kitchen; run this as a chain on the

@@ -40,6 +40,13 @@ pub trait Operation<D: Domain> {
     /// What it is.
     fn spec(&self) -> &OpSpec;
 
+    /// How far it looks beyond its piece with these `params` on `domain` (a blur's sigma, a
+    /// pyramid level's scale); by default the margin its description declares.
+    fn margin(&self, params: &BTreeMap<String, ParamValue>, domain: &D) -> crate::types::Context {
+        let _ = (params, domain);
+        self.spec().margin
+    }
+
     /// Runs it on one piece; returns every declared output, by port name. Its data covers the
     /// piece and the context read around it, as its inputs did.
     fn run(&self, call: Call<'_, D>) -> Result<BTreeMap<String, D::Data>, String>;

@@ -173,6 +173,29 @@ pub struct Pipeline {
     pub edges: Vec<Edge>,
     /// What is written, by name: an output port of a node (or a source, written as read).
     pub outputs: BTreeMap<String, Endpoint>,
+    /// Where an editor draws the sources and outputs (nodes carry their own [`Node::at`]); the
+    /// run ignores it.
+    #[serde(default, skip_serializing_if = "Layout::is_empty")]
+    pub layout: Layout,
+}
+
+/// Where an editor draws a pipeline's sources and outputs, by name (canvas units).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Layout {
+    /// Each source's place.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub sources: BTreeMap<String, [f32; 2]>,
+    /// Each output's place.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub outputs: BTreeMap<String, [f32; 2]>,
+}
+
+impl Layout {
+    /// Nothing placed.
+    pub fn is_empty(&self) -> bool {
+        self.sources.is_empty() && self.outputs.is_empty()
+    }
 }
 
 /// Something wrong with a graph, and where.
@@ -228,6 +251,38 @@ pub struct Plan {
     pub readers: BTreeMap<Endpoint, usize>,
 }
 
+impl Plan {
+    /// The margin the sources must be read with when each node's own margin is `own(node, op,
+    /// params)`: from the outputs back, each node adds its own to what its readers need; two
+    /// branches take the larger. A check fills [`Plan::margin`] with the ops' declared margins; an
+    /// engine whose ops look further at some parameters (a blur's sigma) asks them here.
+    pub fn margin_with(&self, own: impl Fn(&str, &str, &BTreeMap<String, ParamValue>) -> Margin) -> Margin {
+        let none = BTreeMap::new();
+        let mut need_out: BTreeMap<String, Margin> = BTreeMap::new();
+        let mut at_sources = Margin::NONE;
+        for id in self.order.iter().rev() {
+            let mine = match self.forwards.contains_key(id) {
+                true => Margin::NONE,
+                false => own(id, &self.ops[id], self.params.get(id).unwrap_or(&none)),
+            };
+            let need_in = mine.then(need_out.get(id).copied().unwrap_or_default());
+            let feeds: Vec<&Endpoint> = match self.forwards.get(id) {
+                Some(f) => f.values().collect(),
+                None => self.inputs.get(id).map(|i| i.values().collect()).unwrap_or_default(),
+            };
+            for f in feeds {
+                if f.port.is_none() {
+                    at_sources = at_sources.max(need_in);
+                } else {
+                    let e = need_out.entry(f.node.clone()).or_default();
+                    *e = e.max(need_in);
+                }
+            }
+        }
+        at_sources
+    }
+}
+
 impl Pipeline {
     /// An empty pipeline of `app`.
     pub fn new(app: impl Into<String>) -> Self {
@@ -238,6 +293,7 @@ impl Pipeline {
             nodes: BTreeMap::new(),
             edges: Vec::new(),
             outputs: BTreeMap::new(),
+            layout: Layout::default(),
         }
     }
 
@@ -442,34 +498,10 @@ impl Pipeline {
             read(e, &mut readers, &mut sources);
         }
 
-        // Margin: from the outputs back, each node adds its own to what its readers need
-        let mut need_out: BTreeMap<String, Margin> = BTreeMap::new();
-        let mut at_sources = Margin::NONE;
-        for id in order.iter().rev() {
-            let own = if forwards.contains_key(id) {
-                Margin::NONE
-            } else {
-                catalog.get(&self.nodes[id].op).map(|s| s.margin).unwrap_or_default()
-            };
-            let need_in = own.then(need_out.get(id).copied().unwrap_or_default());
-            let feeds: Vec<&Endpoint> = match forwards.get(id) {
-                Some(f) => f.values().collect(),
-                None => inputs.get(id).map(|i| i.values().collect()).unwrap_or_default(),
-            };
-            for f in feeds {
-                if f.port.is_none() {
-                    at_sources = at_sources.max(need_in);
-                } else {
-                    let e = need_out.entry(f.node.clone()).or_default();
-                    *e = e.max(need_in);
-                }
-            }
-        }
-
         let inputs = order.iter().map(|id| (id.clone(), inputs.remove(id).unwrap_or_default())).collect();
         let params = order.iter().filter_map(|id| params.remove(id).map(|p| (id.clone(), p))).collect();
         let ops = order.iter().filter_map(|id| ops.remove(id).map(|o| (id.clone(), o))).collect();
-        Ok(Plan {
+        let mut plan = Plan {
             order,
             ops,
             inputs,
@@ -477,9 +509,11 @@ impl Pipeline {
             forwards,
             sources,
             outputs: self.outputs.clone(),
-            margin: at_sources,
+            margin: Margin::NONE,
             readers,
-        })
+        };
+        plan.margin = plan.margin_with(|_, op, _| catalog.get(op).map(|s| s.margin).unwrap_or_default());
+        Ok(plan)
     }
 }
 
@@ -556,6 +590,19 @@ mod tests {
         assert_eq!(plan.readers[&e("otsu.mask")], 2, "and, and the mask output");
         assert_eq!(plan.sources, BTreeSet::from(["nuclei".to_string()]));
         assert!(!plan.inputs["and"].contains_key("b"), "an optional input may stay open");
+    }
+
+    #[test]
+    fn a_margin_can_follow_the_parameters() {
+        let plan = graph().check(&catalog()).unwrap();
+        // A blur that looks 4 sigma around, otsu its declared 1
+        let m = plan.margin_with(|_, op, params| match op {
+            "blur" => Margin::around((4.0 * params["sigma"].as_f64().unwrap()).ceil() as usize, 2),
+            _ => catalog().get(op).unwrap().margin,
+        });
+        assert_eq!(m, Margin::around(13, 2), "blur 12 at sigma 3, then otsu 1");
+        let declared = plan.margin_with(|_, op, _| catalog().get(op).unwrap().margin);
+        assert_eq!(declared, plan.margin, "the check's margin is the declared one");
     }
 
     #[test]

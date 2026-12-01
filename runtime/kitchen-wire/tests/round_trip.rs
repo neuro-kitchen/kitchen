@@ -56,6 +56,7 @@ fn every_call_round_trips() {
         ),
     ]
     .into();
+    let (pipeline2, filling2) = (pipeline.clone(), filling.clone());
     let calls = vec![
         Request::Hello { contract: "0.1".into(), capabilities: vec!["recipes".into()] },
         Request::Types,
@@ -106,6 +107,27 @@ fn every_call_round_trips() {
             size: vec![1, 256, 256],
             compression: "lz4".into(),
         },
+        Request::Sources,
+        Request::SourceDescribe { path: "slides/a.ome.zarr".into() },
+        Request::SourceRange {
+            path: "slides/a.ome.zarr".into(),
+            array: "2/0".into(),
+            start: vec![0, 512, 1024],
+            size: vec![1, 256, 256],
+            compression: "".into(),
+        },
+        Request::Preview {
+            target: Target::Pipeline { pipeline: pipeline2 },
+            filling: filling2,
+            start: vec![0, 10, 20],
+            size: vec![1, 64, 64],
+            options: [("level".to_string(), serde_json::json!(2))].into(),
+        },
+        Request::AppCall {
+            method: "hist.apply".into(),
+            body: serde_json::json!({ "path": "a", "action": { "action": "export" } }),
+        },
+        Request::AppCall { method: "hist.summary".into(), body: serde_json::Value::Null },
     ];
     for call in calls {
         let bytes = encode_request(&caller, &call).encode_to_vec();
@@ -159,6 +181,33 @@ fn every_answer_round_trips() {
             size: vec![2, 3],
             data: (0..12).collect(),
             compression: "zstd".into(),
+        }),
+        Ok(Answer::Sources {
+            sources: vec![kitchen_client::SourceEntry {
+                path: "slides/a.ome.zarr".into(),
+                ty: Type::new("image"),
+                format: Format::parse("ome-zarr").unwrap(),
+            }],
+        }),
+        Ok(Answer::Described { description: serde_json::json!({ "levels": [{ "width": 4096 }] }) }),
+        Ok(Answer::AppAnswer { body: serde_json::json!({ "cells": 12 }) }),
+        Ok(Answer::Previewed {
+            outputs: vec![
+                kitchen_client::PreviewOutput {
+                    name: "cells".into(),
+                    ty: Type::new("labels"),
+                    dtype: "u32".into(),
+                    shape: vec![2, 2],
+                    data: (0..16).collect(),
+                },
+                kitchen_client::PreviewOutput {
+                    name: "smooth".into(),
+                    ty: Type::new("image"),
+                    dtype: "f32".into(),
+                    shape: vec![1, 1],
+                    data: vec![0, 0, 128, 63],
+                },
+            ],
         }),
         Err(RuntimeError::NotFound("no run x".into())),
         Err(RuntimeError::Invalid("bin_ms is at least 10".into())),

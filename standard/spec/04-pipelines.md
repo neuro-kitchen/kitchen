@@ -43,6 +43,10 @@ Before anything runs, every problem is reported at once:
 
 A checked pipeline gives the order to run (only what leads to an output), and the **margin** its
 sources must be read with: margins add up along the pipeline, the larger wins where branches meet.
+The check adds the ops' declared margins; an engine running the pipeline adds each op's margin at
+the parameters it runs with and on the data it walks (a blur of sigma 6 at a level of downsample 4
+looks 6 px around, not its default's 12), so a margin that follows the parameters needs nothing
+more in the pipeline.
 
 ## 4.3 Pieces: how data is walked
 

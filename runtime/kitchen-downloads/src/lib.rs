@@ -307,6 +307,10 @@ pub fn fetch(
             let len = f.metadata().map(|m| m.len()).unwrap_or(bytes);
             (Box::new(f), len)
         }
+        // A browser page downloads nothing itself (its server or the desktop app does)
+        #[cfg(target_family = "wasm")]
+        _ => return Err(format!("{url}: downloads need a computer (the desktop app or a server), not a browser page")),
+        #[cfg(not(target_family = "wasm"))]
         _ => {
             let resp = ureq::get(&url).call().map_err(|e| format!("{url}: {e}"))?;
             let total = resp

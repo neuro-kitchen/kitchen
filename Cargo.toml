@@ -44,6 +44,8 @@ members = [
     # The Code workspace: scripts that become commands and pipeline ops, change marks, an external
     # editor, completions
     "interface/kitchen-editor",
+    # The Pipeline workspace the apps share
+    "interface/kitchen-pipeline",
     # The agent workspace and the MCP host serving the registered commands
     "interface/kitchen-chat",
 
@@ -52,7 +54,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.0.10"
+version = "0.0.11"
 edition = "2024"
 rust-version = "1.95"
 authors = ["jesusdpa1"]
@@ -82,19 +84,20 @@ smallvec = "1.16.6"
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "tiff", "bmp"] }
 mp4 = "0.14.0"
 openh264 = "0.9.10"
-kitchen-ui = { path = "interface/kitchen-ui", version = "0.0.10" }
-kitchen-views = { path = "interface/kitchen-views", version = "0.0.10" }
+kitchen-ui = { path = "interface/kitchen-ui", version = "0.0.11" }
+kitchen-views = { path = "interface/kitchen-views", version = "0.0.11" }
 # Verified downloads (kitchen-downloads)
 sha2 = "0.11.2"
 ureq = "3.5.2"
 flate2 = "1.1.11"
 tar = "0.4.46"
-kitchen-downloads = { path = "runtime/kitchen-downloads", version = "0.0.10" }
-kitchen-shell = { path = "interface/kitchen-shell", version = "0.0.10" }
-kitchen-editor = { path = "interface/kitchen-editor", version = "0.0.10" }
-kitchen-contract = { path = "contract/kitchen-contract", version = "0.0.10" }
-kitchen-engine = { path = "runtime/kitchen-engine", version = "0.0.10" }
-kitchen-scripts = { path = "runtime/kitchen-scripts", version = "0.0.10" }
+kitchen-downloads = { path = "runtime/kitchen-downloads", version = "0.0.11" }
+kitchen-shell = { path = "interface/kitchen-shell", version = "0.0.11" }
+kitchen-editor = { path = "interface/kitchen-editor", version = "0.0.11" }
+kitchen-pipeline = { path = "interface/kitchen-pipeline", version = "0.0.11" }
+kitchen-contract = { path = "contract/kitchen-contract", version = "0.0.11" }
+kitchen-engine = { path = "runtime/kitchen-engine", version = "0.0.11" }
+kitchen-scripts = { path = "runtime/kitchen-scripts", version = "0.0.11" }
 # The Agent Client Protocol (official Rust SDK): the chat's agent, started by the app
 agent-client-protocol = "5.6.1"
 # The MCP host (official Rust SDK) and its runtime
@@ -115,7 +118,7 @@ rcgen = "0.14.10"
 spake2 = "0.4.0"
 hmac = "0.13.0"
 getrandom = "0.4.3"
-kitchen-network = { path = "runtime/kitchen-network", version = "0.0.10" }
+kitchen-network = { path = "runtime/kitchen-network", version = "0.0.11" }
 # The browser side (kitchen-web), as lucem and dsp-kitchen use them
 wasm-bindgen = "0.2.130"
 wasm-bindgen-futures = "0.4.80"
@@ -125,10 +128,10 @@ futures-channel = "0.3.34"
 futures-util = { version = "0.3.34", default-features = false, features = ["std", "async-await-macro"] }
 # Zarr (v2 and v3, sharded): stored results read by range (as dsp-kitchen reads its recordings)
 zarrs = { version = "0.23.14", default-features = false, features = ["blosc", "crc32c", "gzip", "sharding", "zstd", "filesystem"] }
-kitchen-store = { path = "runtime/kitchen-store", version = "0.0.10" }
-kitchen-services = { path = "runtime/kitchen-services", version = "0.0.10" }
-kitchen-client = { path = "runtime/kitchen-client", version = "0.0.10" }
-kitchen-wire = { path = "runtime/kitchen-wire", version = "0.0.10" }
+kitchen-store = { path = "runtime/kitchen-store", version = "0.0.11" }
+kitchen-services = { path = "runtime/kitchen-services", version = "0.0.11" }
+kitchen-client = { path = "runtime/kitchen-client", version = "0.0.11" }
+kitchen-wire = { path = "runtime/kitchen-wire", version = "0.0.11" }
 # The runtime API's server: WebTransport over HTTP/3 (as lucem-stream serves pages)
 wtransport = "0.7.2"
 # Its fallback on TCP: Connect, gRPC and gRPC-Web, answered by hand on hyper (one unary call)
@@ -139,6 +142,6 @@ http-body-util = "0.1.5"
 bytes = "1.12.2"
 tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring"] }
 prost-reflect = "0.16.5"
-kitchen-tools = { path = "runtime/kitchen-tools", version = "0.0.10" }
+kitchen-tools = { path = "runtime/kitchen-tools", version = "0.0.11" }
 # The status bar's CPU and memory meters
 sysinfo = { version = "0.40.4", default-features = false, features = ["system"] }
