@@ -1,0 +1,229 @@
+/* The shared start page's look (kitchen-web `web/start/`). The app's colours arrive from app.json
+   as these variables (start.js sets them on :root, dark and light). */
+:root {
+  color-scheme: dark light;
+  --bg: #0e1116;
+  --fg: #e8ecf1;
+  --muted: #8a929c;
+  --accent: #6b8f3a;
+  --accent-2: #9cc25a;
+  --glow: rgba(156, 194, 90, 0.14);
+  --track: rgba(255, 255, 255, 0.09);
+  --brand-font: system-ui, sans-serif;
+  --brand-weight: 600;
+}
+html,
+body {
+  margin: 0;
+  height: 100%;
+  background: radial-gradient(620px circle at 50% 44%, var(--glow), transparent 65%), var(--bg);
+  color: var(--fg);
+  overflow: hidden;
+  font: 14px/1.5 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+/* Hidden until app.json is applied, so the page never shows another app's look */
+body:not(.ready) #note {
+  visibility: hidden;
+}
+#note {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+}
+#note > div {
+  width: min(320px, 100%);
+}
+.loader {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+.mark {
+  width: 64px;
+  height: 64px;
+  overflow: visible;
+  animation: kw-breathe 2.4s ease-in-out infinite;
+}
+.mark .sweep {
+  stroke-dasharray: 28 72;
+  animation: kw-sweep 2.4s ease-in-out infinite;
+}
+.brand {
+  font-family: var(--brand-font);
+  font-weight: var(--brand-weight);
+  font-size: 30px;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+  margin: 0 0 6px;
+}
+.steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  display: grid;
+  gap: 2px;
+}
+.steps li {
+  display: grid;
+  grid-template-columns: 16px auto 1fr;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--muted);
+  opacity: 0.55;
+  transition: opacity 0.2s;
+}
+.steps li.running,
+.steps li.done,
+.steps li.failed {
+  opacity: 1;
+}
+.steps li.running .label,
+.steps li.done .label {
+  color: var(--fg);
+}
+.steps .detail {
+  text-align: right;
+  font: 11.5px ui-monospace, SFMono-Regular, Menlo, monospace;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.steps .dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 1.5px solid var(--track);
+  box-sizing: border-box;
+}
+.steps li.running .dot {
+  border-color: var(--track);
+  border-top-color: var(--accent-2);
+  animation: kw-spin 0.9s linear infinite;
+}
+.steps li.done .dot {
+  border-color: var(--accent-2);
+  background: var(--accent-2);
+}
+.steps li.failed .dot {
+  border-color: #d9534f;
+  background: #d9534f;
+}
+.bar {
+  width: 100%;
+  height: 3px;
+  margin-top: 10px;
+  border-radius: 999px;
+  background: var(--track);
+  overflow: hidden;
+}
+.bar-fill {
+  width: 0;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--accent), var(--accent-2));
+  transition: width 0.15s linear;
+}
+.bar.waiting .bar-fill {
+  width: 40%;
+  animation: kw-slide 1.4s ease-in-out infinite;
+}
+.foot {
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font: 11.5px ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: var(--muted);
+  min-height: 18px;
+}
+.skip {
+  font: inherit;
+  color: var(--muted);
+  background: none;
+  border: 0;
+  padding: 2px 4px;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.skip:hover {
+  color: var(--fg);
+}
+/* The messages that replace the rows when the app cannot run here */
+.message {
+  max-width: 520px;
+}
+.message h1 {
+  font-size: 18px;
+  font-weight: 600;
+  margin: 0 0 8px;
+}
+.message p,
+.message li {
+  color: var(--muted);
+}
+.message code {
+  color: var(--fg);
+  font: 12.5px ui-monospace, SFMono-Regular, monospace;
+}
+.message a {
+  color: var(--accent-2);
+  text-decoration: none;
+}
+.message a:hover {
+  text-decoration: underline;
+}
+@keyframes kw-breathe {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 0.94;
+  }
+  50% {
+    transform: scale(1.03);
+    opacity: 1;
+  }
+}
+@keyframes kw-sweep {
+  0% {
+    stroke-dashoffset: 28;
+    opacity: 0.2;
+  }
+  38% {
+    opacity: 0.95;
+  }
+  75% {
+    stroke-dashoffset: -100;
+    opacity: 0.2;
+  }
+  100% {
+    stroke-dashoffset: -100;
+    opacity: 0;
+  }
+}
+@keyframes kw-slide {
+  0% {
+    transform: translateX(-110%);
+  }
+  100% {
+    transform: translateX(250%);
+  }
+}
+@keyframes kw-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mark,
+  .mark .sweep,
+  .steps li.running .dot,
+  .bar.waiting .bar-fill {
+    animation: none;
+  }
+}

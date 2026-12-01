@@ -9,6 +9,8 @@
 //! - `web/`: the JavaScript a page ships with it: `kitchen-transport.js` (WebTransport for the
 //!   link), `engine-worker.js` (the module worker that loads an app's engine), `isolate-sw.js`
 //!   (cross-origin isolation where a host cannot send the headers, for a build with threads).
+//! - `web/start/`: the start page every app shares (its look from the app's `app.json`), and
+//!   `stage.sh`, which puts it and the compressed files into an app's built web folder.
 //!
 //! On other targets only [`worker`] is here.
 
