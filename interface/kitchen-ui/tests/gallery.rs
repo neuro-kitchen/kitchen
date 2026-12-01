@@ -265,3 +265,137 @@ fn the_timeline_summarises_and_shows_where_things_came_from(cx: &mut TestAppCont
     cx.update(|cx| kitchen_ui::theme::use_look(kitchen_ui::theme::look().with_dark(false), cx));
     frame(cx, window);
 }
+
+/// Upgraded `DiffView`: unified <-> split toggle, snapshot pills, clicking a line to open/edit/submit
+/// an inline comment draft, resolving/reopening a comment, and custom comment actions.
+#[gpui_kit::test]
+fn diff_view_modes_snapshots_comments_and_actions_work(cx: &mut TestAppContext) {
+    use kitchen_ui::widgets::{DiffEvent, DiffMode};
+
+    let (window, gallery) = open(cx);
+    cx.update_window(window, |_, window, cx| window.click("page-code", cx)).unwrap();
+    frame(cx, window);
+    let text_diff = cx.update(|cx| gallery.read(cx).text_diff.clone());
+
+    // 1. Unified <-> Split mode toggle
+    assert_eq!(cx.update(|cx| text_diff.read(cx).current_mode()), DiffMode::Unified);
+    cx.update_window(window, |_, window, cx| window.click("script-diff-mode-toggle", cx)).unwrap();
+    frame(cx, window);
+    assert_eq!(cx.update(|cx| text_diff.read(cx).current_mode()), DiffMode::Split);
+    assert!(cx.update(|cx| gallery.read(cx).diff_events.contains(&DiffEvent::ModeChanged(DiffMode::Split))));
+    cx.update_window(window, |_, window, cx| window.click("script-diff-mode-toggle", cx)).unwrap();
+    frame(cx, window);
+    assert_eq!(cx.update(|cx| text_diff.read(cx).current_mode()), DiffMode::Unified);
+    assert!(cx.update(|cx| gallery.read(cx).diff_events.contains(&DiffEvent::ModeChanged(DiffMode::Unified))));
+
+    // 2. Snapshot pill selection
+    assert_eq!(cx.update(|cx| text_diff.read(cx).selected_snapshot()), Some(2));
+    cx.update_window(window, |_, window, cx| window.click("script-diff-snapshot-1", cx)).unwrap();
+    frame(cx, window);
+    assert_eq!(cx.update(|cx| text_diff.read(cx).selected_snapshot()), Some(1));
+    assert!(cx.update(|cx| gallery.read(cx).diff_events.contains(&DiffEvent::SnapshotSelected(1))));
+    assert_eq!(cx.update(|cx| text_diff.read(cx).diff().added()), 1);
+    cx.update_window(window, |_, window, cx| window.click("script-diff-snapshot-2", cx)).unwrap();
+    frame(cx, window);
+    assert_eq!(cx.update(|cx| text_diff.read(cx).diff().added()), 2);
+
+    // 3. Resolve & custom action ("Promote to Lesson") on the initial comment
+    cx.update_window(window, |_, window, cx| window.click("script-diff-comment-resolve-c-threshold", cx)).unwrap();
+    frame(cx, window);
+    assert!(cx.update(|cx| {
+        gallery.read(cx).diff_events.contains(&DiffEvent::CommentResolved { id: "c-threshold".into(), resolved: true })
+    }));
+    assert!(cx.update(|cx| text_diff.read(cx).comment_list()[0].resolved));
+
+    cx.update_window(window, |_, window, cx| window.click("script-diff-comment-action-c-threshold-promote", cx))
+        .unwrap();
+    frame(cx, window);
+    assert!(cx.update(|cx| {
+        gallery
+            .read(cx)
+            .diff_events
+            .contains(&DiffEvent::CommentAction { id: "c-threshold".into(), action: "promote".into() })
+    }));
+    assert_eq!(
+        cx.update(|cx| text_diff.read(cx).comment_list()[0].badge.as_deref().map(str::to_string)),
+        Some("Promoted: Lesson".into())
+    );
+
+    // 4. Clicking a diff line -> entering draft text -> submitting inline comment
+    let expected_anchor = cx.update(|cx| text_diff.read(cx).diff().anchor(2).unwrap());
+    cx.update_window(window, |_, window, cx| window.click("script-diff-line-2", cx)).unwrap();
+    frame(cx, window);
+    assert_eq!(cx.update(|cx| text_diff.read(cx).draft_line()), Some(2));
+    assert!(cx.update(|cx| gallery.read(cx).diff_events.contains(&DiffEvent::LineClicked(expected_anchor))));
+
+    cx.update_window(window, |_, window, cx| {
+        text_diff.update(cx, |v, cx| v.set_draft_text("Validate solidity > 0.8 on dense tissue", window, cx))
+    })
+    .unwrap();
+    frame(cx, window);
+    cx.update_window(window, |_, window, cx| window.click("script-diff-draft-submit", cx)).unwrap();
+    frame(cx, window);
+    assert_eq!(cx.update(|cx| text_diff.read(cx).draft_line()), None, "draft closes after submit");
+    assert!(cx.update(|cx| {
+        gallery.read(cx).diff_events.contains(&DiffEvent::CommentAdded {
+            anchor: expected_anchor,
+            body: "Validate solidity > 0.8 on dense tissue".into(),
+        })
+    }));
+    assert_eq!(cx.update(|cx| text_diff.read(cx).comment_list().len()), 2);
+
+    // Render Split mode with multiple comment cards in both themes
+    cx.update_window(window, |_, window, cx| window.click("script-diff-mode-toggle", cx)).unwrap();
+    for dark in [true, false] {
+        cx.update(|cx| theme::use_look(theme::look().with_dark(dark), cx));
+        frame(cx, window);
+    }
+}
+
+/// A 2,000-line diff takes the virtualized `uniform_list` path in both Unified and Split modes and
+/// in both dark and light themes.
+#[gpui_kit::test]
+fn large_two_thousand_line_diff_renders_via_virtualized_list_in_both_themes(cx: &mut TestAppContext) {
+    use kitchen_ui::diff::Diff;
+    use kitchen_ui::widgets::{DiffMode, DiffView};
+
+    let old: String = (0..2_000).map(|i| format!("let sample_{i} = signal[{i}] * gain;\n")).collect();
+    let new: String = (0..2_000)
+        .map(|i| {
+            if i % 4 == 0 {
+                format!("let sample_{i} = (signal[{i}] - baseline) * calibrated_gain;\n")
+            } else {
+                format!("let sample_{i} = signal[{i}] * gain;\n")
+            }
+        })
+        .collect();
+    let diff = Diff::code(&old, &new, 2);
+
+    let (window, view) = cx.update(|cx| {
+        gpui_kit::init(cx);
+        theme::use_look(view::initial_look(false), cx);
+        let bounds = Bounds { origin: Point::default(), size: size(px(1280.), px(800.)) };
+        let options = WindowOptions { window_bounds: Some(WindowBounds::Windowed(bounds)), ..Default::default() };
+        gpui_kit::open_window(options, cx, |_, cx| {
+            cx.new(|_| DiffView::new("big-diff", diff).title("large_pipeline.rs").reviewable(true))
+        })
+        .expect("open large diff test window")
+    });
+    frame(cx, window);
+    assert!(cx.update(|cx| view.read(cx).is_virtualized()), "2,000-line diff uses uniform_list virtualization");
+
+    for dark in [true, false] {
+        cx.update(|cx| theme::use_look(theme::look().with_dark(dark), cx));
+        frame(cx, window);
+    }
+
+    // Switch to Split mode on the 2,000-line diff and draw both themes via the virtualized list
+    cx.update_window(window, |_, window, cx| window.click("big-diff-mode-toggle", cx)).unwrap();
+    frame(cx, window);
+    assert_eq!(cx.update(|cx| view.read(cx).current_mode()), DiffMode::Split);
+    assert!(cx.update(|cx| view.read(cx).is_virtualized()));
+    for dark in [true, false] {
+        cx.update(|cx| theme::use_look(theme::look().with_dark(dark), cx));
+        frame(cx, window);
+    }
+}
