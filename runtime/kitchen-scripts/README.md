@@ -7,7 +7,7 @@ v0.2, and its code is kept here, switched off (`ConfirmPolicy::Off`).
 
 This crate was kitchen-pipeline. In phase 2, step 3, the engine and the walk moved to
 [kitchen-engine](../kitchen-engine/), and the pipeline format and its check to
-[kitchen-contract](../../contract/kitchen-contract/). The rest of this README describes the whole
+[kitchen-contract](../../data/kitchen-contract/). The rest of this README describes the whole
 pipeline as it was designed: the engine's and the contract's parts now live in those crates.
 
 Every app takes Python and Rust code; how it goes through its data is its own. lucem walks a

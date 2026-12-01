@@ -40,7 +40,7 @@ Folder and crate names say what they do. The project prefix of published package
 
 ```text
 core/
-├── contract/                  ← the waist: depends on nothing of ours
+├── data/                      ← the waist: depends on nothing of ours
 │   └── contract               types · ops · results · pipelines · recipes ·
 │                              context inputs · confirmation
 ├── runtime/                   ← one back end for every app

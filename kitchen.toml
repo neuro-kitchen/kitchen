@@ -9,8 +9,8 @@ license = "MIT OR Apache-2.0"
 # decision 0018): any layer may depend on it.
 
 [[layers]]
-name = "contract"
-# contract/: types, ops, results, pipelines; depends on nothing of ours
+name = "data"
+# data/: types, ops, results, pipelines; depends on nothing of ours
 crates = ["kitchen-contract"]
 
 [[layers]]

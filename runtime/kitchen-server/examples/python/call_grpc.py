@@ -1,7 +1,7 @@
 """Example 01's calls from Python over gRPC, against `cargo run -p kitchen-server --example serve`.
 
     pip install grpcio grpcio-tools
-    python -m grpc_tools.protoc -I ../../../../contract/proto --python_out=gen --grpc_python_out=gen \
+    python -m grpc_tools.protoc -I ../../../../data/proto --python_out=gen --grpc_python_out=gen \
         kitchen/runtime/v1/runtime.proto
     python call_grpc.py gen <port> <token> <folder>
 

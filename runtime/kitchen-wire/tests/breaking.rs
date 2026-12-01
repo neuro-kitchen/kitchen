@@ -1,5 +1,5 @@
 //! The wire format only grows: every field of the committed snapshot
-//! (`contract/proto/kitchen/runtime/v1/runtime.lock.json`) is still in `runtime.proto` with the
+//! (`data/proto/kitchen/runtime/v1/runtime.lock.json`) is still in `runtime.proto` with the
 //! same number, type and label. New fields and messages are fine; anything else is a new package
 //! (`kitchen.runtime.v2`). After adding fields, refresh the snapshot with
 //! `UPDATE_WIRE_LOCK=1 cargo test -p kitchen-wire --test breaking` and commit it.
@@ -36,8 +36,7 @@ fn fields() -> BTreeMap<String, BTreeMap<String, String>> {
 
 #[test]
 fn the_wire_format_only_grows() {
-    let path =
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../contract/proto/kitchen/runtime/v1/runtime.lock.json");
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../data/proto/kitchen/runtime/v1/runtime.lock.json");
     let now = fields();
     if std::env::var_os("UPDATE_WIRE_LOCK").is_some() || !path.exists() {
         std::fs::write(&path, serde_json::to_string_pretty(&now).unwrap() + "\n").unwrap();

@@ -11,7 +11,7 @@ the traffic is data, not calls.
 **Decision.**
 
 - **One definition**: the API is a protobuf `service` with its messages
-  (`contract/proto/kitchen/runtime/v1/runtime.proto`, package `kitchen.runtime.v1`), versioned by
+  (`data/proto/kitchen/runtime/v1/runtime.proto`, package `kitchen.runtime.v1`), versioned by
   package; field numbers are never reused, and a breaking-change check runs in CI.
 - **Primary transport: WebTransport over HTTP/3 (QUIC)**, for every client: desktop apps, the
   orchestrator's workers and browser pages alike (WebTransport is Baseline in every browser engine

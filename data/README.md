@@ -1,4 +1,4 @@
-# contract/
+# data/
 
 The waist of the architecture: types, ops, results and run records, pipelines, and checking, as
 the [standard](../standard/README.md) writes them. Depends on nothing of ours (serde and schemars

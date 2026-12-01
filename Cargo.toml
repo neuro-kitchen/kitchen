@@ -3,9 +3,9 @@ resolver = "3"
 members = [
     # Compute (the CubeCL layer every crate reaches a GPU through) is its own repository,
     # neuro-kitchen/kitchen-compute, taken from its tag below (decision 0018)
-    # ---- contract/: the waist (types, ops, results, pipelines); depends on nothing of ours ----
+    # ---- data/: the waist (types, ops, results, pipelines); depends on nothing of ours ----
     # The contract as Rust types: types, ops, results and run records, pipelines and their check
-    "contract/kitchen-contract",
+    "data/kitchen-contract",
 
     # ---- runtime/: one back end for every app ----
     # The engine: runs a checked pipeline over the data each app walks, piece by piece
@@ -95,7 +95,7 @@ kitchen-downloads = { path = "runtime/kitchen-downloads", version = "0.0.11" }
 kitchen-shell = { path = "interface/kitchen-shell", version = "0.0.11" }
 kitchen-editor = { path = "interface/kitchen-editor", version = "0.0.11" }
 kitchen-pipeline = { path = "interface/kitchen-pipeline", version = "0.0.11" }
-kitchen-contract = { path = "contract/kitchen-contract", version = "0.0.11" }
+kitchen-contract = { path = "data/kitchen-contract", version = "0.0.11" }
 kitchen-engine = { path = "runtime/kitchen-engine", version = "0.0.11" }
 kitchen-scripts = { path = "runtime/kitchen-scripts", version = "0.0.11" }
 # The Agent Client Protocol (official Rust SDK): the chat's agent, started by the app
