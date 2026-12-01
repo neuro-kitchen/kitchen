@@ -6,6 +6,8 @@ All notable changes to kitchen are written here. The format follows
 
 ## [Unreleased]
 
+## [0.0.12] - 2026-12-01
+
 ### Added
 
 - **`kitchen-table`** (`data/kitchen-table`, published): one table for lucem, garnish and
