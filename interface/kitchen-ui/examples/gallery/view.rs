@@ -1,10 +1,12 @@
-//! The gallery: every widget and token of kitchen-ui, in the current look, on three pages
-//! (widgets; code, diffs and text; the agent chat). The header switches the page, dark and light,
-//! the palette and the text size. Also drawn by the headless test (`tests/gallery.rs`).
+//! The gallery: every widget and token of kitchen-ui, in the current look, on five pages
+//! (widgets; code, diffs and text; the agent chat; the timeline; the table). The header switches
+//! the page, dark and light, the palette and the text size. Also drawn by the headless test
+//! (`tests/gallery.rs`).
 
 #![allow(dead_code)]
 
 use std::rc::Rc;
+use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -16,6 +18,10 @@ use gpui_kit::{
     px,
 };
 use kitchen_ui::chat::{ChatContext, ChatEvent, ChatMessage, ChatPane, Location, ToolCall};
+use kitchen_ui::table::{
+    Column, Density, Lines, Selection, SummaryStart, TableData, TableEvent, TableOptions, TableStyle, TableView,
+    Toolbar,
+};
 use kitchen_ui::theme::{self, color, palette::hsla_rgb};
 use kitchen_ui::widgets::{
     AccentChanged, AccentPicker, CodeChanged, CodeLanguage, CodeView, DiffView, EmptyState, HunkDecision, MenuSelect,
@@ -88,10 +94,12 @@ pub enum Page {
     Chat,
     /// The activity timeline (episodic memory).
     Timeline,
+    /// The table: a sorting's units and the units similar to the one selected.
+    Table,
 }
 
 impl Page {
-    pub const ALL: [Page; 4] = [Page::Widgets, Page::Code, Page::Chat, Page::Timeline];
+    pub const ALL: [Page; 5] = [Page::Widgets, Page::Code, Page::Chat, Page::Timeline, Page::Table];
 
     fn title(self) -> &'static str {
         match self {
@@ -99,6 +107,7 @@ impl Page {
             Page::Code => "Code and diffs",
             Page::Chat => "Chat",
             Page::Timeline => "Timeline",
+            Page::Table => "Table",
         }
     }
 
@@ -108,6 +117,7 @@ impl Page {
             Page::Code => "page-code",
             Page::Chat => "page-chat",
             Page::Timeline => "page-timeline",
+            Page::Table => "page-table",
         }
     }
 }
@@ -324,6 +334,17 @@ pub struct Gallery {
     pub timeline: Entity<kitchen_ui::timeline::Timeline>,
     /// The episodes the timeline said were clicked.
     pub timeline_picks: Vec<Option<usize>>,
+    /// A sorting's units: row marks, a filter on the label, selection, a bar column, the summary
+    /// folded.
+    pub units: Entity<TableView>,
+    /// The units most like the one selected: a compact list, the similarity as a bar.
+    pub similar: Entity<TableView>,
+    /// The unit the similar list is about.
+    pub similar_to: Option<usize>,
+    /// The selections the units table reported.
+    pub unit_picks: Vec<Vec<usize>>,
+    /// The filters the units table reported.
+    pub unit_filters: Vec<Option<SharedString>>,
     _subs: Vec<Subscription>,
 }
 
@@ -390,6 +411,33 @@ impl Gallery {
             cx.notify();
         });
 
+        let units = cx.new(|cx| {
+            let options = TableOptions::default()
+                .summary(SummaryStart::Folded)
+                .selection(Selection::Multiple)
+                .toolbar(Toolbar::new(1).all("All labels").noun("units"));
+            let mut t = TableView::new("units").with_options(options);
+            t.set_data(Arc::new(units_sample()), cx);
+            t.set_row_colors((0..UNITS).map(|u| Some(unit_color(u))).collect(), cx);
+            t
+        });
+        let similar = cx.new(|_| {
+            let options = TableOptions::default().summary(SummaryStart::Off).selection(Selection::Single).compact(true);
+            let style = TableStyle { density: Density::Compact, lines: Lines::None, ..TableStyle::default() };
+            TableView::new("similar").with_options(options).with_style(style)
+        });
+        let units_sub = cx.subscribe(&units, |g: &mut Self, _, e: &TableEvent, cx| {
+            match e {
+                TableEvent::RowsSelected(rows) => {
+                    g.unit_picks.push(rows.clone());
+                    g.show_similar(rows.first().copied(), cx);
+                }
+                TableEvent::FilterChanged(f) => g.unit_filters.push(f.clone()),
+                _ => {}
+            }
+            cx.notify();
+        });
+
         Gallery {
             level: 0.4,
             choice: Some(1),
@@ -411,7 +459,12 @@ impl Gallery {
             chat,
             timeline,
             timeline_picks: Vec::new(),
-            _subs: vec![sub, script_sub, diff_sub, chat_sub, timeline_sub],
+            units,
+            similar,
+            similar_to: None,
+            unit_picks: Vec::new(),
+            unit_filters: Vec::new(),
+            _subs: vec![sub, script_sub, diff_sub, chat_sub, timeline_sub, units_sub],
         }
     }
 
@@ -826,6 +879,7 @@ impl Render for Gallery {
             Page::Code => self.code_page(cx),
             Page::Chat => self.chat_page(cx),
             Page::Timeline => div().size_full().child(self.timeline.clone()).into_any_element(),
+            Page::Table => self.table_page(),
         };
         v_flex()
             .size_full()
@@ -839,4 +893,135 @@ impl Render for Gallery {
 /// The look the gallery opens with.
 pub fn initial_look(light: bool) -> Look {
     Look::new(Palette::LIME).with_dark(!light)
+}
+
+/// Units in the sample sorting.
+pub const UNITS: usize = 279;
+
+/// A unit's colour in the plots (and its row mark).
+pub fn unit_color(u: usize) -> Hsla {
+    color::data(u % 6)
+}
+
+/// A unit's made-up features: its label, channel, firing rate (Hz), amplitude (µV) and ISI
+/// violations (%), the same every run.
+pub fn unit_features(u: usize) -> (&'static str, f64, f64, f64, f64) {
+    // A small hash, so the sample needs no random-number crate
+    let h = |k: u64| {
+        let mut x = (u as u64 + 1).wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ k.wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        x ^= x >> 31;
+        x = x.wrapping_mul(0x94d0_49bb_1331_11eb);
+        (x >> 11) as f64 / (1u64 << 53) as f64
+    };
+    let label = match h(1) {
+        x if x < 0.55 => "good",
+        x if x < 0.85 => "mua",
+        _ => "noise",
+    };
+    let channel = (h(2) * 384.).floor();
+    let rate = 0.2 + h(3).powi(2) * 40.;
+    let amplitude = 30. + h(4) * 220.;
+    let isi = if label == "good" { h(5) * 0.5 } else { h(5) * 6. };
+    (label, channel, rate, amplitude, isi)
+}
+
+/// The sample sorting's units as a table.
+pub fn units_sample() -> TableData {
+    let f: Vec<_> = (0..UNITS).map(unit_features).collect();
+    TableData::new(
+        "units",
+        vec![
+            Column::numbers("unit", (0..UNITS).map(|u| Some(u as f64)).collect()),
+            Column::text("label", f.iter().map(|x| Some(SharedString::from(x.0))).collect()),
+            Column::numbers("channel", f.iter().map(|x| Some(x.1)).collect()),
+            Column::numbers("rate", f.iter().map(|x| Some(x.2)).collect()).unit("Hz"),
+            Column::numbers("amplitude", f.iter().map(|x| Some(x.3)).collect()).unit("µV").bar(),
+            Column::numbers("ISI violations", f.iter().map(|x| (x.0 != "noise").then_some(x.4)).collect()).unit("%"),
+        ],
+    )
+}
+
+/// The units most like `unit` (by channel and amplitude), best first, with their similarity
+/// from 0 to 1.
+pub fn similar_units(unit: usize, count: usize) -> Vec<(usize, f64)> {
+    let (_, ch, _, amp, _) = unit_features(unit);
+    let mut all: Vec<(usize, f64)> = (0..UNITS)
+        .filter(|&u| u != unit)
+        .map(|u| {
+            let (_, c, _, a, _) = unit_features(u);
+            (u, (-((c - ch).abs() / 24.) - ((a - amp).abs() / 60.)).exp())
+        })
+        .collect();
+    all.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+    all.truncate(count);
+    all
+}
+
+impl Gallery {
+    /// Shows the units similar to `unit` in the side list (none: empty).
+    pub fn show_similar(&mut self, unit: Option<usize>, cx: &mut Context<Self>) {
+        self.similar_to = unit;
+        let list = unit.map(|u| similar_units(u, 8)).unwrap_or_default();
+        let data = TableData::new(
+            "similar",
+            vec![
+                Column::text("unit", list.iter().map(|(u, _)| Some(SharedString::from(format!("#{u}")))).collect()),
+                Column::numbers("similarity", list.iter().map(|(_, s)| Some(*s)).collect()).bar_range(0., 1.),
+            ],
+        );
+        let colors = list.iter().map(|(u, _)| Some(unit_color(*u))).collect();
+        self.similar.update(cx, |t, cx| {
+            t.set_data(Arc::new(data), cx);
+            t.set_row_colors(colors, cx);
+        });
+    }
+
+    /// The units table and, beside it, the units similar to the one selected.
+    fn table_page(&mut self) -> AnyElement {
+        let caption = |s: String| div().text_xs().text_color(color::text_muted()).child(s);
+        let about = match self.similar_to {
+            Some(u) => format!("Similar to #{u}"),
+            None => "Select a unit to list the units most like it.".into(),
+        };
+        let picked = self.unit_picks.last().map(|r| r.len()).unwrap_or(0);
+        let side = v_flex()
+            .size_full()
+            .gap(px(theme::SM))
+            .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child("Similar units"))
+            .child(caption(about))
+            .child(div().flex_1().min_h(px(240.)).child(self.similar.clone()))
+            .child(caption(format!(
+                "Events: {} selections (last: {picked} units), {} filters",
+                self.unit_picks.len(),
+                self.unit_filters.len()
+            )));
+        h_flex()
+            .size_full()
+            .items_start()
+            .gap(px(theme::PANE_GAP))
+            .child(
+                v_flex()
+                    .flex_1()
+                    .h_full()
+                    .min_w_0()
+                    .p(px(theme::LG))
+                    .gap(px(theme::SM))
+                    .rounded(px(theme::RADIUS_LG))
+                    .bg(color::panel())
+                    .child(div().text_base().font_weight(FontWeight::SEMIBOLD).child("Units"))
+                    .child(caption("Row marks in each unit's colour; filter by label; click, shift-click, ctrl- or cmd-click to select; amplitude as a bar; the summary starts folded.".into()))
+                    .child(div().flex_1().min_h_0().child(self.units.clone())),
+            )
+            .child(
+                div()
+                    .w(px(280.))
+                    .flex_none()
+                    .h_full()
+                    .p(px(theme::LG))
+                    .rounded(px(theme::RADIUS_LG))
+                    .bg(color::panel())
+                    .child(side),
+            )
+            .into_any_element()
+    }
 }

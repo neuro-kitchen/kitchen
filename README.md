@@ -13,7 +13,8 @@ The pipeline contract these crates are moving toward, Strata (a working name), i
 progress.
 
 Status: early work in progress. `kitchen-ui`, `kitchen-views`, `kitchen-shell`,
-`kitchen-contract`, `kitchen-downloads`, `kitchen-services` and `kitchen-tools` are on crates.io;
+`kitchen-contract`, `kitchen-downloads`, `kitchen-services` and `kitchen-tools` are on crates.io
+(`kitchen-table` is publishable from 0.0.12);
 the other crates come from git.
 
 ## Using it from an app
@@ -49,11 +50,13 @@ by `cargo xtask check-layers` in CI against [`kitchen.toml`](kitchen.toml).
 [kitchen-compute](https://github.com/neuro-kitchen/kitchen-compute), the CubeCL layer every crate
 reaches a GPU through (decision 0018). Kitchen takes it from a tag (`v0.0.1`).
 
-**`data/`**: the [standard](standard/README.md) as Rust types, depending on nothing of ours.
+**`data/`**: the [standard](standard/README.md) as Rust types, and the table every app shows
+data in; depending on nothing of ours.
 
 | Crate | What it holds | Try it |
 |---|---|---|
 | `kitchen-contract` | Types (shared and `app:name`) and formats; op descriptions (version from 1, ports, parameters, margin, source, `finish`, `effects`, availability); the catalog; the pipeline format and its check; content ids, run records, run keys. The JSON Schemas in `standard/schemas/` are generated from it, and the standard's examples are its test fixtures | its tests |
+| `kitchen-table` | One table for lucem, garnish and dsp-kitchen on Arrow arrays: each column's role, unit and label; plain accessors (`values`, `labels`, `groups`); the table view (cell text and numbers, typed filters, search, sort, CSV out and in); row order; Parquet in and out. Arrow compute kernels on every target (wasm32 too); Polars (lazy, group-by, joins) on native with the `polars` feature, through the Arrow C Data Interface | its tests; `cargo check -p kitchen-table --target wasm32-unknown-unknown` |
 
 **`runtime/`**: one back end for every app.
 
@@ -76,7 +79,7 @@ phase 2, step 4).
 
 | Crate | What it holds | Try it |
 |---|---|---|
-| `kitchen-ui` | Theme tokens (neutrals, accents, selection, contrast), widgets, the parameter editor, code, diff and text views, the chat pane, icon bundling and its test | `cargo run -p kitchen-ui --example gallery` |
+| `kitchen-ui` | Theme tokens (neutrals, accents, selection, contrast), widgets, the parameter editor, code, diff and text views, the chat pane, the table (row marks, a toolbar filter, row selection, bar cells, compact, summary open or folded or off, `TableStyle`), icon bundling and its test | `cargo run -p kitchen-ui --example gallery` |
 | `kitchen-views` | Views the apps share: the dock (tabs dragged into splits), one time cursor per workspace, video with exact frame times, keypoints | its tests |
 | `kitchen-shell` | One command registry for menus, search, keys and agents; the frame (title bar, workspaces, menu row, status bar with jobs, Settings); the file picker; the Changes panel | `cargo run -p kitchen-shell --example shell-gallery`, `--example frame` |
 | `kitchen-editor` | The Code workspace: scripts that become commands or pipeline steps, change marks, an external editor, language servers | `cargo run -p kitchen-editor --example code-gallery` |

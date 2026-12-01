@@ -1,9 +1,8 @@
 # data/
 
-The waist of the architecture, and the tables every app shows data in: types, ops, results and
-run records, pipelines, and checking, as
-the [standard](../standard/README.md) writes them. Depends on nothing of ours (serde and schemars
-only), does no I/O and draws nothing.
+The waist of the architecture: types, ops, results and run records, pipelines, and checking, as
+the [standard](../standard/README.md) writes them; and the table every app shows data in. Its
+crates depend on nothing of ours and draw nothing.
 
 - [`kitchen-contract`](kitchen-contract/): types and formats, ops, the catalog, pipelines and
   their check, content ids, run records and run keys. Born in phase 2, step 2, from
