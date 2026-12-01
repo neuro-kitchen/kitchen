@@ -46,6 +46,8 @@ for s in "${stages[@]}"; do
   # The video crate's optional MP4 decoder rides with stage B
   if [ "$s" = B ] && [ "${RESULT[$s]}" = pass ] && [ "${CHECK_ONLY:-0}" != 1 ]; then
     cargo test -p kitchen-views --features h264 || RESULT[$s]="FAILED (kitchen-views h264)"
+    # The table widget fed by a kitchen-table table
+    cargo test -p kitchen-ui --features kitchen-table --lib table || RESULT[$s]="FAILED (kitchen-ui kitchen-table)"
   fi
   df -h . | tail -1 | awk '{print "   disk: " $3 " used, " $4 " free"}'
   command -v free >/dev/null && free -h | awk '/Mem:/ {print "   memory: " $3 " used of " $2}'

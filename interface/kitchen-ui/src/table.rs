@@ -17,12 +17,32 @@
 //! - **Text never overflows**: every cell, name and value is one line ending in "…"; a header's
 //!   full name, unit and type are in its tooltip.
 //!
-//! Summaries and sorting are computed off the UI thread ([`summarize`], [`sort_order`]: plain
-//! functions, for tests and for apps that compute them elsewhere). [`TableSpec`] is the widget's
-//! settings as JSON (the same keys as the design prototype).
+//! Options, each off by default ([`TableOptions`], [`TableView::with_options`]):
+//!
+//! - **Row marks**: a colour per row given by the app ([`TableView::set_row_colors`]), a dot
+//!   before the first column (a unit's colour in the plots).
+//! - **Toolbar line**: a filter menu on one text column ("All labels ▾") and the row and
+//!   selection counts ("279 units · 1 selected"); [`TableEvent::FilterChanged`].
+//! - **Selection** of rows, single or multiple (click; shift for a range; ctrl or cmd to add or
+//!   remove one), reported as [`TableEvent::RowsSelected`].
+//! - **Bar cells**: a number column drawn as a bar over its range inside each cell, in the row's
+//!   colour or the accent ([`Column::bar`]).
+//! - **Compact**: no header, no summary, no row numbers, the columns sharing the width (a side
+//!   list such as "Similar units").
+//! - **Summary** per table: open, folded or off ([`SummaryStart`]); off computes none.
+//! - **Theming** ([`TableStyle`], its default from the app's theme): density, stripes or grid
+//!   lines, header style, numbers in mono or not, selection and hover colours, bar colour.
+//!
+//! Summaries, sorting and the filter are computed off the UI thread ([`summarize`],
+//! [`sort_order`], [`view_order`]: plain functions, for tests and for apps that compute them
+//! elsewhere). [`TableSpec`] is the widget's settings as JSON (the same keys as the design
+//! prototype).
+//!
+//! The table takes plain columns; a kitchen-table table becomes them with the `kitchen-table`
+//! feature (`TableData::from_table`).
 
 use std::cell::Cell;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -31,14 +51,20 @@ use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Context, EventEmitter, FontWeight, Hsla, InteractiveElement as _, IntoElement,
+    AnyElement, App, ClickEvent, Context, EventEmitter, FontWeight, Hsla, InteractiveElement as _, IntoElement,
     ListHorizontalSizingBehavior, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement as _,
-    Render, SharedString, StatefulInteractiveElement as _, Styled as _, Task, UniformListScrollHandle, Window, canvas,
-    div, px, relative, uniform_list,
+    Render, SharedString, StatefulInteractiveElement as _, Styled as _, Task, TestSupportExt as _,
+    UniformListScrollHandle, Window, canvas, div, px, relative, uniform_list,
 };
 use serde::{Deserialize, Serialize};
 
 use crate::theme::{self, color, fonts};
+use crate::widgets::MenuSelect;
+
+/// The row marks' column (px).
+const MARK_W: f32 = 18.;
+/// The toolbar line's height (px).
+const TOOLBAR_H: f32 = 34.;
 
 /// One column's values, one per row (`None`: missing).
 #[derive(Debug, Clone, PartialEq)]
@@ -69,6 +95,15 @@ impl Values {
     }
 }
 
+/// The range a bar cell spans.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum BarRange {
+    /// From the column's smallest to its largest value.
+    Auto,
+    /// From `.0` to `.1` (a score from 0 to 1).
+    Fixed(f64, f64),
+}
+
 /// A column: its name, unit and values.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Column {
@@ -78,22 +113,36 @@ pub struct Column {
     pub unit: Option<SharedString>,
     /// Its values.
     pub values: Values,
+    /// Numbers drawn as a bar in each cell over this range (`None`: plain numbers).
+    pub bar: Option<BarRange>,
 }
 
 impl Column {
     /// A number column.
     pub fn numbers(name: impl Into<SharedString>, values: Vec<Option<f64>>) -> Self {
-        Self { name: name.into(), unit: None, values: Values::Number(values) }
+        Self { name: name.into(), unit: None, values: Values::Number(values), bar: None }
     }
 
     /// A text column.
     pub fn text(name: impl Into<SharedString>, values: Vec<Option<SharedString>>) -> Self {
-        Self { name: name.into(), unit: None, values: Values::Text(values) }
+        Self { name: name.into(), unit: None, values: Values::Text(values), bar: None }
     }
 
     /// With its unit.
     pub fn unit(mut self, unit: impl Into<SharedString>) -> Self {
         self.unit = Some(unit.into());
+        self
+    }
+
+    /// Drawn as bars over its own range (a number column; text ignores it).
+    pub fn bar(mut self) -> Self {
+        self.bar = Some(BarRange::Auto);
+        self
+    }
+
+    /// Drawn as bars from `min` to `max`.
+    pub fn bar_range(mut self, min: f64, max: f64) -> Self {
+        self.bar = Some(BarRange::Fixed(min, max));
         self
     }
 }
@@ -186,6 +235,185 @@ impl TableSpec {
                 }
             }
         }
+    }
+}
+
+/// Whether a table has the summary, and how it starts.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum SummaryStart {
+    /// Shown, unfolded.
+    #[default]
+    Open,
+    /// Shown folded (its bar only, a click opens it).
+    Folded,
+    /// No summary: none is computed or shown.
+    Off,
+}
+
+/// Which rows a click selects.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Selection {
+    /// None (rows are not clickable).
+    #[default]
+    None,
+    /// One row at a time.
+    Single,
+    /// Many: shift selects a range, ctrl or cmd adds or removes one.
+    Multiple,
+}
+
+/// The toolbar line: a filter menu on one text column and the row and selection counts.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Toolbar {
+    /// The text column the menu filters on.
+    pub column: usize,
+    /// The menu's first entry, every row ("All labels").
+    pub all: SharedString,
+    /// What a row is called in the counts ("units").
+    pub noun: SharedString,
+}
+
+impl Toolbar {
+    /// A filter menu on text column `column`.
+    pub fn new(column: usize) -> Self {
+        Self { column, all: "All".into(), noun: "rows".into() }
+    }
+
+    /// The menu's first entry ("All labels").
+    pub fn all(mut self, all: impl Into<SharedString>) -> Self {
+        self.all = all.into();
+        self
+    }
+
+    /// What a row is called in the counts ("units").
+    pub fn noun(mut self, noun: impl Into<SharedString>) -> Self {
+        self.noun = noun.into();
+        self
+    }
+}
+
+/// What a table offers beyond its rows; the default is the plain table (header, open summary,
+/// row numbers, no selection).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct TableOptions {
+    /// The summary and how it starts.
+    pub summary: SummaryStart,
+    /// Which rows a click selects.
+    pub selection: Selection,
+    /// The toolbar line (`None`: no toolbar).
+    pub toolbar: Option<Toolbar>,
+    /// No header, no summary, no row numbers; the columns share the width (a side list).
+    pub compact: bool,
+}
+
+impl TableOptions {
+    /// With the summary starting as `start`.
+    pub fn summary(mut self, start: SummaryStart) -> Self {
+        self.summary = start;
+        self
+    }
+
+    /// With rows selected by a click.
+    pub fn selection(mut self, selection: Selection) -> Self {
+        self.selection = selection;
+        self
+    }
+
+    /// With the toolbar line.
+    pub fn toolbar(mut self, toolbar: Toolbar) -> Self {
+        self.toolbar = Some(toolbar);
+        self
+    }
+
+    /// Compact (no header, no summary, no row numbers).
+    pub fn compact(mut self, compact: bool) -> Self {
+        self.compact = compact;
+        self
+    }
+}
+
+/// How tall rows are.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Density {
+    /// 4 px shorter than [`TableSpec::row_height`].
+    Compact,
+    /// [`TableSpec::row_height`].
+    #[default]
+    Normal,
+    /// 8 px taller.
+    Comfortable,
+}
+
+/// The lines between rows and cells.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Lines {
+    /// Every other row tinted.
+    #[default]
+    Stripes,
+    /// A line under each row and between cells.
+    Grid,
+    /// Neither.
+    None,
+}
+
+/// How the header looks.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum HeaderStyle {
+    /// On the raised tone, names in semibold.
+    #[default]
+    Raised,
+    /// On the table's own ground, names muted.
+    Plain,
+}
+
+/// What colour bar cells take.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum BarColor {
+    /// The row's mark colour (the accent when the row has none).
+    #[default]
+    Row,
+    /// The accent.
+    Accent,
+}
+
+/// How a table looks. The default follows the app's theme: colours left `None` are the theme's
+/// tokens when drawn (so a switch of theme or accent follows).
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct TableStyle {
+    /// Row height.
+    pub density: Density,
+    /// Stripes, grid lines or neither.
+    pub lines: Lines,
+    /// The header's look.
+    pub header: HeaderStyle,
+    /// Numbers in proportional figures instead of mono (`false`: mono, as before).
+    pub numbers_sans: bool,
+    /// Text in the UI font instead of mono (`false`: mono, as before).
+    pub text_sans: bool,
+    /// Selected rows' colour (`None`: the theme's selection).
+    pub selection: Option<Hsla>,
+    /// A hovered row's colour (`None`: the theme's hover).
+    pub hover: Option<Hsla>,
+    /// Bar cells' colour.
+    pub bar: BarColor,
+}
+
+impl TableStyle {
+    /// A row's height for `spec`.
+    pub fn row_height(&self, spec: &TableSpec) -> f32 {
+        match self.density {
+            Density::Compact => (spec.row_height - 4.).max(14.),
+            Density::Normal => spec.row_height,
+            Density::Comfortable => spec.row_height + 8.,
+        }
+    }
+
+    fn selection_color(&self) -> Hsla {
+        self.selection.unwrap_or_else(color::selection)
+    }
+
+    fn hover_color(&self) -> Hsla {
+        self.hover.unwrap_or_else(color::hover)
     }
 }
 
@@ -327,6 +555,94 @@ pub fn sort_order(data: &TableData, col: usize, ascending: bool) -> Vec<usize> {
     order
 }
 
+/// The rows a view shows, in order: sorted by `sort` (`(column, ascending)`, as [`sort_order`]),
+/// keeping only those whose text column `only.0` reads `only.1` (the toolbar's filter). `None`
+/// when neither is asked: every row, in table order.
+pub fn view_order(data: &TableData, sort: Option<(usize, bool)>, only: Option<(usize, &str)>) -> Option<Vec<usize>> {
+    if sort.is_none() && only.is_none() {
+        return None;
+    }
+    let mut rows = match sort {
+        Some((c, up)) => sort_order(data, c, up),
+        None => (0..data.rows()).collect(),
+    };
+    if let Some((c, value)) = only {
+        match data.columns.get(c).map(|c| &c.values) {
+            Some(Values::Text(t)) => rows.retain(|&r| t.get(r).and_then(|x| x.as_ref()).is_some_and(|x| x == value)),
+            _ => rows.clear(),
+        }
+    }
+    Some(rows)
+}
+
+/// The distinct values of text column `col`, sorted (the toolbar's menu).
+pub fn distinct_text(data: &TableData, col: usize) -> Vec<SharedString> {
+    match data.columns.get(col).map(|c| &c.values) {
+        Some(Values::Text(t)) => t.iter().flatten().cloned().collect::<BTreeSet<SharedString>>().into_iter().collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// The rows selected after a click on the row shown at `pos` of `order` (`shift`: the range from
+/// `anchor`; `toggle`: ctrl or cmd, add or remove the row). Returns the selection and the new
+/// anchor.
+pub fn click_selection(
+    selected: &BTreeSet<usize>,
+    anchor: Option<usize>,
+    order: &[usize],
+    pos: usize,
+    mode: Selection,
+    shift: bool,
+    toggle: bool,
+) -> (BTreeSet<usize>, Option<usize>) {
+    let Some(&row) = order.get(pos) else { return (selected.clone(), anchor) };
+    match mode {
+        Selection::None => (selected.clone(), anchor),
+        Selection::Single => {
+            if toggle && selected.contains(&row) {
+                (BTreeSet::new(), None)
+            } else {
+                (BTreeSet::from([row]), Some(row))
+            }
+        }
+        Selection::Multiple => {
+            if shift && let Some(from) = anchor.and_then(|a| order.iter().position(|&r| r == a)) {
+                let (lo, hi) = if from <= pos { (from, pos) } else { (pos, from) };
+                let mut out = if toggle { selected.clone() } else { BTreeSet::new() };
+                out.extend(order[lo..=hi].iter().copied());
+                (out, anchor)
+            } else if toggle {
+                let mut out = selected.clone();
+                if !out.remove(&row) {
+                    out.insert(row);
+                }
+                (out, Some(row))
+            } else {
+                (BTreeSet::from([row]), Some(row))
+            }
+        }
+    }
+}
+
+/// The range a bar column spans (`None`: no finite values).
+fn bar_range(c: &Column) -> Option<(f64, f64)> {
+    match (c.bar?, &c.values) {
+        (BarRange::Fixed(lo, hi), Values::Number(_)) => Some((lo, hi)),
+        (BarRange::Auto, Values::Number(v)) => {
+            let finite = v.iter().flatten().copied().filter(|x| x.is_finite());
+            let (lo, hi) = finite.fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), x| (lo.min(x), hi.max(x)));
+            // A bar starts at zero when every value is on one side of it
+            (lo <= hi).then(|| (lo.min(0.), hi.max(0.)))
+        }
+        _ => None,
+    }
+}
+
+/// How much of a bar over `range` `x` fills.
+fn bar_fraction(x: f64, (lo, hi): (f64, f64)) -> f32 {
+    if hi > lo { ((x - lo) / (hi - lo)).clamp(0., 1.) as f32 } else { 1. }
+}
+
 /// Share of `n` in `of`, as the summary writes it.
 fn share(n: usize, of: usize) -> String {
     if of == 0 {
@@ -343,6 +659,10 @@ pub enum TableEvent {
     Selected(Option<usize>),
     /// A column's role tag was clicked: the app changes the role ([`TableView::set_roles`]).
     RoleClicked(usize),
+    /// The rows selected by a click (rows of the table, ascending; empty: none).
+    RowsSelected(Vec<usize>),
+    /// The toolbar's filter was picked (`None`: every row).
+    FilterChanged(Option<SharedString>),
 }
 
 /// The table view.
@@ -350,10 +670,19 @@ pub struct TableView {
     id: SharedString,
     data: Arc<TableData>,
     spec: TableSpec,
+    options: TableOptions,
+    style: TableStyle,
     roles: Vec<Option<SharedString>>,
     summaries: Option<Arc<Vec<ColumnSummary>>>,
     order: Option<Arc<Vec<usize>>>,
+    order_gen: u64,
     sort: Option<(usize, bool)>,
+    filter: Option<SharedString>,
+    filter_values: Vec<SharedString>,
+    row_colors: Arc<Vec<Option<Hsla>>>,
+    bar_ranges: Vec<Option<(f64, f64)>>,
+    selected_rows: BTreeSet<usize>,
+    anchor: Option<usize>,
     selected: Option<usize>,
     manual: HashMap<usize, f32>,
     scroll: UniformListScrollHandle,
@@ -373,10 +702,19 @@ impl TableView {
             id: id.into(),
             data: Arc::new(TableData::default()),
             spec: TableSpec::default(),
+            options: TableOptions::default(),
+            style: TableStyle::default(),
             roles: Vec::new(),
             summaries: None,
             order: None,
+            order_gen: 0,
             sort: None,
+            filter: None,
+            filter_values: Vec::new(),
+            row_colors: Arc::new(Vec::new()),
+            bar_ranges: Vec::new(),
+            selected_rows: BTreeSet::new(),
+            anchor: None,
             selected: None,
             manual: HashMap::new(),
             scroll: UniformListScrollHandle::new(),
@@ -402,16 +740,135 @@ impl TableView {
         cx.notify();
     }
 
-    /// Shows `data` (its summaries computed off the UI thread); sort, selection and widths reset.
+    /// With `options` (set before the data; [`TableView::set_options`] later).
+    pub fn with_options(mut self, options: TableOptions) -> Self {
+        self.spec.summary = options.summary == SummaryStart::Open;
+        self.options = options;
+        self
+    }
+
+    /// With `style`.
+    pub fn with_style(mut self, style: TableStyle) -> Self {
+        self.style = style;
+        self
+    }
+
+    /// Changes the options: the summary starts again as they say, the toolbar's filter clears.
+    pub fn set_options(&mut self, options: TableOptions, cx: &mut Context<Self>) {
+        self.spec.summary = options.summary == SummaryStart::Open;
+        self.options = options;
+        self.filter = None;
+        self.filter_values =
+            self.options.toolbar.as_ref().map(|t| distinct_text(&self.data, t.column)).unwrap_or_default();
+        // Summaries the old options did not compute (off, or compact)
+        if self.summaries.is_none() && self.summary_task.is_none() {
+            self.resummarize(cx);
+        }
+        self.refresh_order(cx);
+    }
+
+    /// The options.
+    pub fn options(&self) -> &TableOptions {
+        &self.options
+    }
+
+    /// Changes the style.
+    pub fn set_style(&mut self, style: TableStyle, cx: &mut Context<Self>) {
+        self.style = style;
+        cx.notify();
+    }
+
+    /// The style.
+    pub fn style(&self) -> &TableStyle {
+        &self.style
+    }
+
+    /// Each row's mark colour, in table order (`None`: no mark). Set it again with new data.
+    pub fn set_row_colors(&mut self, colors: Vec<Option<Hsla>>, cx: &mut Context<Self>) {
+        self.row_colors = Arc::new(colors);
+        cx.notify();
+    }
+
+    /// The selected rows (rows of the table, ascending).
+    pub fn selected_rows(&self) -> Vec<usize> {
+        self.selected_rows.iter().copied().collect()
+    }
+
+    /// Selects `rows` (rows of the table), as the app decides; no event is sent.
+    pub fn set_selected_rows(&mut self, rows: impl IntoIterator<Item = usize>, cx: &mut Context<Self>) {
+        self.selected_rows = rows.into_iter().collect();
+        self.anchor = self.selected_rows.first().copied();
+        cx.notify();
+    }
+
+    /// The toolbar's filter (`None`: every row).
+    pub fn filter(&self) -> Option<&SharedString> {
+        self.filter.as_ref()
+    }
+
+    /// Filters the rows to those whose toolbar column reads `value` (`None`: every row); no
+    /// event is sent.
+    pub fn set_filter(&mut self, value: Option<SharedString>, cx: &mut Context<Self>) {
+        self.filter = value;
+        self.refresh_order(cx);
+    }
+
+    /// The values the toolbar's menu offers (after its "All" entry).
+    pub fn filter_values(&self) -> &[SharedString] {
+        &self.filter_values
+    }
+
+    /// The rows shown, in the order shown (the sort and the filter applied).
+    pub fn shown_rows(&self) -> Vec<usize> {
+        match &self.order {
+            Some(o) => o.as_ref().clone(),
+            None => (0..self.data.rows()).collect(),
+        }
+    }
+
+    /// A click on the row shown at `pos` (`shift`: a range; `toggle`: ctrl or cmd), as a mouse
+    /// click does; reports the selection.
+    pub fn click_row(&mut self, pos: usize, shift: bool, toggle: bool, cx: &mut Context<Self>) {
+        if self.options.selection == Selection::None {
+            return;
+        }
+        let order = self.shown_rows();
+        let (rows, anchor) =
+            click_selection(&self.selected_rows, self.anchor, &order, pos, self.options.selection, shift, toggle);
+        self.selected_rows = rows;
+        self.anchor = anchor;
+        cx.emit(TableEvent::RowsSelected(self.selected_rows()));
+        cx.notify();
+    }
+
+    fn pick_filter(&mut self, i: usize, cx: &mut Context<Self>) {
+        let value = i.checked_sub(1).and_then(|k| self.filter_values.get(k).cloned());
+        if value != self.filter {
+            self.set_filter(value.clone(), cx);
+            cx.emit(TableEvent::FilterChanged(value));
+        }
+    }
+
+    /// Shows `data` (its summaries computed off the UI thread); sort, row selection and widths
+    /// reset; the toolbar's filter stays when the new data has its value.
     pub fn set_data(&mut self, data: Arc<TableData>, cx: &mut Context<Self>) {
         if !Arc::ptr_eq(&self.data, &data) {
             self.data = data;
             self.sort = None;
             self.order = None;
             self.selected = None;
+            self.selected_rows.clear();
+            self.anchor = None;
             self.manual.clear();
             self.roles.clear();
+            self.bar_ranges = self.data.columns.iter().map(bar_range).collect();
+            self.filter_values =
+                self.options.toolbar.as_ref().map(|t| distinct_text(&self.data, t.column)).unwrap_or_default();
+            if self.filter.as_ref().is_some_and(|f| !self.filter_values.contains(f)) {
+                self.filter = None;
+            }
             self.resummarize(cx);
+            self.refresh_order(cx);
         }
         cx.notify();
     }
@@ -444,9 +901,11 @@ impl TableView {
         cx.notify();
     }
 
-    /// Folds or unfolds the summary.
+    /// Folds or unfolds the summary (none when the options turn it off).
     pub fn toggle_summary(&mut self, cx: &mut Context<Self>) {
-        self.spec.summary = !self.spec.summary;
+        if self.options.summary != SummaryStart::Off {
+            self.spec.summary = !self.spec.summary;
+        }
         cx.notify();
     }
 
@@ -469,6 +928,10 @@ impl TableView {
 
     fn resummarize(&mut self, cx: &mut Context<Self>) {
         self.summaries = None;
+        if self.options.summary == SummaryStart::Off || self.options.compact {
+            self.summary_task = None;
+            return;
+        }
         let (data, spec, by) = (self.data.clone(), self.spec.clone(), self.summarizer.clone());
         let work = cx.background_executor().spawn(async move { by.summarize(&data, &spec) });
         self.summary_task = Some(cx.spawn(async move |this, cx| {
@@ -487,19 +950,29 @@ impl TableView {
             Some((c, false)) if c == col => None,
             _ => Some((col, true)),
         };
-        let Some((col, up)) = self.sort else {
+        self.refresh_order(cx);
+    }
+
+    /// The rows shown again (the sort and the filter), off the UI thread.
+    fn refresh_order(&mut self, cx: &mut Context<Self>) {
+        self.order_gen += 1;
+        let generation = self.order_gen;
+        let only = self.filter.clone().zip(self.options.toolbar.as_ref().map(|t| t.column));
+        if self.sort.is_none() && only.is_none() {
             self.order = None;
             self.sort_task = None;
             cx.notify();
             return;
-        };
-        let data = self.data.clone();
-        let work = cx.background_executor().spawn(async move { sort_order(&data, col, up) });
+        }
+        let (data, sort) = (self.data.clone(), self.sort);
+        let work = cx
+            .background_executor()
+            .spawn(async move { view_order(&data, sort, only.as_ref().map(|(v, c)| (*c, v.as_ref()))) });
         self.sort_task = Some(cx.spawn(async move |this, cx| {
             let order = work.await;
             let _ = this.update(cx, |t, cx| {
-                if t.sort == Some((col, up)) {
-                    t.order = Some(Arc::new(order));
+                if t.order_gen == generation {
+                    t.order = order.map(Arc::new);
                     cx.notify();
                 }
             });
@@ -507,13 +980,29 @@ impl TableView {
         cx.notify();
     }
 
+    /// Row numbers shown.
+    fn row_numbers(&self) -> bool {
+        self.spec.row_numbers && !self.options.compact
+    }
+
+    /// The row marks' column, when the app gave colours.
+    fn mark_width(&self) -> f32 {
+        if self.row_colors.iter().any(Option::is_some) { MARK_W } else { 0. }
+    }
+
     /// Column widths: the minimum (or the hand-set width), the spare width of the pane shared out.
+    /// Compact: the columns share the pane, none narrower than it allows.
     fn widths(&self) -> Vec<f32> {
         let n = self.data.columns.len();
-        let base: Vec<f32> =
-            (0..n).map(|j| self.manual.get(&j).copied().unwrap_or(self.spec.min_column_width)).collect();
-        let index = if self.spec.row_numbers { self.spec.index_width } else { 0. };
-        let free = self.width.get() - index - base.iter().sum::<f32>();
+        let index = if self.row_numbers() { self.spec.index_width } else { 0. };
+        let lead = index + self.mark_width();
+        let min = if self.options.compact && n > 0 {
+            ((self.width.get() - lead) / n as f32).clamp(24., self.spec.min_column_width)
+        } else {
+            self.spec.min_column_width
+        };
+        let base: Vec<f32> = (0..n).map(|j| self.manual.get(&j).copied().unwrap_or(min)).collect();
+        let free = self.width.get() - lead - base.iter().sum::<f32>();
         let auto = (0..n).filter(|j| !self.manual.contains_key(j)).count();
         base.iter()
             .enumerate()
@@ -530,7 +1019,9 @@ impl TableView {
     }
 
     fn header(&self, widths: &[f32], cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let index = self.spec.row_numbers.then(|| {
+        let plain = self.style.header == HeaderStyle::Plain;
+        let mark = self.mark_spacer(32.);
+        let index = self.row_numbers().then(|| {
             div()
                 .flex_none()
                 .w(px(self.spec.index_width))
@@ -600,8 +1091,8 @@ impl TableView {
                         .min_w_0()
                         .truncate()
                         .text_sm()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(color::text())
+                        .font_weight(if plain { FontWeight::NORMAL } else { FontWeight::SEMIBOLD })
+                        .text_color(if plain { color::text_muted() } else { color::text() })
                         .child(c.name.clone()),
                 )
                 .children(c.unit.clone().map(|u| {
@@ -642,7 +1133,13 @@ impl TableView {
                     }),
                 ))
         });
-        h_flex().flex_none().children(index).children(cells.collect::<Vec<_>>())
+        h_flex().flex_none().children(index).children(mark).children(cells.collect::<Vec<_>>())
+    }
+
+    /// The space over (or under) the row marks' column.
+    fn mark_spacer(&self, h: f32) -> Option<impl IntoElement + use<>> {
+        let w = self.mark_width();
+        (w > 0.).then(|| div().flex_none().w(px(w)).h(px(h)))
     }
 
     fn fold_bar(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
@@ -675,7 +1172,8 @@ impl TableView {
 
     fn summary_row(&self, widths: &[f32], cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let h = self.spec.summary_height;
-        let index = self.spec.row_numbers.then(|| {
+        let mark = self.mark_spacer(h);
+        let index = self.row_numbers().then(|| {
             div()
                 .flex_none()
                 .w(px(self.spec.index_width))
@@ -710,7 +1208,7 @@ impl TableView {
                 }))
                 .child(body)
         });
-        h_flex().flex_none().children(index).children(cells.collect::<Vec<_>>())
+        h_flex().flex_none().children(index).children(mark).children(cells.collect::<Vec<_>>())
     }
 
     fn summary_body(&self, c: &Column, s: &ColumnSummary) -> impl IntoElement + use<> {
@@ -832,53 +1330,90 @@ impl TableView {
         v_flex().size_full().gap(px(theme::XS)).child(head).child(shape)
     }
 
-    fn rows(&mut self, range: std::ops::Range<usize>, _: &mut Window, _: &mut Context<Self>) -> Vec<AnyElement> {
+    fn rows(&mut self, range: std::ops::Range<usize>, _: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let widths = self.widths();
-        let rh = self.spec.row_height;
-        let index_w = self.spec.row_numbers.then_some(self.spec.index_width);
-        let row_w = widths.iter().sum::<f32>() + index_w.unwrap_or(0.);
+        let style = self.style;
+        let rh = style.row_height(&self.spec);
+        let index_w = self.row_numbers().then_some(self.spec.index_width);
+        let mark_w = self.mark_width();
+        let row_w = widths.iter().sum::<f32>() + index_w.unwrap_or(0.) + mark_w;
         let data = self.data.clone();
         let order = self.order.clone();
+        let colors = self.row_colors.clone();
+        let clickable = self.options.selection != Selection::None;
+        let grid = style.lines == Lines::Grid;
         range
             .map(|i| {
                 let r = order.as_ref().and_then(|o| o.get(i).copied()).unwrap_or(i);
+                let row_color = colors.get(r).copied().flatten();
+                let selected = self.selected_rows.contains(&r);
                 let cells = data.columns.iter().enumerate().map(|(j, c)| {
-                    let (text, missing) = match &c.values {
+                    let (text, missing, x) = match &c.values {
                         Values::Number(v) => {
                             let x = v.get(r).copied().flatten();
-                            (self.spec.format(x), x.is_none())
+                            (self.spec.format(x), x.is_none(), x)
                         }
                         Values::Text(v) => match v.get(r).cloned().flatten() {
-                            Some(s) => (s.to_string(), false),
-                            None => (self.spec.missing_text.clone(), true),
+                            Some(s) => (s.to_string(), false, None),
+                            None => (self.spec.missing_text.clone(), true, None),
                         },
                     };
+                    let mono = if c.values.is_number() { !style.numbers_sans } else { !style.text_sans };
+                    let bar = self.bar_ranges.get(j).copied().flatten().zip(x).map(|(range, x)| {
+                        let fill = match style.bar {
+                            BarColor::Row => row_color.unwrap_or_else(color::accent),
+                            BarColor::Accent => color::accent(),
+                        };
+                        div()
+                            .absolute()
+                            .left(px(theme::XS))
+                            .top(px(3.))
+                            .bottom(px(3.))
+                            .w(relative(bar_fraction(x, range) * 0.94))
+                            .rounded(px(theme::RADIUS_SM))
+                            .bg(fill.opacity(0.38))
+                    });
                     div()
+                        .relative()
                         .flex_none()
                         .w(px(widths[j]))
                         .h_full()
                         .px(px(theme::SM))
                         .flex()
                         .items_center()
+                        .when(mono, |d| d.font_family(fonts::MONO))
                         .when(c.values.is_number(), |d| d.justify_end())
-                        .when(self.selected == Some(j), |d| d.bg(color::selection()))
+                        .when(self.selected == Some(j) && !selected, |d| d.bg(color::selection()))
+                        .when(grid, |d| d.border_r_1().border_color(color::grid()))
+                        .children(bar)
                         .child(
                             div()
+                                .relative()
                                 .min_w_0()
                                 .truncate()
                                 .text_color(if missing { color::text_muted() } else { color::text() })
                                 .child(text),
                         )
                 });
+                let hover = style.hover_color();
                 h_flex()
-                    .id(("kitchen-table-row", i))
+                    .id(SharedString::from(format!("{}-row-{i}", self.id)))
                     .w(px(row_w))
                     .flex_none()
                     .h(px(rh))
-                    .font_family(fonts::MONO)
                     .text_sm()
-                    .when(i % 2 == 1, |d| d.bg(color::raised().opacity(0.55)))
-                    .hover(|d| d.bg(color::hover()))
+                    .when(style.lines == Lines::Stripes && i % 2 == 1 && !selected, |d| {
+                        d.bg(color::raised().opacity(0.55))
+                    })
+                    .when(grid, |d| d.border_b_1().border_color(color::grid()))
+                    .when(selected, |d| d.bg(style.selection_color()))
+                    .when(!selected, |d| d.hover(move |d| d.bg(hover)))
+                    .when(clickable, |d| {
+                        d.cursor_pointer().on_click(cx.listener(move |this, e: &ClickEvent, _, cx| {
+                            let m = e.modifiers();
+                            this.click_row(i, m.shift, m.control || m.platform, cx);
+                        }))
+                    })
                     .children(index_w.map(|w| {
                         div()
                             .flex_none()
@@ -888,27 +1423,105 @@ impl TableView {
                             .flex()
                             .items_center()
                             .justify_end()
+                            .font_family(fonts::MONO)
                             .text_color(color::text_muted())
                             .child(div().truncate().child((r + 1).to_string()))
                     }))
+                    .when(mark_w > 0., |d| {
+                        d.child(
+                            div()
+                                .flex_none()
+                                .w(px(mark_w))
+                                .h_full()
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .children(row_color.map(|c| div().size(px(8.)).rounded_full().bg(c))),
+                        )
+                    })
                     .children(cells.collect::<Vec<_>>())
+                    .test_support()
                     .into_any_element()
             })
             .collect()
+    }
+
+    /// The toolbar line: the filter menu, the counts.
+    fn toolbar(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
+        let bar = self.options.toolbar.as_ref()?;
+        let mut options: Vec<SharedString> = vec![bar.all.clone()];
+        options.extend(self.filter_values.iter().cloned());
+        let current = match &self.filter {
+            Some(f) => self.filter_values.iter().position(|v| v == f).map(|k| k + 1),
+            None => Some(0),
+        };
+        let this = cx.entity().downgrade();
+        let menu =
+            MenuSelect::new(SharedString::from(format!("{}-filter", self.id)), options, current, move |i, _, cx| {
+                let _ = this.update(cx, |t, cx| t.pick_filter(i, cx));
+            });
+        let shown = self.order.as_ref().map(|o| o.len()).unwrap_or_else(|| self.data.rows());
+        let mut counts = format!("{shown} {}", bar.noun);
+        if self.options.selection != Selection::None && !self.selected_rows.is_empty() {
+            counts.push_str(&format!(" · {} selected", self.selected_rows.len()));
+        }
+        Some(
+            h_flex()
+                .id(SharedString::from(format!("{}-toolbar", self.id)))
+                .flex_none()
+                .w_full()
+                .h(px(TOOLBAR_H))
+                .px(px(theme::SM))
+                .gap(px(theme::SM))
+                .items_center()
+                .bg(color::raised())
+                .border_b_1()
+                .border_color(color::border())
+                .child(div().w(px(168.)).flex_none().child(menu))
+                .child(div().flex_1())
+                .child(
+                    div()
+                        .min_w_0()
+                        .truncate()
+                        .text_xs()
+                        .text_color(color::text_muted())
+                        .child(SharedString::from(counts)),
+                ),
+        )
     }
 }
 
 impl Render for TableView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let widths = self.widths();
-        let total = widths.iter().sum::<f32>() + if self.spec.row_numbers { self.spec.index_width } else { 0. };
+        let lead = if self.row_numbers() { self.spec.index_width } else { 0. } + self.mark_width();
+        let total = widths.iter().sum::<f32>() + lead;
         // The header follows the rows sideways, only as far as the rows themselves can go
         let spare = (total - self.width.get()).max(0.);
         let dx = self.scroll.0.borrow().base_handle.offset().x.as_f32().clamp(-spare, 0.);
         let rows = self.order.as_ref().map(|o| o.len()).unwrap_or_else(|| self.data.rows());
-        let header = self.header(&widths, cx);
-        let summary = self.spec.summary.then(|| self.summary_row(&widths, cx));
-        let fold = self.fold_bar(cx);
+        let toolbar = self.toolbar(cx);
+        let has_summary = self.options.summary != SummaryStart::Off;
+        let top = (!self.options.compact).then(|| {
+            let header = self.header(&widths, cx);
+            let summary = (has_summary && self.spec.summary).then(|| self.summary_row(&widths, cx));
+            let fold = has_summary.then(|| self.fold_bar(cx));
+            div()
+                .flex_none()
+                .w_full()
+                .overflow_hidden()
+                .when(self.style.header == HeaderStyle::Raised, |d| d.bg(color::raised()))
+                .border_b_1()
+                .border_color(color::border())
+                .child(
+                    v_flex()
+                        .w(px(total.max(self.width.get())))
+                        .ml(px(dx))
+                        .child(header)
+                        .children(fold)
+                        .children(summary),
+                )
+        });
         let list = uniform_list(SharedString::from(format!("{}-rows", self.id)), rows, cx.processor(Self::rows))
             .with_horizontal_sizing_behavior(ListHorizontalSizingBehavior::Unconstrained)
             .track_scroll(&self.scroll)
@@ -957,23 +1570,8 @@ impl Render for TableView {
                 }),
             )
             .child(measure)
-            .child(
-                div()
-                    .flex_none()
-                    .w_full()
-                    .overflow_hidden()
-                    .bg(color::raised())
-                    .border_b_1()
-                    .border_color(color::border())
-                    .child(
-                        v_flex()
-                            .w(px(total.max(self.width.get())))
-                            .ml(px(dx))
-                            .child(header)
-                            .child(fold)
-                            .children(summary),
-                    ),
-            )
+            .children(toolbar)
+            .children(top)
             .child(list)
     }
 }
@@ -988,9 +1586,120 @@ pub fn table(id: impl Into<SharedString>, data: Arc<TableData>, cx: &mut App) ->
     })
 }
 
+/// A kitchen-table table as the widget's plain columns (feature `kitchen-table`): numeric
+/// columns as numbers, the rest as text, units from each column's meta. The widget itself takes
+/// no Arrow; this is the one place that reads it.
+#[cfg(feature = "kitchen-table")]
+impl TableData {
+    /// The columns of `table`, named `name`.
+    pub fn from_table(name: impl Into<SharedString>, table: &kitchen_table::Table) -> Self {
+        let columns = table
+            .names()
+            .into_iter()
+            .map(|n| {
+                let meta = table.meta(&n);
+                let column = if table.is_numeric(&n) {
+                    Column::numbers(n.clone(), table.values(&n).unwrap_or_default())
+                } else {
+                    let text = table.text(&n).unwrap_or_default();
+                    Column::text(n.clone(), text.into_iter().map(|t| t.map(SharedString::from)).collect())
+                };
+                match meta.unit {
+                    Some(u) => column.unit(u),
+                    None => column,
+                }
+            })
+            .collect();
+        Self::new(name, columns)
+    }
+
+    /// Each column's role tag for [`TableView::set_roles`] (`Measure`, `Group`, `Id`, `Other`).
+    pub fn roles_of(table: &kitchen_table::Table) -> Vec<Option<SharedString>> {
+        use kitchen_table::Role;
+        table
+            .names()
+            .iter()
+            .map(|n| {
+                Some(SharedString::from(match table.meta(n).role {
+                    Role::Measure => "Measure",
+                    Role::Group => "Group",
+                    Role::Id => "Id",
+                    Role::Other => "Other",
+                }))
+            })
+            .collect()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "kitchen-table")]
+    #[test]
+    fn a_kitchen_table_table_becomes_plain_columns() {
+        use kitchen_table::{ColumnData, ColumnMeta, Role, Table};
+        let t = Table::from_columns(vec![
+            ("label", ColumnData::OptText(vec![Some("good".into()), None])),
+            ("rate", ColumnData::F64(vec![4.0, f64::NAN])),
+        ])
+        .unwrap()
+        .with_meta("rate", ColumnMeta::role(Role::Measure).unit("Hz"))
+        .unwrap();
+        let d = TableData::from_table("units", &t);
+        assert_eq!(d.rows(), 2);
+        assert_eq!(d.columns[0].values, Values::Text(vec![Some("good".into()), None]));
+        assert_eq!(d.columns[1].values, Values::Number(vec![Some(4.0), None]));
+        assert_eq!(d.columns[1].unit.as_ref().map(|u| u.as_ref()), Some("Hz"));
+        assert_eq!(TableData::roles_of(&t), vec![Some("Other".into()), Some("Measure".into())]);
+    }
+
+    #[test]
+    fn view_order_sorts_and_filters_and_clicks_select() {
+        let t = iris_like();
+        assert_eq!(view_order(&t, None, None), None);
+        assert_eq!(view_order(&t, None, Some((1, "a"))), Some(vec![0, 2, 4]));
+        assert_eq!(view_order(&t, Some((0, false)), Some((1, "a"))), Some(vec![4, 0, 2]));
+        assert_eq!(view_order(&t, None, Some((0, "a"))), Some(vec![]));
+        assert_eq!(distinct_text(&t, 1), vec![SharedString::from("a"), "b".into(), "c".into()]);
+        assert!(distinct_text(&t, 0).is_empty());
+        let order = [4, 0, 2];
+        let none = BTreeSet::new();
+        // Single: a click selects one row; ctrl on it clears
+        let (s, a) = click_selection(&none, None, &order, 1, Selection::Single, false, false);
+        assert_eq!((s.iter().copied().collect::<Vec<_>>(), a), (vec![0], Some(0)));
+        assert!(click_selection(&s, a, &order, 1, Selection::Single, false, true).0.is_empty());
+        // Multiple: shift selects the range shown between the anchor and the click
+        let (s, a) = click_selection(&none, None, &order, 0, Selection::Multiple, false, false);
+        let (s, a) = click_selection(&s, a, &order, 2, Selection::Multiple, true, false);
+        assert_eq!(s.iter().copied().collect::<Vec<_>>(), vec![0, 2, 4]);
+        // ctrl removes one and adds it back
+        let (s, a) = click_selection(&s, a, &order, 1, Selection::Multiple, false, true);
+        assert_eq!(s.iter().copied().collect::<Vec<_>>(), vec![2, 4]);
+        let (s, _) = click_selection(&s, a, &order, 1, Selection::Multiple, false, true);
+        assert_eq!(s.len(), 3);
+        assert_eq!(click_selection(&s, a, &order, 9, Selection::Multiple, false, false).0, s);
+        assert!(click_selection(&none, None, &order, 0, Selection::None, false, false).0.is_empty());
+    }
+
+    #[test]
+    fn bars_span_their_range_and_styles_set_row_heights() {
+        let c = Column::numbers("s", vec![Some(0.5), Some(1.0), None]).bar();
+        assert_eq!(bar_range(&c), Some((0., 1.)));
+        assert_eq!(bar_range(&Column::numbers("s", vec![Some(-2.), Some(-1.)]).bar()), Some((-2., 0.)));
+        assert_eq!(bar_range(&c.clone().bar_range(0., 2.)), Some((0., 2.)));
+        assert_eq!(bar_range(&Column::numbers("s", vec![None]).bar()), None);
+        assert_eq!(bar_range(&Column::numbers("s", vec![Some(1.)])), None);
+        assert_eq!(bar_fraction(0.5, (0., 1.)), 0.5);
+        assert_eq!(bar_fraction(3., (0., 1.)), 1.);
+        assert_eq!(bar_fraction(3., (3., 3.)), 1.);
+        let spec = TableSpec::default();
+        let rows = |density| TableStyle { density, ..TableStyle::default() }.row_height(&spec);
+        assert_eq!((rows(Density::Compact), rows(Density::Normal), rows(Density::Comfortable)), (20., 24., 32.));
+        assert_eq!(TableOptions::default().summary, SummaryStart::Open);
+        let t = Toolbar::new(2).all("All labels").noun("units");
+        assert_eq!((t.column, t.all.as_ref(), t.noun.as_ref()), (2, "All labels", "units"));
+    }
 
     fn iris_like() -> TableData {
         TableData::new(

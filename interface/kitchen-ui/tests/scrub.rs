@@ -47,7 +47,7 @@ fn a_scrub_field_steps_when_dragged_and_asks_to_be_typed_when_clicked(cx: &mut T
         gpui_kit::open_window(options, cx, move |_, cx| cx.new(|_| Field { steps: s, clicks: c }))
             .expect("open test window")
     });
-    let window: AnyWindowHandle = window.into();
+    let window: AnyWindowHandle = window;
     frame(cx, window);
 
     // Pressed and let go where it was pressed: typed, not stepped
