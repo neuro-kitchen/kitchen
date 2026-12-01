@@ -1,17 +1,22 @@
-//! The Pipeline workspace: the canvas filling the pane with its floating tool bar on top, the
-//! inspector on the right (hidden and shown again from its corner), and the commands and menus
-//! the frame shows for it (Sources, Operations, Pipeline). An app makes one with its
+//! The Pipeline workspace: the canvas filling the pane with its floating tool bar (docked at the
+//! top, bottom, left or right: [`ToolbarDock`]), the Layers and Recipes pane on the left and the
+//! inspector on the right (each hidden and shown again from its corner), and the commands and
+//! menus the frame shows for it (Sources, Operations, Pipeline). Under [`NARROW_W`] the two panes
+//! float over the canvas instead of taking its width. An app makes one with its
 //! [`PipelineHost`] and hands it to kitchen-shell's `WorkspaceSpec::pipeline`.
 
+use std::cell::Cell;
 use std::rc::Rc;
 
+use gpui_kit::TestSupportExt as _;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{Disableable as _, Icon, Selectable as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AppContext as _, Context, Entity, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _, Render,
-    StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, px,
+    AnyElement, AppContext as _, Bounds, Context, Entity, FontWeight, InteractiveElement as _, IntoElement,
+    ParentElement as _, Pixels, Render, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window,
+    canvas, div, px,
 };
 use kitchen_contract::{Pipeline, Type};
 use kitchen_shell::{CommandSpec, MenuItem, MenuSpec, Registry};
@@ -23,9 +28,47 @@ use serde_json::{Value, json};
 use crate::canvas::{CanvasEvent, GraphCanvas};
 use crate::doc::{NodeState, PipelineDoc, PipelineHost};
 use crate::inspector::Inspector;
+use crate::panes::SidePane;
 
 /// The inspector's width.
 pub const INSPECTOR_W: f32 = 320.;
+/// The Layers and Recipes pane's width.
+pub const PANE_W: f32 = 240.;
+/// Under this width the side panes float over the canvas.
+pub const NARROW_W: f32 = 760.;
+
+/// Where the floating tool bar sits on the canvas.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ToolbarDock {
+    /// Along the top edge (the default).
+    #[default]
+    Top,
+    /// Along the bottom edge.
+    Bottom,
+    /// Down the left edge.
+    Left,
+    /// Down the right edge.
+    Right,
+}
+
+impl ToolbarDock {
+    /// Every place, in the menu's order.
+    pub const ALL: [ToolbarDock; 4] = [Self::Top, Self::Bottom, Self::Left, Self::Right];
+
+    /// Its name (`top`), also the command's (`pipeline.toolbar.top`).
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Top => "top",
+            Self::Bottom => "bottom",
+            Self::Left => "left",
+            Self::Right => "right",
+        }
+    }
+
+    fn vertical(self) -> bool {
+        matches!(self, Self::Left | Self::Right)
+    }
+}
 
 /// The workspace.
 pub struct PipelineWorkspace {
@@ -33,6 +76,11 @@ pub struct PipelineWorkspace {
     canvas: Entity<GraphCanvas>,
     inspector: Entity<Inspector>,
     inspector_open: bool,
+    pane: Entity<SidePane>,
+    pane_open: bool,
+    dock: ToolbarDock,
+    /// The workspace's bounds as last drawn (the narrow-window rule).
+    bounds: Rc<Cell<Bounds<Pixels>>>,
     /// The run panel under the canvas shows.
     run_open: bool,
     /// The last Validate: the problems it found (empty: valid).
@@ -59,6 +107,7 @@ impl PipelineWorkspace {
         let doc = cx.new(|cx| PipelineDoc::new(host, pipeline, cx));
         let canvas = cx.new(|cx| GraphCanvas::new(doc.clone(), cx));
         let inspector = cx.new(|cx| Inspector::new(doc.clone(), canvas.clone(), cx));
+        let pane = cx.new(|cx| SidePane::new(doc.clone(), canvas.clone(), cx));
         cx.subscribe(&canvas, |_, _, e: &CanvasEvent, cx| {
             if *e == CanvasEvent::Moving {
                 cx.notify();
@@ -71,7 +120,18 @@ impl PipelineWorkspace {
             cx.notify();
         })
         .detach();
-        Self { doc, canvas, inspector, inspector_open: true, run_open: true, validated: None }
+        Self {
+            doc,
+            canvas,
+            inspector,
+            inspector_open: true,
+            pane,
+            pane_open: true,
+            dock: ToolbarDock::Top,
+            bounds: Rc::new(Cell::new(Bounds::default())),
+            run_open: true,
+            validated: None,
+        }
     }
 
     /// The document (the app reads the pipeline from it, and reports runs into it).
@@ -82,6 +142,40 @@ impl PipelineWorkspace {
     /// The canvas.
     pub fn canvas(&self) -> &Entity<GraphCanvas> {
         &self.canvas
+    }
+
+    /// The Layers and Recipes pane.
+    pub fn pane(&self) -> &Entity<SidePane> {
+        &self.pane
+    }
+
+    /// Where the tool bar sits.
+    pub fn toolbar_dock(&self) -> ToolbarDock {
+        self.dock
+    }
+
+    /// Moves the tool bar to `dock`.
+    pub fn set_toolbar_dock(&mut self, dock: ToolbarDock, cx: &mut Context<Self>) {
+        self.dock = dock;
+        cx.notify();
+    }
+
+    /// Shows or hides the Layers and Recipes pane.
+    pub fn set_pane_open(&mut self, open: bool, cx: &mut Context<Self>) {
+        self.pane_open = open;
+        cx.notify();
+    }
+
+    /// Shows or hides the inspector.
+    pub fn set_inspector_open(&mut self, open: bool, cx: &mut Context<Self>) {
+        self.inspector_open = open;
+        cx.notify();
+    }
+
+    /// Whether the window is narrow: the side panes float over the canvas.
+    pub fn narrow(&self) -> bool {
+        let w = self.bounds.get().size.width.as_f32();
+        w > 1.0 && w < NARROW_W
     }
 
     /// The commands the frame's menus and search run, and the providers of its Sources and
@@ -173,6 +267,33 @@ impl PipelineWorkspace {
                 }
             },
         ));
+        for dock in ToolbarDock::ALL {
+            let t = this.clone();
+            registry.add(CommandSpec::new(
+                format!("pipeline.toolbar.{}", dock.name()),
+                format!("Tool bar at the {}", dock.name()),
+                match dock {
+                    ToolbarDock::Top => IconName::PanelTop,
+                    ToolbarDock::Bottom => IconName::PanelBottom,
+                    ToolbarDock::Left => IconName::PanelLeft,
+                    ToolbarDock::Right => IconName::PanelRight,
+                },
+                move |_, cx| {
+                    if let Some(w) = t.upgrade() {
+                        w.update(cx, |w, cx| w.set_toolbar_dock(dock, cx));
+                    }
+                },
+            ));
+        }
+        let t = this.clone();
+        registry.add(CommandSpec::new("pipeline.layers", "Show the layers and recipes", IconName::Layers, move |_, cx| {
+            if let Some(w) = t.upgrade() {
+                w.update(cx, |w, cx| {
+                    let open = !w.pane_open;
+                    w.set_pane_open(open, cx)
+                });
+            }
+        }));
         let t = this.clone();
         registry.provide("pipeline.operations", move |cx| {
             let Some(w) = t.upgrade() else { return Vec::new() };
@@ -226,6 +347,15 @@ impl PipelineWorkspace {
                     MenuItem::command("pipeline.undo"),
                     MenuItem::command("pipeline.redo"),
                     MenuItem::command("pipeline.fit"),
+                    MenuItem::Separator,
+                    MenuItem::command("pipeline.layers"),
+                    MenuItem::submenu(
+                        "Tool bar",
+                        ToolbarDock::ALL
+                            .iter()
+                            .map(|d| MenuItem::command(format!("pipeline.toolbar.{}", d.name())))
+                            .collect(),
+                    ),
                 ],
             ),
         ]
@@ -246,13 +376,20 @@ impl PipelineWorkspace {
                 let _ = canvas.update(cx, f);
             })
         };
-        let sep = || div().w(px(1.)).h(px(18.)).mx(px(2.)).bg(color::border());
+        let vertical = self.dock.vertical();
+        let sep = move || {
+            if vertical {
+                div().h(px(1.)).w(px(18.)).my(px(2.)).bg(color::border())
+            } else {
+                div().w(px(1.)).h(px(18.)).mx(px(2.)).bg(color::border())
+            }
+        };
         let doc = self.doc.clone();
         let run = Button::new("pipeline-tool-run")
             .ghost()
             .small()
             .icon(Icon::new(IconName::Play))
-            .label(host.run_label())
+            .when(!vertical, |b| b.label(host.run_label()))
             .tooltip("Run the pipeline (Ctrl+Enter)")
             .on_click(move |_, window, cx| {
                 doc.update(cx, |d, cx| d.run(window, cx));
@@ -263,7 +400,8 @@ impl PipelineWorkspace {
                 .ghost()
                 .small()
                 .icon(Icon::new(IconName::Package))
-                .label("Make recipe")
+                .when(!vertical, |b| b.label("Make recipe"))
+                .tooltip("Make a recipe of the pipeline")
                 .on_click(move |_, window, cx| {
                     let (host, p) = {
                         let d = doc.read(cx);
@@ -272,8 +410,11 @@ impl PipelineWorkspace {
                     host.make_recipe(&p, window, cx);
                 })
         });
-        let pill = h_flex()
+        let dock = self.dock;
+        let pill = div()
             .id("pipeline-toolbar-pill")
+            .flex()
+            .when(dock.vertical(), |d| d.flex_col())
             .items_center()
             .gap(px(2.))
             .p(px(theme::XS))
@@ -311,17 +452,16 @@ impl PipelineWorkspace {
             .child(sep())
             .child(tool("pipeline-tool-fit", IconName::Maximize, "Fit the graph (F)", false, |c, cx| c.fit(cx)))
             .child(run)
-            .children(recipe);
-        div()
-            .id("pipeline-toolbar")
-            .absolute()
-            .top_3()
-            .left_0()
-            .right_0()
-            .flex()
-            .justify_center()
-            .when(moving, |d| d.opacity(0.))
-            .child(pill)
+            .children(recipe)
+            .test_support();
+        let bar = div().id("pipeline-toolbar").absolute().flex().when(moving, |d| d.opacity(0.));
+        let bar = match dock {
+            ToolbarDock::Top => bar.top_3().left_0().right_0().justify_center(),
+            ToolbarDock::Bottom => bar.bottom(px(52.)).left_0().right_0().justify_center(),
+            ToolbarDock::Left => bar.left_3().top_0().bottom_0().flex_col().justify_center(),
+            ToolbarDock::Right => bar.right_3().top_0().bottom_0().flex_col().justify_center(),
+        };
+        bar.child(pill)
     }
 }
 
@@ -451,10 +591,79 @@ impl PipelineWorkspace {
     }
 }
 
+impl PipelineWorkspace {
+    /// A side pane's frame: its header (title, hide button) over its body; floating over the
+    /// canvas when the window is narrow.
+    fn pane_frame(
+        &self,
+        id: &'static str,
+        title: &'static str,
+        width: f32,
+        right: bool,
+        body: AnyElement,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let narrow = self.narrow();
+        let hide = Button::new(if right { "pipeline-inspector-close" } else { "pipeline-pane-close" })
+            .ghost()
+            .xsmall()
+            .icon(Icon::new(if right { IconName::PanelRight } else { IconName::PanelLeft }))
+            .tooltip(if right { "Hide the inspector" } else { "Hide the layers and recipes" })
+            .on_click(cx.listener(move |this, _, _, cx| {
+                if right {
+                    this.inspector_open = false;
+                } else {
+                    this.pane_open = false;
+                }
+                cx.notify();
+            }));
+        v_flex()
+            .id(id)
+            .flex_none()
+            .w(px(width))
+            .h_full()
+            .rounded(px(theme::RADIUS_LG))
+            .overflow_hidden()
+            .bg(color::panel())
+            .when(narrow, |d| {
+                d.absolute()
+                    .top(px(theme::PANE_GAP))
+                    .bottom(px(theme::PANE_GAP))
+                    .h_auto()
+                    .when(right, |d| d.right(px(theme::PANE_GAP)))
+                    .when(!right, |d| d.left(px(theme::PANE_GAP)))
+                    .border_1()
+                    .border_color(color::border())
+                    .shadow_lg()
+                    .occlude()
+            })
+            .child(
+                h_flex()
+                    .flex_none()
+                    .h(px(32.))
+                    .px(px(theme::MD))
+                    .items_center()
+                    .border_b_1()
+                    .border_color(color::border())
+                    .child(
+                        div()
+                            .flex_1()
+                            .text_xs()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(color::text_muted())
+                            .child(title),
+                    )
+                    .child(hide),
+            )
+            .child(div().flex_1().min_h_0().child(body))
+            .into_any_element()
+    }
+}
+
 impl Render for PipelineWorkspace {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let open = self.inspector_open;
-        let reopen = (!open).then(|| {
+        let (inspector_open, pane_open) = (self.inspector_open, self.pane_open);
+        let reopen_inspector = (!inspector_open).then(|| {
             div().absolute().top_3().right_3().occlude().child(
                 Button::new("pipeline-inspector-open")
                     .outline()
@@ -467,12 +676,56 @@ impl Render for PipelineWorkspace {
                     })),
             )
         });
+        let reopen_pane = (!pane_open).then(|| {
+            div().absolute().top_3().left_3().occlude().child(
+                Button::new("pipeline-pane-open")
+                    .outline()
+                    .small()
+                    .icon(Icon::new(IconName::Layers))
+                    .tooltip("Show the layers and recipes")
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.pane_open = true;
+                        cx.notify();
+                    })),
+            )
+        });
+        let pane = pane_open.then(|| {
+            let body = self.pane.clone().into_any_element();
+            self.pane_frame("pipeline-pane", "LAYERS", PANE_W, false, body, cx)
+        });
+        let inspector = inspector_open.then(|| {
+            let body = self.inspector.clone().into_any_element();
+            self.pane_frame("pipeline-inspector-pane", "INSPECTOR", INSPECTOR_W, true, body, cx)
+        });
+        let bounds = self.bounds.clone();
+        let was_narrow = self.narrow();
+        let me = cx.entity().downgrade();
+        let measure = canvas(
+            move |b, _, cx| {
+                let before = bounds.replace(b);
+                let narrow = |w: f32| w > 1.0 && w < NARROW_W;
+                if narrow(before.size.width.as_f32()) != narrow(b.size.width.as_f32())
+                    || narrow(b.size.width.as_f32()) != was_narrow
+                {
+                    let me = me.clone();
+                    cx.defer(move |cx| {
+                        let _ = me.update(cx, |_, cx| cx.notify());
+                    });
+                }
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .size_full();
         h_flex()
             .id("pipeline-workspace")
+            .relative()
             .size_full()
             .p(px(theme::PANE_GAP))
             .gap(px(theme::PANE_GAP))
             .bg(color::chrome())
+            .child(measure)
+            .children(pane)
             .child(
                 v_flex()
                     .flex_1()
@@ -488,49 +741,11 @@ impl Render for PipelineWorkspace {
                             .min_h_0()
                             .child(self.canvas.clone())
                             .child(self.toolbar(cx))
-                            .children(reopen),
+                            .children(reopen_inspector)
+                            .children(reopen_pane),
                     )
                     .when(self.run_open, |d| d.child(self.run_panel(cx))),
             )
-            .when(open, |d| {
-                d.child(
-                    v_flex()
-                        .flex_none()
-                        .w(px(INSPECTOR_W))
-                        .h_full()
-                        .rounded(px(theme::RADIUS_LG))
-                        .overflow_hidden()
-                        .bg(color::panel())
-                        .child(
-                            h_flex()
-                                .flex_none()
-                                .h(px(32.))
-                                .px(px(theme::MD))
-                                .items_center()
-                                .border_b_1()
-                                .border_color(color::border())
-                                .child(
-                                    div()
-                                        .flex_1()
-                                        .text_xs()
-                                        .font_weight(FontWeight::SEMIBOLD)
-                                        .text_color(color::text_muted())
-                                        .child("INSPECTOR"),
-                                )
-                                .child(
-                                    Button::new("pipeline-inspector-close")
-                                        .ghost()
-                                        .xsmall()
-                                        .icon(Icon::new(IconName::PanelRight))
-                                        .tooltip("Hide the inspector")
-                                        .on_click(cx.listener(|this, _, _, cx| {
-                                            this.inspector_open = false;
-                                            cx.notify();
-                                        })),
-                                ),
-                        )
-                        .child(div().flex_1().min_h_0().child(self.inspector.clone())),
-                )
-            })
+            .children(inspector)
     }
 }

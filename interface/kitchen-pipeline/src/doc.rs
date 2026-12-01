@@ -1,13 +1,13 @@
 //! The app's part ([`PipelineHost`]) and the document every view of the pipeline edits
 //! ([`PipelineDoc`]): the graph, its undo history, what the last run said of each node.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::{App, Context, EventEmitter, Hsla, RenderImage, SharedString, WeakEntity, Window};
-use kitchen_contract::{Catalog, Pipeline, Problem, Type};
+use gpui_kit::{AnyView, App, Context, Entity, EventEmitter, Hsla, RenderImage, SharedString, WeakEntity, Window};
+use kitchen_contract::{Catalog, ParamSpec, ParamValue, Pipeline, Problem, Type};
 
 use crate::graph::{Graph, ItemId};
 
@@ -64,6 +64,128 @@ pub enum NodePreview {
     Text(SharedString),
 }
 
+/// How node cards look ([`PipelineHost::card_style`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CardStyle {
+    /// The title and one line (the result, or the op's ports): garnish's.
+    Compact,
+    /// The title and a preview image under it: lucem's.
+    Preview,
+    /// The title and the op's parameters as rows, numbers dragged to step them: dsp-kitchen's.
+    Params,
+}
+
+/// Where a recipe comes from ([`RecipeEntry::origin`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum RecipeOrigin {
+    /// Made in this project (the session's).
+    Session,
+    /// Shipped with the app.
+    BuiltIn,
+    /// The person's own library (kept across projects).
+    Library,
+}
+
+impl RecipeOrigin {
+    /// Its heading in the Recipes pane.
+    pub fn title(self) -> &'static str {
+        match self {
+            RecipeOrigin::Session => "This project",
+            RecipeOrigin::BuiltIn => "Built in",
+            RecipeOrigin::Library => "Your library",
+        }
+    }
+}
+
+/// A recipe the Recipes pane offers: a saved chain, applied as one operation of the catalog
+/// (a contract `OpSource::Recipe` op).
+#[derive(Clone, Debug, PartialEq)]
+pub struct RecipeEntry {
+    /// The operation it is in the catalog (`recipe:spikes`): Apply adds it, and the pane lists
+    /// the nodes that use it.
+    pub op: String,
+    /// Its name.
+    pub title: SharedString,
+    /// One line: what it does ("band-pass 300–6000 Hz, CAR, whiten").
+    pub summary: SharedString,
+    /// Where it comes from.
+    pub origin: RecipeOrigin,
+}
+
+/// A named set of parameter values for one operation ("Spikes", "LFP"), offered in the inspector
+/// ([`PipelineHost::presets`]).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Preset {
+    /// Its name.
+    pub name: SharedString,
+    /// The values it sets; parameters it does not name keep theirs.
+    pub params: BTreeMap<String, ParamValue>,
+}
+
+/// Where an operation is explained and written ([`PipelineHost::op_help`]).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct OpHelp {
+    /// What it does, in Markdown (the inspector shows it under the parameters).
+    pub explainer: Option<String>,
+    /// Links: its documentation, its source, its GPU kernel (words, URL).
+    pub links: Vec<OpLink>,
+}
+
+/// One link of an operation's help.
+#[derive(Clone, Debug, PartialEq)]
+pub struct OpLink {
+    /// What it points to ("Docs", "Source", "GPU kernel").
+    pub label: SharedString,
+    /// Its icon.
+    pub icon: IconName,
+    /// Where.
+    pub url: String,
+}
+
+impl OpLink {
+    /// The operation's documentation.
+    pub fn docs(url: impl Into<String>) -> Self {
+        Self { label: "Docs".into(), icon: IconName::BookOpen, url: url.into() }
+    }
+
+    /// The code that runs it.
+    pub fn source(url: impl Into<String>) -> Self {
+        Self { label: "Source".into(), icon: IconName::FileCode, url: url.into() }
+    }
+
+    /// The GPU kernel it launches.
+    pub fn kernel(url: impl Into<String>) -> Self {
+        Self { label: "GPU kernel".into(), icon: IconName::Cpu, url: url.into() }
+    }
+}
+
+/// What an output of the pipeline is ([`PipelineHost::output_kind`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OutputKind {
+    /// Kept: a result in the store, or a file written.
+    Written,
+    /// Shown in one of the app's views (dsp-kitchen's `view:<id>`), not written.
+    Shown,
+}
+
+impl OutputKind {
+    /// Its icon on the card.
+    pub fn icon(self) -> IconName {
+        match self {
+            OutputKind::Written => IconName::LogOut,
+            OutputKind::Shown => IconName::Eye,
+        }
+    }
+
+    /// Its word on the card ("output", "view").
+    pub fn word(self) -> &'static str {
+        match self {
+            OutputKind::Written => "output",
+            OutputKind::Shown => "view",
+        }
+    }
+}
+
 /// What an app gives the Pipeline workspace: its operations, the sources it offers, how a run is
 /// made, and the colours of its types. Everything else (the canvas, the inspector, the toolbar,
 /// undo) is kitchen's.
@@ -87,9 +209,58 @@ pub trait PipelineHost: 'static {
     }
 
     /// Whether node cards hold a preview (an image under the title, lucem's); otherwise they are
-    /// compact, their result one line under the title (dsp-kitchen's, garnish's).
+    /// compact, their result one line under the title (garnish's). [`Self::card_style`] decides,
+    /// and by default follows this.
     fn previews(&self) -> bool {
         false
+    }
+
+    /// How node cards look (default: [`CardStyle::Preview`] when [`Self::previews`], else
+    /// [`CardStyle::Compact`]).
+    fn card_style(&self) -> CardStyle {
+        if self.previews() { CardStyle::Preview } else { CardStyle::Compact }
+    }
+
+    /// Whether the person asked for less motion: no data flowing along the edges into a running
+    /// node.
+    fn reduced_motion(&self, _cx: &App) -> bool {
+        false
+    }
+
+    /// The recipes the Recipes pane offers (the session's, built in, the person's library). None:
+    /// the pane says how to make one.
+    fn recipes(&self, _cx: &App) -> Vec<RecipeEntry> {
+        Vec::new()
+    }
+
+    /// Named parameter sets of operation `op`, offered in the inspector.
+    fn presets(&self, _op: &str, _cx: &App) -> Vec<Preset> {
+        Vec::new()
+    }
+
+    /// The app's own editor of parameter `param` of node `node` (a channel map's table), drawn in
+    /// the inspector in place of the field. The host keeps the view (one per node and parameter)
+    /// and edits the node through `doc`. `None`: the inspector's own field.
+    fn param_editor(
+        &self,
+        _node: &str,
+        _param: &ParamSpec,
+        _doc: &Entity<PipelineDoc>,
+        _window: &mut Window,
+        _cx: &mut App,
+    ) -> Option<AnyView> {
+        None
+    }
+
+    /// Where operation `op` is explained and written: its Markdown explainer and its links.
+    fn op_help(&self, _op: &str) -> Option<OpHelp> {
+        None
+    }
+
+    /// What output `name` is (default: [`OutputKind::Shown`] for a name `view:<id>`, else
+    /// [`OutputKind::Written`]).
+    fn output_kind(&self, name: &str) -> OutputKind {
+        if name.starts_with("view:") { OutputKind::Shown } else { OutputKind::Written }
     }
 
     /// A type's colour: its ports and edges (default: a data colour picked by its name).
@@ -332,7 +503,8 @@ impl PipelineDoc {
         }
         self.status = Some("Running…".into());
         let (host, pipeline, me) = (self.host.clone(), self.graph.pipeline.clone(), cx.entity().downgrade());
-        cx.defer_in(window, move |_, window, cx| host.run(pipeline, me, window, cx));
+        // Outside this update: the host reports into the document as it runs
+        window.defer(cx, move |window, cx| host.run(pipeline, me, window, cx));
         cx.notify();
     }
 }

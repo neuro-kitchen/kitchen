@@ -10,7 +10,10 @@
 //! - [`graph`]: the pipeline as items and typed ports, and every edit (plain data, tested).
 //! - [`doc`]: the host trait and the document views share ([`PipelineDoc`]: undo, run states).
 //! - [`canvas`]: the canvas ([`GraphCanvas`]).
-//! - [`inspector`]: the inspector ([`Inspector`]).
+//! - [`inspector`]: the inspector ([`Inspector`]): parameters, presets, the host's own editors,
+//!   the op's help.
+//! - [`panes`]: the Layers and Recipes pane ([`SidePane`]).
+//! - [`params`]: a card's parameter rows and how a dragged number steps (plain data, tested).
 //! - [`workspace`]: the workspace an app hands the frame ([`PipelineWorkspace`]).
 
 #![warn(missing_docs)]
@@ -19,10 +22,16 @@ pub mod canvas;
 pub mod doc;
 pub mod graph;
 pub mod inspector;
+pub mod panes;
+pub mod params;
 pub mod workspace;
 
 pub use canvas::{CanvasEvent, GraphCanvas, OpDrag};
-pub use doc::{DocEvent, NodePreview, NodeState, PipelineDoc, PipelineHost, SourceOption};
+pub use doc::{
+    CardStyle, DocEvent, NodePreview, NodeState, OpHelp, OpLink, OutputKind, PipelineDoc, PipelineHost, Preset,
+    RecipeEntry, RecipeOrigin, SourceOption,
+};
 pub use graph::{Graph, ItemId, Port};
 pub use inspector::Inspector;
-pub use workspace::PipelineWorkspace;
+pub use panes::{PaneTab, SidePane};
+pub use workspace::{PipelineWorkspace, ToolbarDock};

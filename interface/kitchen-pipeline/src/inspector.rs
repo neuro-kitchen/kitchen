@@ -3,6 +3,15 @@
 //! app's quick operations; with one node, its operation, its parameters (from the op's
 //! [`ParamSpec`]s: numbers typed, switches, choices, text), its inputs and what feeds them, its
 //! outputs and its last run; with a source or an output, what it is.
+//!
+//! The host adds to a node's page: named presets of its parameters ([`PipelineHost::presets`]),
+//! its own editor for a parameter ([`PipelineHost::param_editor`], dsp-kitchen's channel table),
+//! and the op's help ([`PipelineHost::op_help`]: links to its docs, source and kernel, and its
+//! Markdown explainer).
+//!
+//! [`PipelineHost::presets`]: crate::PipelineHost::presets
+//! [`PipelineHost::param_editor`]: crate::PipelineHost::param_editor
+//! [`PipelineHost::op_help`]: crate::PipelineHost::op_help
 
 use std::collections::BTreeMap;
 
@@ -20,7 +29,7 @@ use gpui_kit::{
 use kitchen_contract::{ParamKind, ParamSpec, ParamValue};
 use kitchen_ui::param_editor::{label_of, trim_number};
 use kitchen_ui::theme::{self, color, fonts};
-use kitchen_ui::widgets::{MenuSelect, Section, row};
+use kitchen_ui::widgets::{MenuSelect, Section, TextView, row};
 
 use crate::canvas::{CanvasEvent, GraphCanvas};
 use crate::doc::{NodePreview, NodeState, PipelineDoc};
@@ -42,6 +51,8 @@ pub struct Inspector {
     error: Option<String>,
     _subs: Vec<Subscription>,
     field_subs: Vec<Subscription>,
+    /// The explainer shown, and the op it was made for.
+    explainer: Option<(String, Entity<TextView>)>,
 }
 
 impl Inspector {
@@ -56,7 +67,16 @@ impl Inspector {
                 }
             }),
         ];
-        Self { doc, canvas, target: None, fields: Vec::new(), error: None, _subs: subs, field_subs: Vec::new() }
+        Self {
+            doc,
+            canvas,
+            target: None,
+            fields: Vec::new(),
+            error: None,
+            _subs: subs,
+            field_subs: Vec::new(),
+            explainer: None,
+        }
     }
 
     /// Builds the typed fields of node `id` when it, or its values, changed.
@@ -285,6 +305,7 @@ impl Inspector {
         self.sync_fields(id, window, cx);
         let d = self.doc.read(cx);
         let (g, c, host) = (d.graph().clone(), d.catalog().clone(), d.host().clone());
+        let (state, preview) = (d.state(id).cloned(), d.preview(id).cloned());
         let item = ItemId::Node(id.to_string());
         let Some(node) = g.pipeline.nodes.get(id).cloned() else { return div().into_any_element() };
         let Some(spec) = g.spec(id, &c).cloned() else {
@@ -295,8 +316,6 @@ impl Inspector {
                 )))
                 .into_any_element();
         };
-        let state = d.state(id).cloned();
-        let preview = d.preview(id).cloned();
         // Its place in the run order, when the graph can run
         let step = g.pipeline.check(&c).ok().and_then(|plan| plan.order.iter().position(|n| n == id)).map(|i| i + 1);
         let header = v_flex()
@@ -339,12 +358,70 @@ impl Inspector {
                 });
             },
         );
+        let presets = host.presets(&spec.id, cx);
+        let preset_menu = (!presets.is_empty()).then(|| {
+            let names: Vec<SharedString> = presets.iter().map(|p| p.name.clone()).collect();
+            let current = presets.iter().position(|p| p.params.iter().all(|(k, v)| node.params.get(k) == Some(v)));
+            let (doc, id_p) = (self.doc.clone(), id.to_string());
+            row(
+                "Preset",
+                MenuSelect::new("pipeline-preset", names, current, move |i, _, cx| {
+                    let Some(p) = presets.get(i) else { return };
+                    let values = p.params.clone();
+                    let id = id_p.clone();
+                    doc.update(cx, |d, cx| {
+                        d.edit(cx, |g, _| {
+                            for (k, v) in &values {
+                                g.set_param(&id, k, Some(v.clone()));
+                            }
+                            Ok(())
+                        })
+                    });
+                })
+                .placeholder("Custom"),
+            )
+        });
         let params = (!spec.params.is_empty()).then(|| {
-            let mut sec = Section::new("Parameters").boxed();
+            let mut sec = Section::new("Parameters").boxed().children(preset_menu);
             for p in &spec.params {
-                sec = sec.child(self.param_row(id, p, node.params.get(&p.name).unwrap_or(&p.default).clone(), cx));
+                let own = host.param_editor(id, p, &self.doc, window, cx);
+                sec = sec.child(match own {
+                    Some(view) => v_flex()
+                        .gap(px(2.))
+                        .child(div().text_xs().text_color(color::text_muted()).child(label_of(&p.name)))
+                        .child(view)
+                        .into_any_element(),
+                    None => self.param_row(id, p, node.params.get(&p.name).unwrap_or(&p.default).clone(), cx),
+                });
             }
             sec
+        });
+        let help = host.op_help(&spec.id);
+        let explainer = help.as_ref().and_then(|h| h.explainer.clone()).map(|text| {
+            match &self.explainer {
+                Some((op, view)) if *op == spec.id => view.clone(),
+                _ => {
+                    let view = cx.new(|cx| TextView::new(text, cx));
+                    self.explainer = Some((spec.id.clone(), view.clone()));
+                    view
+                }
+            }
+        });
+        let links = help.map(|h| h.links).unwrap_or_default();
+        let help = (!links.is_empty() || explainer.is_some()).then(|| {
+            let buttons = links.into_iter().enumerate().map(|(k, l)| {
+                let url = l.url.clone();
+                Button::new(SharedString::from(format!("pipeline-op-link-{k}")))
+                    .ghost()
+                    .xsmall()
+                    .icon(Icon::new(l.icon))
+                    .label(l.label)
+                    .tooltip(SharedString::from(l.url))
+                    .on_click(move |_, _, cx| cx.open_url(&url))
+            });
+            Section::new("About").boxed().child(h_flex().flex_wrap().gap(px(theme::XS)).children(buttons)).children(
+                explainer.map(|v| div().w_full().text_sm().child(v)),
+            )
         });
         let inputs = (!spec.inputs.is_empty()).then(|| {
             let mut sec = Section::new("Inputs").boxed();
@@ -490,6 +567,7 @@ impl Inspector {
             .children(inputs)
             .child(outputs)
             .children(result)
+            .children(help)
             .into_any_element()
     }
 
@@ -607,16 +685,18 @@ impl Render for Inspector {
                     .into_any_element()
             }
             [ItemId::Output(n)] => {
-                let from = self.doc.read(cx).pipeline().outputs.get(n).map(|e| e.to_string()).unwrap_or_default();
-                Section::new("Output")
+                let d = self.doc.read(cx);
+                let from = d.pipeline().outputs.get(n).map(|e| e.to_string()).unwrap_or_default();
+                let shown = d.host().output_kind(n) == crate::doc::OutputKind::Shown;
+                let (title, verb, note) = if shown {
+                    ("View", "Shows", "What a view of the app shows; the run does not write it.")
+                } else {
+                    ("Output", "Writes", "What the run keeps: a result in the store, under this name.")
+                };
+                Section::new(title)
                     .child(row("Name", div().text_sm().font_family(fonts::MONO).truncate().child(n.clone())))
-                    .child(row("Writes", div().text_sm().font_family(fonts::MONO).truncate().child(from)))
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(color::text_muted())
-                            .child("What the run keeps: a result in the store, under this name."),
-                    )
+                    .child(row(verb, div().text_sm().font_family(fonts::MONO).truncate().child(from)))
+                    .child(div().text_xs().text_color(color::text_muted()).child(note))
                     .into_any_element()
             }
             many => {

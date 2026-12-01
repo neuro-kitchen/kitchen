@@ -18,6 +18,12 @@ kitchen-shell.workspace = true
 schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+# The phase of the dots flowing into a running node (also in a browser)
+web-time.workspace = true
 
 [dev-dependencies]
 gpui-kit = { workspace = true, features = ["test-support"] }
+
+[[example]]
+name = "pipeline-gallery"
+path = "examples/pipeline_gallery.rs"

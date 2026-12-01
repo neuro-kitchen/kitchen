@@ -9,7 +9,10 @@
 //! its first free input that fits); dragging an input off its edge disconnects it. Delete removes
 //! the selection and reconnects around it where the types allow (Shift+Delete removes it alone).
 //! Selecting one item lights its path, upstream and downstream; the rest fades. Each node shows
-//! its last run (state, time) and its preview (an image or a line), as the app reports them.
+//! its last run (state, time) and its preview (an image or a line), as the app reports them;
+//! while a node runs, dots flow along the edges into it (not with reduced motion). With
+//! [`CardStyle::Params`] a card lists its operation's parameters: numbers dragged left or right to
+//! step them, or clicked to type one; choices from a menu; switches.
 //!
 //! Hit testing is geometric (card rectangles and handle circles in canvas units), so the cards
 //! are plain elements and the plane handles every pointer event.
@@ -21,18 +24,26 @@ use std::rc::Rc;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{Icon, Selectable as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::TestSupportExt as _;
+use gpui_kit::component::checkbox::Checkbox;
+use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
 use gpui_kit::{
-    App, Bounds, Context, Entity, EventEmitter, FocusHandle, FontWeight, Hsla, InteractiveElement as _, IntoElement,
-    KeyDownEvent, KeyUpEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ObjectFit, ParentElement as _,
-    PathBuilder, Pixels, Render, ScrollEvent, SharedString, Styled as _, StyledImage as _, Subscription, Window,
-    canvas, div, fill, img, point, px, size,
+    AnyElement, App, AppContext as _, Bounds, Context, Entity, EventEmitter, FocusHandle, Focusable as _, FontWeight,
+    Hsla, InteractiveElement as _, IntoElement, KeyDownEvent, KeyUpEvent, MouseButton, MouseDownEvent, MouseMoveEvent,
+    MouseUpEvent, ObjectFit, ParentElement as _, PathBuilder, Pixels, Render, ScrollEvent, SharedString,
+    StatefulInteractiveElement as _, Styled as _, StyledImage as _, Subscription, WeakEntity, Window, canvas, div,
+    fill, img, point, px, size,
 };
-use kitchen_contract::Type;
+use kitchen_contract::{ParamKind, ParamValue, Type};
+use kitchen_ui::param_editor::label_of;
 use kitchen_ui::theme::{self, color, fonts};
-use kitchen_ui::widgets::{icon_button, scrub_label};
+use kitchen_ui::widgets::{icon_button, scrub_field, scrub_label};
 
-use crate::doc::{DocEvent, NodePreview, NodeState, PipelineDoc};
+use crate::doc::{CardStyle, DocEvent, NodePreview, NodeState, PipelineDoc};
 use crate::graph::{COLUMN, ItemId};
+use crate::params::{CardRow, ROWS_MAX, card_rows, parse_typed, shown_rows, stepped};
 
 /// A node card's size (canvas units); sources and outputs are only their title.
 pub const NODE_W: f32 = 216.;
@@ -42,6 +53,18 @@ pub const NODE_H: f32 = 136.;
 pub const COMPACT_H: f32 = 64.;
 /// The title area of a card (handles sit in it); a source or an output is this tall.
 pub const HEADER_H: f32 = 56.;
+/// A row of an operation's parameters under a card's title ([`CardStyle::Params`]).
+pub const PARAM_ROW: f32 = 28.;
+/// Space under a card's last parameter row.
+const PARAM_PAD: f32 = 8.;
+/// From this zoom the rows are controls (dragged, typed, picked); a control keeps its size, so it
+/// needs the row at about this scale.
+const PARAM_CONTROLS_ZOOM: f32 = 0.85;
+/// From this zoom the rows are shown (as text below [`PARAM_CONTROLS_ZOOM`]).
+const PARAM_TEXT_ZOOM: f32 = 0.5;
+/// Spacing and radius of the dots that flow into a running node (screen px at zoom 1).
+const FLOW_STEP: f32 = 14.;
+const FLOW_DOT: f32 = 2.;
 const HANDLE_R: f32 = 5.;
 const HANDLE_GRAB: f32 = 11.;
 const GRID: f32 = 24.;
@@ -98,8 +121,17 @@ pub enum CanvasEvent {
 /// A handle: an item, and `Ok(port)` an output or `Err(port)` an input.
 type Handle = (ItemId, Result<usize, usize>);
 
-/// An edge as drawn: from, to, colour, lit, dimmed.
-type EdgeLine = ((f32, f32), (f32, f32), Hsla, bool, bool);
+/// An edge as drawn: from, to, colour, lit, dimmed, flowing (into a running node).
+type EdgeLine = ((f32, f32), (f32, f32), Hsla, bool, bool, bool);
+
+/// A parameter row being typed in.
+struct ParamEdit {
+    node: String,
+    name: String,
+    kind: ParamKind,
+    input: Entity<InputState>,
+    _sub: Subscription,
+}
 
 /// The canvas.
 pub struct GraphCanvas {
@@ -118,8 +150,10 @@ pub struct GraphCanvas {
     pub show_grid: bool,
     /// The minimap.
     pub show_minimap: bool,
-    /// Cards without a preview (the host's choice).
-    compact: bool,
+    /// How cards look (the host's choice).
+    style: CardStyle,
+    /// The parameter row typed in now.
+    editing: Option<ParamEdit>,
     bounds: Rc<Cell<Bounds<Pixels>>>,
     fit_pending: bool,
     moving: bool,
@@ -143,9 +177,10 @@ impl GraphCanvas {
             }
             cx.notify();
         })];
-        let compact = !doc.read(cx).host().previews();
+        let style = doc.read(cx).host().card_style();
         Self {
-            compact,
+            style,
+            editing: None,
             doc,
             focus: cx.focus_handle(),
             pan: (40.0, 40.0),
@@ -185,12 +220,86 @@ impl GraphCanvas {
         (self.selected.len() == 1).then(|| self.selected.iter().next()).flatten()
     }
 
-    fn height_of(compact: bool, item: &ItemId) -> f32 {
-        match item {
-            ItemId::Node(_) if !compact => NODE_H,
-            ItemId::Node(_) => COMPACT_H,
+    /// How cards look.
+    pub fn style(&self) -> CardStyle {
+        self.style
+    }
+
+    /// `item`'s card height (canvas units).
+    fn height(&self, item: &ItemId, cx: &App) -> f32 {
+        match (item, self.style) {
+            (ItemId::Node(_), CardStyle::Preview) => NODE_H,
+            (ItemId::Node(id), CardStyle::Params) => {
+                let d = self.doc.read(cx);
+                match d.graph().spec(id, d.catalog()).map(|s| s.params.len()).unwrap_or(0) {
+                    0 => COMPACT_H,
+                    n => COMPACT_H + shown_rows(n) as f32 * PARAM_ROW + PARAM_PAD,
+                }
+            }
+            (ItemId::Node(_), CardStyle::Compact) => COMPACT_H,
             _ => HEADER_H,
         }
+    }
+
+    /// The rows of node `id`'s card: its op's parameters and their values now.
+    fn rows(&self, id: &str, cx: &App) -> Vec<CardRow> {
+        let d = self.doc.read(cx);
+        let g = d.graph();
+        match (g.spec(id, d.catalog()), g.pipeline.nodes.get(id)) {
+            (Some(spec), Some(node)) => card_rows(&spec.params, &node.params),
+            _ => Vec::new(),
+        }
+    }
+
+    /// Sets parameter `name` of node `id` (one undo step).
+    fn set_param(&mut self, id: &str, name: &str, value: ParamValue, cx: &mut Context<Self>) {
+        let (id, name) = (id.to_string(), name.to_string());
+        self.doc.update(cx, |d, cx| {
+            d.edit(cx, |g, _| {
+                g.set_param(&id, &name, Some(value));
+                Ok(())
+            })
+        });
+    }
+
+    /// Steps number `name` of node `id` once in direction `dir`, from its value now (a fast drag
+    /// steps several times before the card is drawn again).
+    pub fn step_param(&mut self, id: &str, name: &str, dir: f32, cx: &mut Context<Self>) {
+        let Some(row) = self.rows(id, cx).into_iter().find(|r| r.spec.name == name) else { return };
+        if let Some(next) = stepped(&row.value, &row.spec.kind, dir) {
+            self.set_param(id, name, next, cx);
+        }
+    }
+
+    /// Types parameter `row` of node `id`: a text field in its place, focused.
+    fn begin_edit(&mut self, id: &str, row: &CardRow, window: &mut Window, cx: &mut Context<Self>) {
+        let text = match &row.value {
+            ParamValue::Number(v) => kitchen_ui::param_editor::trim_number(*v),
+            other => crate::params::shown(other, &ParamKind::Text),
+        };
+        let input = cx.new(|cx| InputState::new(window, cx).default_value(text));
+        let sub = cx.subscribe(&input, |c, _, e: &InputEvent, cx| {
+            if matches!(e, InputEvent::PressEnter { .. } | InputEvent::Blur) {
+                c.commit_edit(cx);
+            }
+        });
+        let focus = input.read(cx).focus_handle(cx);
+        window.focus(&focus, cx);
+        self.editing =
+            Some(ParamEdit { node: id.to_string(), name: row.spec.name.clone(), kind: row.spec.kind.clone(), input, _sub: sub });
+        cx.notify();
+    }
+
+    /// Applies the value typed (one that does not fit its parameter is dropped, said in the status
+    /// line).
+    fn commit_edit(&mut self, cx: &mut Context<Self>) {
+        let Some(e) = self.editing.take() else { return };
+        let text = e.input.read(cx).value().to_string();
+        match parse_typed(&text, &e.kind) {
+            Ok(v) => self.set_param(&e.node, &e.name, v, cx),
+            Err(why) => self.doc.update(cx, |d, cx| d.set_status(format!("{}: {why}", label_of(&e.name)), cx)),
+        }
+        cx.notify();
     }
 
     fn pos(&self, item: &ItemId, cx: &App) -> (f32, f32) {
@@ -223,7 +332,7 @@ impl GraphCanvas {
         let items = self.doc.read(cx).graph().items();
         items.into_iter().rev().find(|i| {
             let (x, y) = self.pos(i, cx);
-            p.0 >= x && p.0 <= x + NODE_W && p.1 >= y && p.1 <= y + Self::height_of(self.compact, i)
+            p.0 >= x && p.0 <= x + NODE_W && p.1 >= y && p.1 <= y + self.height(i, cx)
         })
     }
 
@@ -295,7 +404,7 @@ impl GraphCanvas {
         let items = self.doc.read(cx).graph().items();
         let mut it = items.iter().map(|i| {
             let (x, y) = self.pos(i, cx);
-            (x, y, x + NODE_W, y + Self::height_of(self.compact, i))
+            (x, y, x + NODE_W, y + self.height(i, cx))
         });
         let first = it.next()?;
         Some(it.fold(first, |(a, b, c, d), (x0, y0, x1, y1)| (a.min(x0), b.min(y0), c.max(x1), d.max(y1))))
@@ -451,7 +560,7 @@ impl GraphCanvas {
     /// Selects `item` and brings it to the middle.
     pub fn reveal(&mut self, item: &ItemId, cx: &mut Context<Self>) {
         let (x, y) = self.pos(item, cx);
-        self.centre_on((x + NODE_W / 2.0, y + Self::height_of(self.compact, item) / 2.0), cx);
+        self.centre_on((x + NODE_W / 2.0, y + self.height(item, cx) / 2.0), cx);
         self.select([item.clone()], cx);
     }
 
@@ -613,7 +722,7 @@ impl GraphCanvas {
                         .into_iter()
                         .filter(|i| {
                             let (x, y) = self.pos(i, cx);
-                            x < x1 && x + NODE_W > x0 && y < y1 && y + Self::height_of(self.compact, i) > y0
+                            x < x1 && x + NODE_W > x0 && y < y1 && y + self.height(i, cx) > y0
                         })
                         .collect();
                     let mut s = if additive { self.selected.clone() } else { BTreeSet::new() };
@@ -714,7 +823,8 @@ impl GraphCanvas {
             }
             ItemId::Output(n) => {
                 let from = g.pipeline.outputs.get(n).map(|e| e.to_string()).unwrap_or_default();
-                (n.clone().into(), format!("output · {from}").into(), IconName::LogOut, color::text_muted())
+                let kind = host.output_kind(n);
+                (n.clone().into(), format!("{} · {from}", kind.word()).into(), kind.icon(), color::text_muted())
             }
             ItemId::Node(id) => {
                 let node = g.pipeline.nodes.get(id);
@@ -753,9 +863,11 @@ impl GraphCanvas {
         (sx, sy): (f32, f32),
         selected: bool,
         faded: bool,
+        me: WeakEntity<Self>,
         cx: &App,
     ) -> impl IntoElement + use<> {
         let z = self.zoom;
+        let compact = self.style != CardStyle::Preview;
         let (title, sub, icon, accent) = self.describe(item, cx);
         let d = self.doc.read(cx);
         let (g, c, host) = (d.graph(), d.catalog(), d.host());
@@ -806,7 +918,7 @@ impl GraphCanvas {
                 )
             })
             .collect();
-        let h = Self::height_of(self.compact, item);
+        let h = self.height(item, cx);
         let status = state.map(|s| {
             let bad = matches!(s, NodeState::Failed(_));
             let warn = matches!(s, NodeState::Running(_) | NodeState::Queued);
@@ -822,11 +934,18 @@ impl GraphCanvas {
                 })
                 .child(s.word())
         });
-        let sub = match (&preview, self.compact) {
+        let sub = match (&preview, compact) {
             (Some(NodePreview::Text(t)), true) => t.clone(),
             _ => sub,
         };
-        let body = (matches!(item, ItemId::Node(_)) && !self.compact).then(|| {
+        let params = match item {
+            ItemId::Node(id) if self.style == CardStyle::Params && z >= PARAM_TEXT_ZOOM => {
+                let rows = self.rows(id, cx);
+                (!rows.is_empty()).then(|| self.param_rows(id, &rows, me.clone(), cx))
+            }
+            _ => None,
+        };
+        let body = (matches!(item, ItemId::Node(_)) && !compact).then(|| {
             div()
                 .flex_1()
                 .min_h_0()
@@ -871,7 +990,7 @@ impl GraphCanvas {
             .shadow_sm()
             .when(faded, |d| d.opacity(0.35))
             .when(!enabled && !faded, |d| d.opacity(0.55))
-            .when(self.compact, |d| {
+            .when(compact, |d| {
                 d.child(
                     div()
                         .absolute()
@@ -888,11 +1007,15 @@ impl GraphCanvas {
                     .size_full()
                     .overflow_hidden()
                     .rounded(px(10.0 * z))
-                    .when(!self.compact, |d| d.child(div().w_full().h(px(3.0 * z.max(0.5))).bg(accent)))
+                    .when(!compact, |d| d.child(div().w_full().h(px(3.0 * z.max(0.5))).bg(accent)))
                     .child(
                         v_flex()
                             .flex_none()
-                            .h(px(if self.compact { h * z } else { (HEADER_H - 3.0) * z }))
+                            .h(px(match self.style {
+                                CardStyle::Compact => h * z,
+                                CardStyle::Params => COMPACT_H.min(h) * z,
+                                CardStyle::Preview => (HEADER_H - 3.0) * z,
+                            }))
                             .w_full()
                             .min_w_0()
                             .px(px(12.0 * z))
@@ -935,10 +1058,130 @@ impl GraphCanvas {
                                 )
                             }),
                     )
-                    .children(body),
+                    .children(body)
+                    .children(params),
             )
             .children(in_handles)
             .children(out_handles)
+    }
+
+    /// The parameter rows under a card's title: controls from [`PARAM_CONTROLS_ZOOM`], text
+    /// below it, at most [`ROWS_MAX`] and a line counting the rest.
+    fn param_rows(&self, id: &str, rows: &[CardRow], me: WeakEntity<Self>, cx: &App) -> AnyElement {
+        let z = self.zoom;
+        let controls = z >= PARAM_CONTROLS_ZOOM;
+        let more = rows.len().saturating_sub(ROWS_MAX);
+        let (me2, id2) = (me.clone(), id.to_string());
+        v_flex()
+            .id(SharedString::from(format!("pipeline-params-{id}")))
+            .w_full()
+            .px(px(12.0 * z))
+            .pb(px(PARAM_PAD * z))
+            // The rows' controls take the pointer: no card drag or selection box from them
+            .when(controls, |d| d.on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()))
+            .children(rows.iter().take(ROWS_MAX).map(|r| self.param_row(id, r, controls, me.clone(), cx)))
+            .when(more > 0, |d| {
+                d.child(
+                    div()
+                        .id(SharedString::from(format!("pipeline-params-more-{id}")))
+                        .h(px(PARAM_ROW * z))
+                        .flex()
+                        .items_center()
+                        .text_size(px(11.0 * z))
+                        .text_color(color::text_muted())
+                        .cursor_pointer()
+                        .hover(|d| d.text_color(color::text()))
+                        .child(format!("+{more} more in the inspector"))
+                        .on_click(move |_, _, cx| {
+                            let _ = me2.update(cx, |c, cx| c.select([ItemId::Node(id2.clone())], cx));
+                        })
+                        .test_support(),
+                )
+            })
+            .test_support()
+            .into_any_element()
+    }
+
+    /// One parameter row: its label, and its value as a control (or as text when zoomed out).
+    fn param_row(&self, id: &str, row: &CardRow, controls: bool, me: WeakEntity<Self>, _cx: &App) -> AnyElement {
+        let z = self.zoom;
+        let key = format!("{id}-{}", row.spec.name);
+        let label = div()
+            .flex_1()
+            .min_w_0()
+            .truncate()
+            .text_size(px(11.0 * z))
+            .text_color(color::text_muted())
+            .child(row.label.clone());
+        let text = |s: String| {
+            div()
+                .flex_none()
+                .max_w(px(110.0 * z))
+                .truncate()
+                .text_size(px(11.0 * z))
+                .font_family(fonts::MONO)
+                .text_color(color::text())
+                .child(s)
+                .into_any_element()
+        };
+        let editing = self.editing.as_ref().filter(|e| e.node == id && e.name == row.spec.name);
+        let value: AnyElement = if !controls {
+            text(row.shown())
+        } else if let Some(edit) = editing {
+            div().flex_none().w(px(96.)).child(Input::new(&edit.input).xsmall()).into_any_element()
+        } else {
+            let (node, name) = (id.to_string(), row.spec.name.clone());
+            match &row.spec.kind {
+                ParamKind::Number { .. } | ParamKind::Integer { .. } => {
+                    let (m1, m2, r) = (me.clone(), me, row.clone());
+                    let (n1, f1, n2) = (node.clone(), name.clone(), node);
+                    scrub_field(
+                        format!("pipeline-param-{key}"),
+                        row.shown(),
+                        move |dir, _, cx| {
+                            let _ = m1.update(cx, |c, cx| c.step_param(&n1, &f1, dir, cx));
+                        },
+                        move |window, cx| {
+                            let _ = m2.update(cx, |c, cx| c.begin_edit(&n2, &r, window, cx));
+                        },
+                    )
+                    .into_any_element()
+                }
+                ParamKind::Choice { options } => {
+                    let options = options.clone();
+                    let current = match &row.value {
+                        ParamValue::Text(t) => t.clone(),
+                        _ => String::new(),
+                    };
+                    Button::new(SharedString::from(format!("pipeline-param-{key}")))
+                        .ghost()
+                        .xsmall()
+                        .label(label_of(&current))
+                        .dropdown_menu(move |mut m: PopupMenu, _, _| {
+                            for o in &options {
+                                let (me, node, name, o) = (me.clone(), node.clone(), name.clone(), o.clone());
+                                m = m.item(PopupMenuItem::new(label_of(&o)).checked(o == current).on_click(
+                                    move |_, _, cx| {
+                                        let _ = me.update(cx, |c, cx| c.set_param(&node, &name, ParamValue::Text(o.clone()), cx));
+                                    },
+                                ));
+                            }
+                            m
+                        })
+                        .into_any_element()
+                }
+                ParamKind::Switch => Checkbox::new(SharedString::from(format!("pipeline-param-{key}")))
+                    .checked(matches!(row.value, ParamValue::Switch(true)))
+                    .small()
+                    .on_click(move |v: &bool, _, cx| {
+                        let v = *v;
+                        let _ = me.update(cx, |c, cx| c.set_param(&node, &name, ParamValue::Switch(v), cx));
+                    })
+                    .into_any_element(),
+                ParamKind::Text => text(row.shown()),
+            }
+        };
+        h_flex().h(px(PARAM_ROW * z)).gap(px(6.0 * z)).items_center().child(label).child(value).into_any_element()
     }
 
     /// Buttons over the selected item.
@@ -1066,7 +1309,7 @@ impl GraphCanvas {
                         (x - ex0) * scale + 6.0,
                         (y - ey0) * scale + 6.0,
                         NODE_W * scale,
-                        Self::height_of(self.compact, i) * scale,
+                        self.height(i, cx) * scale,
                     ),
                     accent,
                 )
@@ -1127,11 +1370,48 @@ fn snap(v: f32) -> f32 {
     (v / SNAP).round() * SNAP
 }
 
+/// The control points of the edge from `a` (an output) to `b` (an input): a cubic leaving `a`
+/// to the right and entering `b` from the left.
+fn edge_controls(a: (f32, f32), b: (f32, f32)) -> [(f32, f32); 4] {
+    let dx = ((b.0 - a.0).abs() * 0.5).max(40.0);
+    [a, (a.0 + dx, a.1), (b.0 - dx, b.1), b]
+}
+
+/// Points every `step` px along the edge from `a` to `b` (its curve, measured along it), shifted
+/// by `phase` (0..step): data flowing into a running node.
+pub fn flow_points(a: (f32, f32), b: (f32, f32), step: f32, phase: f32) -> Vec<(f32, f32)> {
+    let [p0, p1, p2, p3] = edge_controls(a, b);
+    let at = |t: f32| {
+        let u = 1.0 - t;
+        let (w0, w1, w2, w3) = (u * u * u, 3.0 * u * u * t, 3.0 * u * t * t, t * t * t);
+        (w0 * p0.0 + w1 * p1.0 + w2 * p2.0 + w3 * p3.0, w0 * p0.1 + w1 * p1.1 + w2 * p2.1 + w3 * p3.1)
+    };
+    const PIECES: usize = 48;
+    let line: Vec<(f32, f32)> = (0..=PIECES).map(|i| at(i as f32 / PIECES as f32)).collect();
+    let mut out = Vec::new();
+    let mut carry = phase.max(0.0);
+    if step <= 0.0 {
+        return out;
+    }
+    for w in line.windows(2) {
+        let (p, q) = (w[0], w[1]);
+        let len = (q.0 - p.0).hypot(q.1 - p.1);
+        let mut d = carry;
+        while d < len {
+            let f = d / len;
+            out.push((p.0 + (q.0 - p.0) * f, p.1 + (q.1 - p.1) * f));
+            d += step;
+        }
+        carry = d - len;
+    }
+    out
+}
+
 fn edge_path(a: (f32, f32), b: (f32, f32), width: f32) -> Option<gpui_kit::Path> {
     let mut p = PathBuilder::stroke(px(width));
-    let dx = ((b.0 - a.0).abs() * 0.5).max(40.0);
+    let [_, c1, c2, _] = edge_controls(a, b);
     p.move_to(point(px(a.0), px(a.1)));
-    p.cubic_bezier_to(point(px(b.0), px(b.1)), point(px(a.0 + dx), px(a.1)), point(px(b.0 - dx), px(b.1)));
+    p.cubic_bezier_to(point(px(b.0), px(b.1)), point(px(c1.0), px(c1.1)), point(px(c2.0), px(c2.1)));
     p.build().ok()
 }
 
@@ -1142,6 +1422,8 @@ impl Render for GraphCanvas {
             (d.graph().clone(), d.catalog().clone(), d.host().clone())
         };
         let z = self.zoom;
+        let me = cx.entity().downgrade();
+        let calm = host.reduced_motion(cx);
         let highlight = self.highlight(cx);
         let faded = |i: &ItemId| highlight.as_ref().is_some_and(|h| !h.contains(i));
         let items = graph.items();
@@ -1162,7 +1444,9 @@ impl Render for GraphCanvas {
                 .unwrap_or_else(color::text_muted);
             let lit = highlight.as_ref().is_some_and(|h| h.contains(&from.0) && h.contains(&to.0));
             let dim = highlight.is_some() && !lit;
-            edges.push((a, b, col, lit, dim));
+            let flow = !calm
+                && matches!(&to.0, ItemId::Node(id) if matches!(self.doc.read(cx).state(id), Some(NodeState::Running(_))));
+            edges.push((a, b, col, lit, dim, flow));
         }
         let pending = match &self.drag {
             Some(Drag::Connect { from, to }) => {
@@ -1182,7 +1466,7 @@ impl Render for GraphCanvas {
             _ => None,
         };
         let (pan, show_grid) = (self.pan, self.show_grid);
-        let (dot, sel_line) = (color::grid(), color::accent_mark());
+        let (dot, sel_line, flow_color) = (color::grid(), color::accent_mark(), color::warning());
         let bounds_cell = self.bounds.clone();
         let plane = canvas(
             move |bounds, _, _| bounds_cell.set(bounds),
@@ -1214,7 +1498,32 @@ impl Render for GraphCanvas {
                 let at = |p: (f32, f32)| (p.0 + o.x.as_f32(), p.1 + o.y.as_f32());
                 let mut order: Vec<&EdgeLine> = edges.iter().collect();
                 order.sort_by_key(|e| e.3);
-                for (a, b, c, lit, dim) in order {
+                // Data flowing into running nodes: dots moving along their edges
+                let phase = web_time::SystemTime::now()
+                    .duration_since(web_time::UNIX_EPOCH)
+                    .map_or(0.0, |d| (d.as_millis() % 1000) as f32 / 1000.0);
+                let mut flowing = false;
+                for (a, b, _, _, _, flow) in order.iter().copied() {
+                    if !*flow {
+                        continue;
+                    }
+                    flowing = true;
+                    let step = FLOW_STEP * z.clamp(0.7, 1.3);
+                    let r = FLOW_DOT * z.clamp(0.7, 1.3);
+                    for (x, y) in flow_points(at(*a), at(*b), step, phase * step) {
+                        window.paint_quad(
+                            fill(
+                                Bounds { origin: point(px(x - r), px(y - r)), size: size(px(2.0 * r), px(2.0 * r)) },
+                                flow_color,
+                            )
+                            .corner_radii(px(r)),
+                        );
+                    }
+                }
+                if flowing {
+                    window.request_animation_frame();
+                }
+                for (a, b, c, lit, dim, _) in order {
                     let (col, width) = if *lit {
                         (*c, 3.0)
                     } else if *dim {
@@ -1249,7 +1558,7 @@ impl Render for GraphCanvas {
             .iter()
             .map(|i| {
                 let sp = self.screen(self.pos(i, cx));
-                self.card(i, sp, self.selected.contains(i), faded(i), cx).into_any_element()
+                self.card(i, sp, self.selected.contains(i), faded(i), me.clone(), cx).into_any_element()
             })
             .collect();
         let toolbar = self.single().cloned().map(|i| {
@@ -1352,5 +1661,24 @@ impl Render for DragGhost {
             .shadow_md()
             .text_sm()
             .child(self.0.clone())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dots_flow_evenly_along_an_edge_and_move_with_the_phase() {
+        let pts = flow_points((0.0, 0.0), (200.0, 0.0), 10.0, 0.0);
+        assert!(pts.len() >= 19 && pts.len() <= 21, "{}", pts.len());
+        assert_eq!(pts[0], (0.0, 0.0));
+        let later = flow_points((0.0, 0.0), (200.0, 0.0), 10.0, 5.0);
+        assert!((later[0].0 - 5.0).abs() < 0.5, "{:?}", later[0]);
+        // A bent edge: every dot between its ends
+        for (x, y) in flow_points((0.0, 0.0), (100.0, 80.0), 10.0, 3.0) {
+            assert!((-1.0..=101.0).contains(&x) && (-1.0..=81.0).contains(&y), "({x}, {y})");
+        }
+        assert!(flow_points((0.0, 0.0), (10.0, 0.0), 0.0, 0.0).is_empty());
     }
 }
