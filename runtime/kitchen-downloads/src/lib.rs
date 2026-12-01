@@ -11,12 +11,15 @@
 //!   [`Hub::verify`] hashes it again; [`Hub::remove`], [`Hub::clean`], [`Hub::disk_use`] manage
 //!   the space it takes.
 //! - [`fetch_archive`] fetches a `.tgz` the same way and unpacks it.
+//! - [`programs`]: programs released as files of a GitHub release (dsp-kitchen's sorter
+//!   programs, lucem's model programs), installed against the release's manifest and found.
 //!
 //! The cache is the app's: `Hub::for_app("lumen", "LUMEN_MODELS")` is `$LUMEN_MODELS`, else
 //! `$XDG_CACHE_HOME/lumen/hub`, else `~/.cache/lumen/hub`; one folder per family inside.
 
 #![warn(missing_docs)]
 
+pub mod programs;
 pub mod providers;
 
 use std::collections::BTreeMap;
