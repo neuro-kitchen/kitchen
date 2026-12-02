@@ -41,6 +41,43 @@ fn compares<T: PartialOrd + ?Sized>(cmp: FilterCmp, a: &T, b: &T) -> bool {
     }
 }
 
+/// The rows a filter or a drop of missing values keeps.
+pub(crate) fn kept(t: &Table, step: &Step) -> TableResult<BooleanArray> {
+    let keep: Vec<bool> = match step {
+        Step::DropNulls { column } => {
+            let columns = column.clone().map_or_else(|| t.names(), |c| vec![c]);
+            let mut keep = vec![true; t.height()];
+            for c in columns {
+                for (k, p) in keep.iter_mut().zip(present(t, &c)?) {
+                    *k &= p;
+                }
+            }
+            keep
+        }
+        Step::Filter { column, cmp, value } => {
+            let value = value.trim();
+            if t.is_numeric(column) {
+                let rhs = value.parse::<f64>().ok();
+                t.values(column)?.into_iter().map(|v| v.zip(rhs).is_some_and(|(a, b)| compares(*cmp, &a, &b))).collect()
+            } else {
+                t.text(column)?.iter().map(|v| v.as_deref().is_some_and(|a| compares(*cmp, a, value))).collect()
+            }
+        }
+        _ => vec![true; t.height()],
+    };
+    Ok(BooleanArray::from(keep))
+}
+
+/// The rows in the order of `column`. A number that is not finite is missing: it sorts last with the nulls.
+pub(crate) fn sorted(t: &Table, column: &str, descending: bool) -> TableResult<Vec<usize>> {
+    let key = if t.is_numeric(column) {
+        self::column(column, t.values(column)?)?
+    } else {
+        t.select(&[column])?.cast(column, &DataType::LargeUtf8)?
+    };
+    key.sorted_rows(&[SortKey { column: column.to_string(), descending }])
+}
+
 impl Engine for ArrowEngine {
     fn name(&self) -> &'static str {
         "arrow"
@@ -49,16 +86,7 @@ impl Engine for ArrowEngine {
     fn apply(&self, t: &Table, step: &Step) -> TableResult<Table> {
         check(t, step)?;
         match step {
-            Step::DropNulls { column } => {
-                let columns = column.clone().map_or_else(|| t.names(), |c| vec![c]);
-                let mut keep = vec![true; t.height()];
-                for c in columns {
-                    for (k, p) in keep.iter_mut().zip(present(t, &c)?) {
-                        *k &= p;
-                    }
-                }
-                t.filter(&BooleanArray::from(keep))
-            }
+            Step::DropNulls { .. } | Step::Filter { .. } => t.filter(&kept(t, step)?),
             Step::FillNullMedian { column } => {
                 let mut out = t.clone();
                 for c in filled_columns(t, column) {
@@ -69,28 +97,7 @@ impl Engine for ArrowEngine {
                 }
                 Ok(out)
             }
-            Step::Filter { column, cmp, value } => {
-                let value = value.trim();
-                let keep: Vec<bool> = if t.is_numeric(column) {
-                    let rhs = value.parse::<f64>().ok();
-                    t.values(column)?
-                        .into_iter()
-                        .map(|v| v.zip(rhs).is_some_and(|(a, b)| compares(*cmp, &a, &b)))
-                        .collect()
-                } else {
-                    t.text(column)?.iter().map(|v| v.as_deref().is_some_and(|a| compares(*cmp, a, value))).collect()
-                };
-                t.filter(&BooleanArray::from(keep))
-            }
-            Step::Sort { column, descending } => {
-                // A number that is not finite is missing: it sorts last with the nulls
-                let key = if t.is_numeric(column) {
-                    self::column(column, t.values(column)?)?
-                } else {
-                    t.select(&[column.as_str()])?.cast(column, &DataType::Utf8)?
-                };
-                t.take(&key.sorted_rows(&[SortKey { column: column.clone(), descending: *descending }])?)
-            }
+            Step::Sort { column, descending } => t.take(&sorted(t, column, *descending)?),
             Step::Mutate { left, arith, right, .. } => {
                 let values = t.values(left)?.into_iter().zip(t.values(right)?).map(|(a, b)| {
                     let (a, b) = a.zip(b)?;

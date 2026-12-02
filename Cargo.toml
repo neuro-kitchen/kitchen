@@ -153,6 +153,9 @@ hyper-util = { version = "0.1.21", features = ["tokio", "server-auto", "http1", 
 http-body = "1.1.0"
 http-body-util = "0.1.5"
 bytes = "1.12.2"
+memmap2 = "0.9"
+# Free disk space, before large column files are written (kitchen-table)
+fs4 = { version = "1.1.0", default-features = false, features = ["sync"] }
 tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring"] }
 prost-reflect = "0.16.5"
 kitchen-tools = { path = "runtime/kitchen-tools", version = "0.0.13" }

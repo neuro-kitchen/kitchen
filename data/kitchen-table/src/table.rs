@@ -14,6 +14,7 @@ use arrow::compute::{SortColumn, SortOptions, cast, filter_record_batch, lexsort
 use arrow::datatypes::{DataType, Field, Float64Type, Metadata, Schema, SchemaRef};
 use serde::{Deserialize, Serialize};
 
+use crate::columns::{Column, ColumnSource};
 use crate::{TableError, TableResult};
 
 /// The field metadata keys a column's role, unit and label are kept under in a schema, so they
@@ -236,23 +237,30 @@ pub struct Stats {
     pub mean: Option<f64>,
 }
 
-/// Arrow arrays (one [`RecordBatch`]) and each column's role, unit and label.
+/// Arrow arrays of one length and each column's role, unit and label. A column of a large file may be
+/// read only when first used ([`crate::columns`]).
 #[derive(Debug, Clone)]
 pub struct Table {
-    batch: RecordBatch,
+    schema: SchemaRef,
+    rows: usize,
+    columns: Vec<Column>,
     meta: BTreeMap<String, ColumnMeta>,
+    /// Where a table larger than memory keeps what steps make of it.
+    #[cfg(all(feature = "mapped", not(target_arch = "wasm32")))]
+    pub(crate) store: Option<Arc<crate::mapped::Store>>,
 }
 
 impl Default for Table {
     fn default() -> Self {
-        Self { batch: RecordBatch::new_empty(Arc::new(Schema::empty())), meta: BTreeMap::new() }
+        Self::new(RecordBatch::new_empty(Arc::new(Schema::empty())))
     }
 }
 
 impl PartialEq for Table {
     fn eq(&self, other: &Self) -> bool {
         self.names() == other.names()
-            && self.batch.columns() == other.batch.columns()
+            && self.height() == other.height()
+            && self.names().iter().all(|n| matches!((self.column(n), other.column(n)), (Ok(a), Ok(b)) if a == b))
             && self.names().iter().all(|n| self.meta(n) == other.meta(n))
     }
 }
@@ -271,7 +279,40 @@ impl Table {
             .iter()
             .filter_map(|f| ColumnMeta::from_field(f).map(|m| (f.name().clone(), m)))
             .collect();
-        Self { batch, meta }
+        let columns = batch.columns().iter().map(|a| Column::of(a.clone())).collect();
+        Self::of_parts(batch.schema(), batch.num_rows(), columns, meta)
+    }
+
+    fn of_parts(schema: SchemaRef, rows: usize, columns: Vec<Column>, meta: BTreeMap<String, ColumnMeta>) -> Self {
+        Self {
+            schema,
+            rows,
+            columns,
+            meta,
+            #[cfg(all(feature = "mapped", not(target_arch = "wasm32")))]
+            store: None,
+        }
+    }
+
+    /// A table whose columns `source` reads when they are first used.
+    pub fn of_source(schema: SchemaRef, rows: usize, source: Arc<dyn ColumnSource>) -> Self {
+        let columns = (0..schema.fields().len()).map(|i| Column::later(source.clone(), i, rows)).collect();
+        let mut t = Self::new(RecordBatch::new_empty(schema));
+        (t.rows, t.columns) = (rows, columns);
+        t
+    }
+
+    /// Whether steps run on it in batches (it was opened larger than memory may hold).
+    pub fn in_batches(&self) -> bool {
+        #[cfg(all(feature = "mapped", not(target_arch = "wasm32")))]
+        return self.store.is_some();
+        #[cfg(not(all(feature = "mapped", not(target_arch = "wasm32"))))]
+        false
+    }
+
+    /// Whether column `column` is in memory or mapped already.
+    pub fn is_loaded(&self, column: &str) -> bool {
+        self.schema.index_of(column).is_ok_and(|i| self.columns[i].loaded())
     }
 
     /// A table from named Arrow arrays of equal length.
@@ -308,34 +349,40 @@ impl Table {
                 self.height()
             )));
         }
-        let mut fields: Vec<Field> = self.batch.schema().fields().iter().map(|f| f.as_ref().clone()).collect();
-        let mut arrays: Vec<ArrayRef> = self.batch.columns().to_vec();
-        for (f, a) in other.batch.schema().fields().iter().zip(other.batch.columns()) {
+        let mut fields: Vec<Field> = self.schema.fields().iter().map(|f| f.as_ref().clone()).collect();
+        let mut columns = self.columns.clone();
+        for (f, c) in other.schema.fields().iter().zip(&other.columns) {
             match fields.iter().position(|g| g.name() == f.name()) {
                 Some(i) => {
                     fields[i] = f.as_ref().clone();
-                    arrays[i] = a.clone();
+                    columns[i] = c.clone();
                 }
                 None => {
                     fields.push(f.as_ref().clone());
-                    arrays.push(a.clone());
+                    columns.push(c.clone());
                 }
             }
         }
         let mut meta = self.meta.clone();
         meta.extend(other.meta.clone());
-        Ok(Table { batch: batch(Arc::new(Schema::new(fields)), arrays, self.height())?, meta })
+        Ok(Self::of_parts(Arc::new(Schema::new(fields)), self.height(), columns, meta))
     }
 
     /// The arrays as they are (their schema's metadata as it came in).
-    pub fn batch(&self) -> &RecordBatch {
-        &self.batch
+    pub fn batch(&self) -> TableResult<RecordBatch> {
+        let arrays = self.columns.iter().map(|c| c.get().cloned()).collect::<TableResult<_>>()?;
+        batch(self.schema.clone(), arrays, self.rows)
+    }
+
+    /// Its columns' names and types.
+    pub fn schema(&self) -> &SchemaRef {
+        &self.schema
     }
 
     /// The arrays with each column's role, unit and label written into its field metadata
     /// ([`META_ROLE`], [`META_UNIT`], [`META_LABEL`]): what Parquet and Arrow IPC keep.
-    pub fn to_batch(&self) -> RecordBatch {
-        let schema = self.batch.schema();
+    pub fn to_batch(&self) -> TableResult<RecordBatch> {
+        let schema = &self.schema;
         let fields: Vec<Field> = schema
             .fields()
             .iter()
@@ -346,32 +393,32 @@ impl Table {
             })
             .collect();
         let schema = Schema::new_with_metadata(fields, schema.metadata().clone());
-        self.batch.clone().with_schema(Arc::new(schema)).expect("the same fields with other metadata")
+        Ok(self.batch()?.with_schema(Arc::new(schema))?)
     }
 
     /// The arrays, consumed.
-    pub fn into_batch(self) -> RecordBatch {
+    pub fn into_batch(self) -> TableResult<RecordBatch> {
         self.to_batch()
     }
 
     /// Rows.
     pub fn height(&self) -> usize {
-        self.batch.num_rows()
+        self.rows
     }
 
     /// Columns.
     pub fn width(&self) -> usize {
-        self.batch.num_columns()
+        self.columns.len()
     }
 
     /// Column names, in order.
     pub fn names(&self) -> Vec<String> {
-        self.batch.schema().fields().iter().map(|f| f.name().clone()).collect()
+        self.schema.fields().iter().map(|f| f.name().clone()).collect()
     }
 
     /// Whether it has a column `column`.
     pub fn has(&self, column: &str) -> bool {
-        self.batch.schema().index_of(column).is_ok()
+        self.schema.index_of(column).is_ok()
     }
 
     /// A column's role, unit and label (the default when none was set).
@@ -381,7 +428,7 @@ impl Table {
 
     /// Sets a column's role, unit and label; the column must exist.
     pub fn set_meta(&mut self, column: &str, meta: ColumnMeta) -> TableResult<()> {
-        self.column(column)?;
+        self.index(column)?;
         self.meta.insert(column.to_string(), meta);
         Ok(())
     }
@@ -407,16 +454,23 @@ impl Table {
         }
     }
 
-    /// A column's array.
+    fn index(&self, column: &str) -> TableResult<usize> {
+        self.schema.index_of(column).map_err(|_| TableError::NoColumn { column: column.to_string(), have: self.names().join(", ") })
+    }
+
+    /// A column's type (the column is not read).
+    pub fn data_type(&self, column: &str) -> TableResult<&DataType> {
+        Ok(self.schema.field(self.index(column)?).data_type())
+    }
+
+    /// A column's array (read now, when it was not yet).
     pub fn column(&self, column: &str) -> TableResult<&ArrayRef> {
-        self.batch
-            .column_by_name(column)
-            .ok_or_else(|| TableError::NoColumn { column: column.to_string(), have: self.names().join(", ") })
+        self.columns[self.index(column)?].get()
     }
 
     /// Whether a column holds numbers (by its type: text that would parse as numbers is text).
     pub fn is_numeric(&self, column: &str) -> bool {
-        self.column(column).is_ok_and(|c| c.data_type().is_numeric())
+        self.data_type(column).is_ok_and(DataType::is_numeric)
     }
 
     /// A column as numbers (`None`: missing, or not a finite number); yes or no as 1 or 0. Text is
@@ -505,15 +559,22 @@ impl Table {
         self.take(&self.sorted_rows(keys)?)
     }
 
+    /// `batch` with this table's roles, units and labels.
+    fn of_batch(&self, batch: RecordBatch) -> Table {
+        let mut t = Table::new(batch);
+        t.meta = self.meta.clone();
+        t
+    }
+
     /// The rows at `rows`, in that order.
     pub fn take(&self, rows: &[usize]) -> TableResult<Table> {
         let idx = UInt32Array::from_iter_values(rows.iter().map(|&r| r as u32));
-        Ok(Table { batch: take_record_batch(&self.batch, &idx)?, meta: self.meta.clone() })
+        Ok(self.of_batch(take_record_batch(&self.batch()?, &idx)?))
     }
 
     /// The rows where `mask` is true.
     pub fn filter(&self, mask: &BooleanArray) -> TableResult<Table> {
-        Ok(Table { batch: filter_record_batch(&self.batch, mask)?, meta: self.meta.clone() })
+        Ok(self.of_batch(filter_record_batch(&self.batch()?, mask)?))
     }
 
     /// The rows `keep` says yes to.
@@ -525,25 +586,28 @@ impl Table {
     pub fn select(&self, columns: &[&str]) -> TableResult<Table> {
         let idx: Vec<usize> = columns
             .iter()
-            .map(|c| self.batch.schema().index_of(c).map_err(|_| self.column(c).unwrap_err()))
+            .map(|c| self.index(c))
             .collect::<TableResult<_>>()?;
         let meta = columns.iter().filter_map(|c| self.meta.get(*c).map(|m| (c.to_string(), m.clone()))).collect();
-        Ok(Table { batch: self.batch.project(&idx)?, meta })
+        let picked = idx.iter().map(|i| self.columns[*i].clone()).collect();
+        Ok(Self::of_parts(Arc::new(self.schema.project(&idx)?), self.rows, picked, meta))
     }
 
     /// The table with `column` cast to `to` (Arrow's casts: numbers, text, dates).
     pub fn cast(&self, column: &str, to: &DataType) -> TableResult<Table> {
-        let at = self.batch.schema().index_of(column).map_err(|_| self.column(column).unwrap_err())?;
-        let mut fields: Vec<Field> = self.batch.schema().fields().iter().map(|f| f.as_ref().clone()).collect();
-        let mut arrays = self.batch.columns().to_vec();
-        arrays[at] = cast(&arrays[at], to)?;
+        let at = self.index(column)?;
+        let mut fields: Vec<Field> = self.schema.fields().iter().map(|f| f.as_ref().clone()).collect();
+        let mut columns = self.columns.clone();
+        columns[at] = Column::of(cast(columns[at].get()?, to)?);
         fields[at] = fields[at].clone().with_data_type(to.clone()).with_nullable(true);
-        Ok(Table { batch: batch(Arc::new(Schema::new(fields)), arrays, self.height())?, meta: self.meta.clone() })
+        Ok(Self::of_parts(Arc::new(Schema::new(fields)), self.rows, columns, self.meta.clone()))
     }
 
-    /// Rows `offset..offset + len` (no copy).
+    /// Rows `offset..offset + len` (no copy; of a column not read yet, only those rows are read).
     pub fn slice(&self, offset: usize, len: usize) -> Table {
-        Table { batch: self.batch.slice(offset, len), meta: self.meta.clone() }
+        assert!(offset + len <= self.rows, "rows {offset}..{} of {}", offset + len, self.rows);
+        let columns = self.columns.iter().map(|c| c.slice(offset, len)).collect();
+        Self::of_parts(self.schema.clone(), len, columns, self.meta.clone())
     }
 }
 
@@ -582,7 +646,7 @@ mod tests {
         assert!(matches!(table.values("condition"), Err(TableError::NotNumeric { .. })));
         assert!(Table::from_columns(vec![("a", ColumnData::F64(vec![1.0])), ("b", ColumnData::U64(vec![]))]).is_err());
         // The meta travels in the schema and comes back from it
-        let back = Table::new(table.to_batch());
+        let back = Table::new(table.to_batch().unwrap());
         assert_eq!(back.meta("rate"), table.meta("rate"));
         assert_eq!(back.meta("condition"), ColumnMeta::default());
         let json = serde_json::to_string(&table.meta("rate")).unwrap();

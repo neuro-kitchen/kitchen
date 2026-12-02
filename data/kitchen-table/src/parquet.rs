@@ -66,7 +66,7 @@ impl Compression {
 
 /// Writes `table` as Parquet to `out`.
 pub fn write_parquet<W: Write + Send>(table: &Table, out: W, compression: Compression) -> TableResult<()> {
-    let batch = table.to_batch();
+    let batch = table.to_batch()?;
     let props = WriterProperties::builder().set_compression(compression.parquet()).build();
     let mut writer = ArrowWriter::try_new(out, batch.schema(), Some(props))?;
     writer.write(&batch)?;

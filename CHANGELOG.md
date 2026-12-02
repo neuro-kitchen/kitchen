@@ -6,10 +6,32 @@ All notable changes to kitchen are written here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Bigger than memory** (`kitchen-table`, feature `mapped`): a Parquet file opens with nothing
+  converted and a column's file is written when first used; free disk space is checked before
+  converting (`need_space`); `mapped::open_with` fills column files from any reader in pieces; steps
+  on a mapped table run in batches into a `step-<hash>` folder, reused, with the Arrow engine's answers.
+  A `Table` reads a mapped column on first use (`is_loaded`, `in_batches`).
+
+### Changed
+
+- `Table::batch`, `to_batch` and `into_batch` return `TableResult<RecordBatch>`: a column may be read
+  from disk.
+
 ## [0.0.13] - 2026-12-01
 
 ### Added
 
+- **Tables larger than memory** (`kitchen-table`, feature `mapped`): columns in memory-mapped Arrow
+  files, opened on threads of their own with progress and cancel (`mapped::open` gives a `Task`: a
+  future, or joined); `Cache` keeps their folder under a limit.
+- **Console** (`kitchen-scripts`, `kitchen-editor`): Python kept alive and compiled Rust cells on the
+  app's tables by name, columns mapped read-only, a variables list, `send(table, "name")`.
+- **Rust scripts over tables** (`kitchen-scripts`): `inputs.table("table")?`, number and text columns, mapped. Python
+  scripts get the same columns (`"format": "columns"`).
+- **Pipeline inspector** (`kitchen-pipeline`): `PipelineHost::hides_param`.
+- **An edited script runs again in a pipeline** (`kitchen-client`): its version is in the run key.
 - **Table steps and engines** (`kitchen-table`): `Step` (a table change as data) and the `Engine`
   trait, with an Arrow engine on every target and a Polars one natively (feature `polars`);
   column summaries with histograms (`Table::summary`); feature `schema` for JSON Schemas.

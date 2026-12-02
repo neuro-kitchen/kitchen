@@ -57,8 +57,11 @@
 pub use ::polars;
 pub use arrow;
 
+pub mod columns;
 mod order;
 pub mod engine;
+#[cfg(all(feature = "mapped", not(target_arch = "wasm32")))]
+pub mod mapped;
 pub mod parquet;
 #[cfg(all(feature = "polars", not(target_arch = "wasm32")))]
 mod polars_engine;
@@ -119,6 +122,9 @@ pub enum TableError {
     /// A file that could not be created or opened.
     #[error("{0}: {1}")]
     Io(String, std::io::Error),
+    /// The work was asked to stop.
+    #[error("cancelled")]
+    Cancelled,
     /// Polars refused the operation.
     #[error("polars: {0}")]
     Polars(String),

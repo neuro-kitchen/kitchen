@@ -12,6 +12,12 @@ One table for the neuro-kitchen apps (lucem, garnish, dsp-kitchen), on
   type (`> 10`, `10..50`, `= Tumor`, `!= Tumor`, plain text), search, sort; CSV out and in.
 - **`order`**: the row order a view asks for (sorted by a column, missing values last, optionally
   only the rows with one value of a text column), as indices into the caller's records.
+- **Tables larger than memory** (feature `mapped`, native): each column an Arrow file of its own,
+  memory-mapped; opened on its own threads, with progress, cancel and `await`; a size limit on the
+  folder they are kept in (`$KITCHEN_CACHE_GB`, 20). A Parquet file opens with nothing converted: a
+  column's file is written when first used. The free disk space is checked before converting.
+  `open_with` fills column files from any reader, piece by piece. Steps on a mapped table run in
+  batches, their result a new mapped table, reused when the same steps run again.
 - **Parquet** in and out, from bytes on every target and from files off wasm. A column's role,
   unit and label travel in the file (Arrow field metadata `kitchen.role`, `kitchen.unit`,
   `kitchen.label`).

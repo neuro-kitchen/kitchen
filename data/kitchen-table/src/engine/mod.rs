@@ -9,7 +9,7 @@
 //! Every engine gives the same rows and values for the same step; `engines_agree` holds them to
 //! it, and a new engine joins that test.
 
-mod arrow;
+pub(crate) mod arrow;
 #[cfg(all(feature = "polars", not(target_arch = "wasm32")))]
 mod polars;
 
@@ -43,8 +43,14 @@ pub fn default_engine() -> &'static dyn Engine {
 }
 
 impl Table {
-    /// The table after `step`, by this build's engine.
+    /// The table after `step`, by this build's engine; a table larger than memory (opened by
+    /// `kitchen_table::mapped`) in batches, the outcome in column files.
     pub fn apply(&self, step: &Step) -> TableResult<Table> {
+        #[cfg(all(feature = "mapped", not(target_arch = "wasm32")))]
+        if let Some(store) = &self.store {
+            check(self, step)?;
+            return crate::mapped::apply(self, store, step);
+        }
         default_engine().apply(self, step)
     }
 }
@@ -52,13 +58,13 @@ impl Table {
 /// What every engine refuses, in the same words: a column that is not there, text where a number
 /// is needed.
 fn check(table: &Table, step: &Step) -> TableResult<()> {
-    let there = |c: &str| table.column(c).map(|_| ());
+    let there = |c: &str| table.data_type(c).map(|_| ());
     let number = |c: &str| {
-        let a = table.column(c)?;
+        let ty = table.data_type(c)?;
         if table.is_numeric(c) {
             Ok(())
         } else {
-            Err(TableError::NotNumeric { column: c.to_string(), ty: a.data_type().to_string() })
+            Err(TableError::NotNumeric { column: c.to_string(), ty: ty.to_string() })
         }
     };
     match step {
@@ -75,7 +81,7 @@ fn check(table: &Table, step: &Step) -> TableResult<()> {
 }
 
 /// The number columns a median fill works on.
-fn filled_columns(table: &Table, column: &Option<String>) -> Vec<String> {
+pub(crate) fn filled_columns(table: &Table, column: &Option<String>) -> Vec<String> {
     match column {
         Some(c) => vec![c.clone()],
         None => table.names().into_iter().filter(|n| table.is_numeric(n)).collect(),
@@ -83,7 +89,7 @@ fn filled_columns(table: &Table, column: &Option<String>) -> Vec<String> {
 }
 
 /// The median (the mean of the two middle values of an even count).
-fn median(mut values: Vec<f64>) -> Option<f64> {
+pub(crate) fn median(mut values: Vec<f64>) -> Option<f64> {
     values.sort_by(f64::total_cmp);
     let n = values.len();
     match n {
@@ -107,4 +113,4 @@ fn reduce(values: &[f64], how: Reduce) -> Option<f64> {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

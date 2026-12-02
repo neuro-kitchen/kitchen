@@ -69,7 +69,7 @@ pub fn series_to_arrow(series: &Series) -> TableResult<ArrayRef> {
 
 /// The table as a Polars data frame (its columns' meta stays with the [`Table`]).
 pub fn to_polars(table: &Table) -> TableResult<DataFrame> {
-    let batch = table.batch();
+    let batch = table.batch()?;
     let columns: Vec<Column> = batch
         .schema()
         .fields()

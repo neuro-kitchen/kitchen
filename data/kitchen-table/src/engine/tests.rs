@@ -1,7 +1,7 @@
 use super::*;
 use crate::{Aggregate, ArithOp, ColumnData, ColumnMeta, FilterCmp, Role};
 
-fn table() -> Table {
+pub(crate) fn table() -> Table {
     let text = |v: [Option<&str>; 6]| ColumnData::OptText(v.iter().map(|s| s.map(String::from)).collect());
     Table::from_columns(vec![
         ("g", text([Some("b"), Some("a"), Some("b"), None, Some("a"), Some("c")])),
@@ -15,7 +15,7 @@ fn table() -> Table {
     .unwrap()
 }
 
-fn steps() -> Vec<Step> {
+pub(crate) fn steps() -> Vec<Step> {
     let s = String::from;
     let mut out = vec![
         Step::DropNulls { column: None },
@@ -49,7 +49,7 @@ fn steps() -> Vec<Step> {
     out
 }
 
-fn same(a: &Table, b: &Table, what: &str) {
+pub(crate) fn same(a: &Table, b: &Table, what: &str) {
     assert_eq!(a.names(), b.names(), "{what}");
     assert_eq!(a.height(), b.height(), "{what}");
     for n in a.names() {
