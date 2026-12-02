@@ -383,9 +383,10 @@ impl Inspector {
                 .placeholder("Custom"),
             )
         });
-        let params = (!spec.params.is_empty()).then(|| {
+        let shown: Vec<&ParamSpec> = spec.params.iter().filter(|p| !host.hides_param(&spec.id, &p.name)).collect();
+        let params = (!shown.is_empty()).then(|| {
             let mut sec = Section::new("Parameters").boxed().children(preset_menu);
-            for p in &spec.params {
+            for p in shown {
                 let own = host.param_editor(id, p, &self.doc, window, cx);
                 sec = sec.child(match own {
                     Some(view) => v_flex()

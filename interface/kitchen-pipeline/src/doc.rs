@@ -286,6 +286,12 @@ pub trait PipelineHost: 'static {
         None
     }
 
+    /// Whether parameter `param` of operation `op` has no row in the inspector (the app edits it in
+    /// its own section, [`Self::node_editor`]).
+    fn hides_param(&self, _op: &str, _param: &str) -> bool {
+        false
+    }
+
     /// Where operation `op` is explained and written: its Markdown explainer and its links.
     fn op_help(&self, _op: &str) -> Option<OpHelp> {
         None

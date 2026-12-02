@@ -300,9 +300,19 @@ impl Local {
                 pipeline.check(&catalog).map_err(|p| {
                     RuntimeError::Invalid(p.iter().map(|x| x.to_string()).collect::<Vec<_>>().join("; "))
                 })?;
-                let id = kitchen_contract::ContentId::of_json(
-                    &serde_json::to_value(pipeline).map_err(|e| RuntimeError::Invalid(e.to_string()))?,
-                );
+                let mut value = serde_json::to_value(pipeline).map_err(|e| RuntimeError::Invalid(e.to_string()))?;
+                // An edited script is another pipeline: an earlier run's results do not stand in
+                let scripts: BTreeMap<&str, String> = pipeline
+                    .nodes
+                    .values()
+                    .filter_map(|n| catalog.get(&n.op))
+                    .filter(|s| matches!(s.source, kitchen_contract::OpSource::Script { .. }))
+                    .map(|s| (s.id.as_str(), s.version_key()))
+                    .collect();
+                if !scripts.is_empty() {
+                    value = serde_json::json!({ "pipeline": value, "scripts": scripts });
+                }
+                let id = kitchen_contract::ContentId::of_json(&value);
                 let effects = pipeline.nodes.values().any(|n| catalog.get(&n.op).is_some_and(|s| s.effects));
                 Ok((OpRef { id: "pipeline".into(), version: id.into() }, BTreeMap::new(), effects))
             }
