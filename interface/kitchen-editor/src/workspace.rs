@@ -1210,7 +1210,13 @@ impl Render for CodeWorkspace {
                     .child(body)
                     .children(console)
                     .children(self.repl.as_ref().filter(|_| self.repl_open).map(|c| {
-                        div().flex_none().h(px(320.)).w_full().border_t_1().border_color(color::border()).child(c.clone())
+                        div()
+                            .flex_none()
+                            .h(px(320.))
+                            .w_full()
+                            .border_t_1()
+                            .border_color(color::border())
+                            .child(c.clone())
                     })),
             )
             .children(files_right)

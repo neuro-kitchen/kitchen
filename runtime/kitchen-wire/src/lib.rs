@@ -147,9 +147,10 @@ pub fn encode_request(caller: &Caller, request: &Request) -> pb::Request {
             options: json(options),
         }),
         Request::AppCall { method, body } => Call::AppCall(pb::AppCall { method: method.clone(), body: json(body) }),
-        Request::TableOpen { path, steps } => {
-            Call::TableOpen(pb::TableOpen { path: path.clone(), steps: if steps.is_null() { vec![] } else { json(steps) } })
-        }
+        Request::TableOpen { path, steps } => Call::TableOpen(pb::TableOpen {
+            path: path.clone(),
+            steps: if steps.is_null() { vec![] } else { json(steps) },
+        }),
         Request::TableRange { table, columns, start, len, view, compression } => Call::TableRange(pb::TableRange {
             table: table.clone(),
             columns: columns.clone(),

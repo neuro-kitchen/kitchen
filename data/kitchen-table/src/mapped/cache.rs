@@ -81,7 +81,11 @@ const USED: &str = ".used";
 impl Cache {
     /// The cache in `dir`: at most `$KITCHEN_CACHE_GB` (20) gigabytes.
     pub fn new(dir: impl Into<PathBuf>) -> Self {
-        let gb = std::env::var("KITCHEN_CACHE_GB").ok().and_then(|v| v.parse::<f64>().ok()).filter(|v| *v > 0.0).unwrap_or(20.0);
+        let gb = std::env::var("KITCHEN_CACHE_GB")
+            .ok()
+            .and_then(|v| v.parse::<f64>().ok())
+            .filter(|v| *v > 0.0)
+            .unwrap_or(20.0);
         Self { dir: dir.into(), limit: (gb * 1e9) as u64 }
     }
 
@@ -89,13 +93,25 @@ impl Cache {
     pub fn folder_of(&self, path: &Path, state: SourceState) -> PathBuf {
         let whole = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
         let h = hash(&format!("{}\n{}\n{}\n{:?}", whole.display(), state.size, state.modified_ms, state.files));
-        let stem: String = path.file_stem().unwrap_or_default().to_string_lossy().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).take(40).collect();
+        let stem: String = path
+            .file_stem()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+            .take(40)
+            .collect();
         self.dir.join(format!("{stem}-{h:016x}"))
     }
 
     /// Fills `folder` with `fill` when it has no table yet, whole or not at all: `fill` writes beside
     /// it, and a stopped one leaves no half table. Marks it used.
-    pub(super) fn make(&self, folder: &Path, progress: &Progress, fill: impl FnOnce(&Path) -> TableResult<()>) -> TableResult<()> {
+    pub(super) fn make(
+        &self,
+        folder: &Path,
+        progress: &Progress,
+        fill: impl FnOnce(&Path) -> TableResult<()>,
+    ) -> TableResult<()> {
         static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let list = folder.join("columns.txt");
         if !list.is_file() {

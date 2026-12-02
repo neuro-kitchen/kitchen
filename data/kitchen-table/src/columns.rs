@@ -65,7 +65,10 @@ impl Column {
             (Some(l), None) if offset == 0 && len == l.len => self.clone(),
             (Some(l), None) => {
                 let from = l.part.map_or(0, |p| p.0);
-                Self { array: Default::default(), later: Some(Later { part: Some((from + offset, len)), len, ..l.clone() }) }
+                Self {
+                    array: Default::default(),
+                    later: Some(Later { part: Some((from + offset, len)), len, ..l.clone() }),
+                }
             }
             (None, None) => unreachable!("a column is there or has a source"),
         }

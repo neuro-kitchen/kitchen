@@ -72,7 +72,11 @@ impl ColumnFile {
             Some(o) => ("text", o),
         };
         let (v0, v1) = self.values;
-        format!("column\t{table}\t{kind}\t{v0}\t{v1}\t{o0}\t{o1}\t{}\t{}\n", self.file.display(), name.replace(['\t', '\n', '\r'], " "))
+        format!(
+            "column\t{table}\t{kind}\t{v0}\t{v1}\t{o0}\t{o1}\t{}\t{}\n",
+            self.file.display(),
+            name.replace(['\t', '\n', '\r'], " ")
+        )
     }
 
     /// As the Python worker reads it.
@@ -186,7 +190,13 @@ struct Need {
 impl Console {
     /// A Console for the project in `folder` (its Python is the project's), its files in `dir`.
     pub fn new(folder: &Path, dir: &Path) -> Self {
-        Self { folder: folder.into(), dir: dir.into(), python: None, python_child: Stop::default(), rust_child: Stop::default() }
+        Self {
+            folder: folder.into(),
+            dir: dir.into(),
+            python: None,
+            python_child: Stop::default(),
+            rust_child: Stop::default(),
+        }
     }
 
     /// What stops a running Python cell, and a running Rust one.
@@ -239,7 +249,11 @@ impl Console {
             .list()
             .into_iter()
             .map(|v| {
-                let columns: serde_json::Map<String, Value> = v.columns.iter().map(|(c, number)| (c.clone(), json!(if *number { "number" } else { "text" }))).collect();
+                let columns: serde_json::Map<String, Value> = v
+                    .columns
+                    .iter()
+                    .map(|(c, number)| (c.clone(), json!(if *number { "number" } else { "text" })))
+                    .collect();
                 (v.name, json!({ "rows": v.rows, "version": v.version, "columns": columns }))
             })
             .collect();
@@ -255,7 +269,8 @@ impl Console {
                     return Err("Python stopped. What it held is gone; the next cell starts a new one.".into());
                 }
             }
-            let a: Answer = serde_json::from_str(reply.trim()).map_err(|e| format!("Python answered {reply:?}: {e}"))?;
+            let a: Answer =
+                serde_json::from_str(reply.trim()).map_err(|e| format!("Python answered {reply:?}: {e}"))?;
             match a.need {
                 Some(need) => {
                     line = match variables.column(&need.var, &need.column) {
@@ -264,7 +279,13 @@ impl Console {
                     };
                 }
                 None => {
-                    return Ok(CellOutput { ok: a.ok, text: a.stdout, error: a.error, made: Some(a.vars), sent: a.sent });
+                    return Ok(CellOutput {
+                        ok: a.ok,
+                        text: a.stdout,
+                        error: a.error,
+                        made: Some(a.vars),
+                        sent: a.sent,
+                    });
                 }
             }
         }
@@ -310,7 +331,8 @@ impl Console {
             .stderr(Stdio::piped())
             .spawn()
             .map_err(|e| format!("{}: {e}", exe.display()))?;
-        let (mut stdout, mut stderr) = (child.stdout.take().ok_or("no stdout")?, child.stderr.take().ok_or("no stderr")?);
+        let (mut stdout, mut stderr) =
+            (child.stdout.take().ok_or("no stdout")?, child.stderr.take().ok_or("no stderr")?);
         self.rust_child.hold(child);
         // Both read as they come, so neither fills up
         let errors = std::thread::spawn(move || {
@@ -392,7 +414,8 @@ impl std::fmt::Display for Table {
 fn cell_errors(stderr: &str, file: &str, before: usize) -> String {
     let mut out = String::new();
     for line in stderr.lines() {
-        let place = line.trim_start().strip_prefix("--> ").and_then(|p| p.strip_prefix(file)).and_then(|p| p.strip_prefix(':'));
+        let place =
+            line.trim_start().strip_prefix("--> ").and_then(|p| p.strip_prefix(file)).and_then(|p| p.strip_prefix(':'));
         match place.and_then(|p| p.split(':').next()?.parse::<usize>().ok()) {
             Some(n) if n > before => out.push_str(&format!(" --> line {}\n", n - before)),
             _ => {
@@ -412,7 +435,13 @@ mod tests {
 
     impl Variables for Sepal {
         fn list(&self) -> Vec<Variable> {
-            vec![Variable { name: "sepal".into(), title: "sepal.csv".into(), rows: 2, version: "1".into(), columns: vec![("x".into(), true), ("n".into(), false)] }]
+            vec![Variable {
+                name: "sepal".into(),
+                title: "sepal.csv".into(),
+                rows: 2,
+                version: "1".into(),
+                columns: vec![("x".into(), true), ("n".into(), false)],
+            }]
         }
         fn column(&self, _: &str, column: &str) -> Result<ColumnFile, String> {
             let write = |name: &str, bytes: Vec<u8>| {
@@ -421,7 +450,11 @@ mod tests {
                 p
             };
             Ok(match column {
-                "x" => ColumnFile { file: write("x", [1.5f64, 2.5].iter().flat_map(|v| v.to_le_bytes()).collect()), values: (0, 16), offsets: None },
+                "x" => ColumnFile {
+                    file: write("x", [1.5f64, 2.5].iter().flat_map(|v| v.to_le_bytes()).collect()),
+                    values: (0, 16),
+                    offsets: None,
+                },
                 // The offsets, then the text
                 _ => {
                     let mut bytes: Vec<u8> = [0i64, 1, 3].iter().flat_map(|v| v.to_le_bytes()).collect();
@@ -434,7 +467,13 @@ mod tests {
 
     #[test]
     fn titles_become_names() {
-        for (title, name) in [("sepal.csv", "sepal"), ("my-data.csv", "my_data"), ("2024.csv", "t_2024"), ("class.csv", "t_class"), ("é.csv", "table")] {
+        for (title, name) in [
+            ("sepal.csv", "sepal"),
+            ("my-data.csv", "my_data"),
+            ("2024.csv", "t_2024"),
+            ("class.csv", "t_class"),
+            ("é.csv", "table"),
+        ] {
             assert_eq!(Variable::name_for(title), name);
         }
     }
@@ -471,9 +510,17 @@ mod tests {
         }
         let mut c = Console::new(&dir, &dir.join("c"));
         let vars = Sepal(dir.clone());
-        let out = c.run(Language::Rust, "let s: f64 = sepal.number(\"x\")?.iter().sum();\nprintln!(\"{s} {}\", sepal.text(\"n\")?[1])", &vars);
+        let out = c.run(
+            Language::Rust,
+            "let s: f64 = sepal.number(\"x\")?.iter().sum();\nprintln!(\"{s} {}\", sepal.text(\"n\")?[1])",
+            &vars,
+        );
         assert_eq!((out.ok, out.text.trim()), (true, "4 bc"), "{out:?}");
-        let out = c.run(Language::Rust, "let n = sepal.text(\"n\")?;\nprintln!(\"{} {}\", n[0] == \"a\", n.clone()[1].len())", &vars);
+        let out = c.run(
+            Language::Rust,
+            "let n = sepal.text(\"n\")?;\nprintln!(\"{} {}\", n[0] == \"a\", n.clone()[1].len())",
+            &vars,
+        );
         assert_eq!((out.ok, out.text.trim()), (true, "true 2"), "{out:?}");
         let bad = c.run(Language::Rust, "let a = 1;\nlet b: i32 = \"x\";", &vars);
         assert!(bad.error.unwrap().contains("line 2"));

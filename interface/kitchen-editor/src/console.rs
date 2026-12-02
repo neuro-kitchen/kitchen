@@ -11,8 +11,8 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{Disableable as _, Icon, Selectable as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _, Render,
-    ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px,
+    App, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
+    Render, ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 use kitchen_contract::Language;
 use kitchen_scripts::{CellOutput, Console, Made, Sent, Stop, Variable, Variables};
@@ -56,7 +56,13 @@ pub struct ConsoleView {
 
 impl ConsoleView {
     /// A Console for the project in `folder`, its files in `dir`.
-    pub fn new(host: Rc<dyn ConsoleHost>, folder: PathBuf, dir: PathBuf, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        host: Rc<dyn ConsoleHost>,
+        folder: PathBuf,
+        dir: PathBuf,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let console = Console::new(&folder, &dir);
         let stops = console.stops();
         let editor = cx.new(|cx| CodeView::new(CodeLanguage::Python, "", window, cx).editable(true));
@@ -144,7 +150,13 @@ impl ConsoleView {
         cx.notify();
     }
 
-    fn variable_row(&self, name: &str, what: String, title: Option<String>, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    fn variable_row(
+        &self,
+        name: &str,
+        what: String,
+        title: Option<String>,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
         let (host, open) = (self.host.clone(), name.to_string());
         let is_table = title.is_some();
         h_flex()
@@ -155,23 +167,50 @@ impl ConsoleView {
             .items_center()
             .when(is_table, |d| d.cursor_pointer().hover(|d| d.bg(color::hover())))
             .when(is_table, |d| d.on_click(cx.listener(move |_, _, _, cx| host.open(&open, cx))))
-            .child(Icon::new(if is_table { IconName::Table } else { IconName::Dash }).xsmall().text_color(color::text_muted()))
-            .child(div().flex_none().text_xs().font_family(fonts::MONO).text_color(color::text()).child(name.to_string()))
+            .child(
+                Icon::new(if is_table { IconName::Table } else { IconName::Dash })
+                    .xsmall()
+                    .text_color(color::text_muted()),
+            )
+            .child(
+                div().flex_none().text_xs().font_family(fonts::MONO).text_color(color::text()).child(name.to_string()),
+            )
             .child(div().flex_1().min_w_0().truncate().text_xs().text_color(color::text_muted()).child(what))
     }
 
     fn variables_pane(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let tables: Vec<Variable> = self.host.variables(cx).list();
         let heading = |t: &'static str| {
-            div().px(px(theme::SM)).pt(px(theme::SM)).text_xs().font_weight(FontWeight::SEMIBOLD).text_color(color::text_muted()).child(t)
+            div()
+                .px(px(theme::SM))
+                .pt(px(theme::SM))
+                .text_xs()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(color::text_muted())
+                .child(t)
         };
-        let mut pane = v_flex().id("console-variables").flex_none().w(px(220.)).h_full().overflow_y_scroll().border_l_1().border_color(color::border()).bg(color::panel());
+        let mut pane = v_flex()
+            .id("console-variables")
+            .flex_none()
+            .w(px(220.))
+            .h_full()
+            .overflow_y_scroll()
+            .border_l_1()
+            .border_color(color::border())
+            .bg(color::panel());
         pane = pane.child(heading("Tables"));
         if tables.is_empty() {
-            pane = pane.child(div().px(px(theme::SM)).text_xs().text_color(color::text_muted()).child("Open a table to use it here."));
+            pane = pane.child(
+                div().px(px(theme::SM)).text_xs().text_color(color::text_muted()).child("Open a table to use it here."),
+            );
         }
         for v in &tables {
-            pane = pane.child(self.variable_row(&v.name, format!("{} × {}", v.rows, v.columns.len()), Some(v.title.clone()), cx));
+            pane = pane.child(self.variable_row(
+                &v.name,
+                format!("{} × {}", v.rows, v.columns.len()),
+                Some(v.title.clone()),
+                cx,
+            ));
         }
         if !self.made.is_empty() {
             pane = pane.child(heading("Made in Python"));
@@ -204,11 +243,20 @@ impl Render for ConsoleView {
             .border_color(color::border())
             .child(tab("console-python", "Python", Language::Python, cx))
             .child(tab("console-rust", "Rust", Language::Rust, cx))
-            .child(div().flex_1().min_w_0().truncate().text_xs().text_color(color::text_muted()).child(match self.language {
-                Language::Python => "Tables are here by name. send(table, \"name\") gives one to the app.",
-                Language::Rust => "Tables are here by name. What a cell makes is not kept.",
-            }))
-            .child(Button::new("console-restart").ghost().xsmall().icon(Icon::new(IconName::Trash)).tooltip("Stop, and forget what Python holds").on_click(cx.listener(|me, _, _, cx| me.restart(cx))))
+            .child(div().flex_1().min_w_0().truncate().text_xs().text_color(color::text_muted()).child(
+                match self.language {
+                    Language::Python => "Tables are here by name. send(table, \"name\") gives one to the app.",
+                    Language::Rust => "Tables are here by name. What a cell makes is not kept.",
+                },
+            ))
+            .child(
+                Button::new("console-restart")
+                    .ghost()
+                    .xsmall()
+                    .icon(Icon::new(IconName::Trash))
+                    .tooltip("Stop, and forget what Python holds")
+                    .on_click(cx.listener(|me, _, _, cx| me.restart(cx))),
+            )
             .when(running, |d| {
                 d.child(Button::new("console-stop").xsmall().label("Stop").on_click(cx.listener(|me, _, _, _| {
                     for s in &me.stops {
@@ -227,7 +275,11 @@ impl Render for ConsoleView {
                     .on_click(cx.listener(|me, _, window, cx| me.run(window, cx))),
             );
         let mono = |text: &str, c: gpui_kit::Hsla| {
-            v_flex().children(text.lines().map(|l| div().text_xs().font_family(fonts::MONO).text_color(c).child(l.to_string())).collect::<Vec<_>>())
+            v_flex().children(
+                text.lines()
+                    .map(|l| div().text_xs().font_family(fonts::MONO).text_color(c).child(l.to_string()))
+                    .collect::<Vec<_>>(),
+            )
         };
         let log = v_flex()
             .id("console-log")
@@ -240,7 +292,12 @@ impl Render for ConsoleView {
             .gap(px(theme::SM))
             .children(self.ran.iter().map(|r| {
                 let mark = if r.language == Language::Python { ">>> " } else { "rs> " };
-                let code: String = r.code.lines().enumerate().map(|(i, l)| format!("{}{l}\n", if i == 0 { mark } else { "... " })).collect();
+                let code: String = r
+                    .code
+                    .lines()
+                    .enumerate()
+                    .map(|(i, l)| format!("{}{l}\n", if i == 0 { mark } else { "... " }))
+                    .collect();
                 v_flex()
                     .gap(px(2.))
                     .child(mono(&code, color::text_muted()))
@@ -279,12 +336,15 @@ impl Render for ConsoleView {
                     .min_h_0()
                     .w_full()
                     .child(
-                        v_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .h_full()
-                            .child(log)
-                            .child(div().flex_none().h(px(110.)).w_full().border_t_1().border_color(color::border()).child(self.editor.clone())),
+                        v_flex().flex_1().min_w_0().h_full().child(log).child(
+                            div()
+                                .flex_none()
+                                .h(px(110.))
+                                .w_full()
+                                .border_t_1()
+                                .border_color(color::border())
+                                .child(self.editor.clone()),
+                        ),
                     )
                     .child(self.variables_pane(cx)),
             )

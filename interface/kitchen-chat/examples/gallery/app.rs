@@ -156,8 +156,9 @@ pub fn open(
     let _ = registry.bind_keys(None, cx);
     #[cfg(unix)]
     if let Some(path) = socket
-        && let Err(e) = host.read(cx).listen(path) {
-            eprintln!("MCP socket: {e}");
-        }
+        && let Err(e) = host.read(cx).listen(path)
+    {
+        eprintln!("MCP socket: {e}");
+    }
     (window, Gallery { shell, host, agents, changes, registry, project })
 }

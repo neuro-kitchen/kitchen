@@ -58,11 +58,11 @@ pub use ::polars;
 pub use arrow;
 
 pub mod columns;
-mod order;
 pub mod engine;
 pub mod ipc;
 #[cfg(all(feature = "mapped", not(target_arch = "wasm32")))]
 pub mod mapped;
+mod order;
 pub mod parquet;
 #[cfg(all(feature = "polars", not(target_arch = "wasm32")))]
 mod polars_engine;
@@ -72,10 +72,10 @@ mod table;
 mod view;
 
 pub use self::parquet::Compression;
+pub use engine::{ArrowEngine, Engine, default_engine, engines};
 pub use order::{Only, order, rows_in_order};
 #[cfg(all(feature = "polars", not(target_arch = "wasm32")))]
 pub use polars_engine::{from_polars, series_from_arrow, series_to_arrow, to_polars};
-pub use engine::{ArrowEngine, Engine, default_engine, engines};
 pub use step::{Aggregate, ArithOp, FilterCmp, Reduce, Step};
 pub use summary::{ColumnShape, ColumnSummary, SummarySpec, histogram};
 pub use table::{ColumnData, ColumnMeta, Group, META_LABEL, META_ROLE, META_UNIT, Role, SortKey, Stats, Table};

@@ -227,7 +227,12 @@ fn every_answer_round_trips() {
             },
         }),
         Ok(Answer::Rows {
-            rows: kitchen_client::TableRows { start: 10, total: 500, ipc: (0..200).collect(), compression: "none".into() },
+            rows: kitchen_client::TableRows {
+                start: 10,
+                total: 500,
+                ipc: (0..200).collect(),
+                compression: "none".into(),
+            },
         }),
         Ok(Answer::Rows {
             rows: kitchen_client::TableRows { start: 0, total: 5, ipc: vec![7; 300], compression: "lz4".into() },

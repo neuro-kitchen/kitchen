@@ -99,7 +99,13 @@ fn fill(path: &Path, ext: &str, columns: &mut Columns) -> TableResult<()> {
             let fields: Vec<Field> = schema
                 .fields()
                 .iter()
-                .map(|f| if f.data_type().is_temporal() { Field::new(f.name(), DataType::Utf8, true) } else { f.as_ref().clone().with_nullable(true) })
+                .map(|f| {
+                    if f.data_type().is_temporal() {
+                        Field::new(f.name(), DataType::Utf8, true)
+                    } else {
+                        f.as_ref().clone().with_nullable(true)
+                    }
+                })
                 .collect();
             let schema = Arc::new(Schema::new(fields));
             let counted = Owned { inner: file, progress: progress.clone(), from: total / 2, read: 0 };
@@ -132,7 +138,8 @@ fn fill(path: &Path, ext: &str, columns: &mut Columns) -> TableResult<()> {
     // Each column's Arrow file, a few at a time: one is in memory while it is written
     let n = std::thread::available_parallelism().map_or(1, |n| n.get()).min(2);
     let next = AtomicUsize::new(0);
-    let jobs: Vec<std::sync::Mutex<Option<ColumnWriter>>> = spools.into_iter().map(|s| std::sync::Mutex::new(Some(s))).collect();
+    let jobs: Vec<std::sync::Mutex<Option<ColumnWriter>>> =
+        spools.into_iter().map(|s| std::sync::Mutex::new(Some(s))).collect();
     let results = std::thread::scope(|s| {
         let workers: Vec<_> = (0..n)
             .map(|_| {
@@ -148,7 +155,10 @@ fn fill(path: &Path, ext: &str, columns: &mut Columns) -> TableResult<()> {
                 })
             })
             .collect();
-        workers.into_iter().map(|w| w.join().unwrap_or_else(|_| Err(TableError::Length("a writer stopped".into())))).collect::<Vec<_>>()
+        workers
+            .into_iter()
+            .map(|w| w.join().unwrap_or_else(|_| Err(TableError::Length("a writer stopped".into()))))
+            .collect::<Vec<_>>()
     });
     results.into_iter().collect()
 }
@@ -198,7 +208,14 @@ struct Owned {
 
 impl Read for Owned {
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-        let mut c = Counted { inner: &mut self.inner, progress: &self.progress, scale: 0.5, from: self.from, read: self.read, lines: 0 };
+        let mut c = Counted {
+            inner: &mut self.inner,
+            progress: &self.progress,
+            scale: 0.5,
+            from: self.from,
+            read: self.read,
+            lines: 0,
+        };
         let n = c.read(buf)?;
         self.read = c.read;
         Ok(n)
@@ -274,7 +291,11 @@ pub(super) mod tests {
     #[test]
     fn columns_say_where_their_values_are() {
         let d = dir("col");
-        let t = Table::from_columns(vec![("x", ColumnData::OptF64(vec![Some(1.5), None])), ("s", ColumnData::Text(vec!["a".into(), "bé".into()]))]).unwrap();
+        let t = Table::from_columns(vec![
+            ("x", ColumnData::OptF64(vec![Some(1.5), None])),
+            ("s", ColumnData::Text(vec!["a".into(), "bé".into()])),
+        ])
+        .unwrap();
         let x = t.column_file("x", &d.join("x.arrow")).unwrap();
         let bytes = std::fs::read(&x.file).unwrap();
         let (at, len) = (x.values.0 as usize, x.values.1 as usize);
@@ -304,7 +325,9 @@ pub(super) mod tests {
         let p = Progress::default();
         p.cancel();
         assert!(open_now(&path, &cache, &p).is_err());
-        assert!(!std::fs::read_dir(&cache.dir).unwrap().flatten().any(|e| e.path().display().to_string().contains(".part")));
+        assert!(
+            !std::fs::read_dir(&cache.dir).unwrap().flatten().any(|e| e.path().display().to_string().contains(".part"))
+        );
         std::fs::remove_dir_all(&d).unwrap();
     }
 }

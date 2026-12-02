@@ -180,7 +180,9 @@ impl Step {
     /// The column it makes, if it makes one.
     pub fn derived(&self) -> Option<String> {
         match self {
-            Self::Mutate { name, .. } => Some(if name.trim().is_empty() { "derived".into() } else { name.trim().into() }),
+            Self::Mutate { name, .. } => {
+                Some(if name.trim().is_empty() { "derived".into() } else { name.trim().into() })
+            }
             Self::ZScore { column, alias } => {
                 Some(if alias.trim().is_empty() { format!("{column}_z") } else { alias.trim().into() })
             }

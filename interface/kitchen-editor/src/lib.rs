@@ -40,10 +40,10 @@ pub mod workspace;
 pub use changes::{ChangeBase, ChangeTracking};
 pub use complete::{Entry, EntryKind, Vocabulary};
 pub use console::{ConsoleHost, ConsoleView};
-/// What a Console host speaks.
-pub use kitchen_scripts::{ColumnFile, Sent, Variable, Variables};
 pub use external::ExternalEditor;
 pub use header::{Port, ScriptMeta};
+/// What a Console host speaks.
+pub use kitchen_scripts::{ColumnFile, Sent, Variable, Variables};
 pub use run::{AsyncRunner, RunOutput, Runner, default_runner, script_errors};
 pub use script::Script;
 pub use store::{FileStore, MemoryStore, ScriptStore};

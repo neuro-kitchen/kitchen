@@ -75,7 +75,12 @@ pub(crate) fn confined(folder: &Path, app: &str, mut request: Request) -> Reply<
         Request::Run { fillings, .. } => fillings.iter_mut().flat_map(|f| f.values_mut()).try_for_each(source)?,
         Request::Preview { filling, .. } => filling.values_mut().try_for_each(source)?,
         Request::ResultExport { path, .. } => *path = new_for_clients(folder, app, path)?,
-        Request::SourceDescribe { path } | Request::SourceRange { path, .. } | Request::TableOpen { path, .. } => {
+        // The path checked is the one read: a link changed in between leads nowhere else
+        Request::SourceDescribe { path } | Request::SourceRange { path, .. } => {
+            *path = for_clients(folder, app, Path::new(path))?.to_string_lossy().into_owned();
+        }
+        // May be a name of the app's (an example), so it goes on as it is; the app checks it again
+        Request::TableOpen { path, .. } => {
             for_clients(folder, app, Path::new(path))?;
         }
         _ => {}
@@ -131,10 +136,12 @@ mod tests {
         let Ok(Request::Run { fillings, .. }) = run("a.csv") else { panic!("refused") };
         let Source::Path { path, .. } = &fillings[0]["t"] else { panic!("not a path") };
         assert_eq!(path, &dir.join("a.csv"), "a relative path is in the folder");
+        let describe = confined(&dir, "lucem", Request::SourceDescribe { path: "a.csv".into() });
+        let Ok(Request::SourceDescribe { path }) = describe else { panic!("refused") };
+        assert_eq!(Path::new(&path), dir.join("a.csv"), "the path that was checked");
         assert!(run("/etc/passwd").is_err() && run(".lucem/authority").is_err());
-        let export = |p: &str| {
-            confined(&dir, "lucem", Request::ResultExport { id: ContentId::of_bytes(b"x"), path: p.into() })
-        };
+        let export =
+            |p: &str| confined(&dir, "lucem", Request::ResultExport { id: ContentId::of_bytes(b"x"), path: p.into() });
         assert!(export("b.csv").is_ok());
         assert!(export("a.csv").is_err() && export("/tmp/b.csv").is_err() && export(".lucem/ops/x.py").is_err());
         let _ = std::fs::remove_dir_all(&dir);

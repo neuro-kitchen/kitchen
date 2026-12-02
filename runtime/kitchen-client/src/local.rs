@@ -126,7 +126,12 @@ pub trait Runner: Send + Sync {
     }
 
     /// Opens table `path` (as [`Self::table_path`] gave it) with the app's `steps` (`table.open`).
-    fn table_open(&self, folder: &Path, path: &Path, steps: serde_json::Value) -> Result<crate::TableInfo, RuntimeError> {
+    fn table_open(
+        &self,
+        folder: &Path,
+        path: &Path,
+        steps: serde_json::Value,
+    ) -> Result<crate::TableInfo, RuntimeError> {
         let _ = (folder, path, steps);
         Err(RuntimeError::Unsupported("this app does not open tables".into()))
     }
@@ -592,7 +597,8 @@ impl Runtime for Local {
                 let path = if path.is_relative() {
                     let path = inside(&self.folder, &path)?;
                     if let Some(dir) = path.parent() {
-                        std::fs::create_dir_all(dir).map_err(|e| RuntimeError::Io(format!("{}: {e}", dir.display())))?;
+                        std::fs::create_dir_all(dir)
+                            .map_err(|e| RuntimeError::Io(format!("{}: {e}", dir.display())))?;
                     }
                     path
                 } else {

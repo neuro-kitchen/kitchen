@@ -88,7 +88,11 @@ pub(crate) fn apply(t: &Table, store: &Store, step: &Step) -> TableResult<Table>
                 c.need(names.len() as u64 * t.height() as u64 * 16)?;
                 for name in &names {
                     let m = median(t.values(name)?.into_iter().flatten().collect());
-                    let mut w = c.add(&Field::new(name, if m.is_some() { DataType::Float64 } else { t.data_type(name)?.clone() }, true))?;
+                    let mut w = c.add(&Field::new(
+                        name,
+                        if m.is_some() { DataType::Float64 } else { t.data_type(name)?.clone() },
+                        true,
+                    ))?;
                     for (at, len) in parts(t.height()) {
                         let part = t.slice(at, len);
                         w.push(&match m {
@@ -110,7 +114,9 @@ pub(crate) fn apply(t: &Table, store: &Store, step: &Step) -> TableResult<Table>
                 let mut w = c.add(&Field::new(&name, DataType::Float64, true))?;
                 for (at, len) in parts(t.height()) {
                     let part = t.slice(at, len);
-                    w.push(&number(part.values(left)?.into_iter().zip(part.values(right)?).map(|(a, b)| arith_of(*arith, a?, b?))))?;
+                    w.push(&number(
+                        part.values(left)?.into_iter().zip(part.values(right)?).map(|(a, b)| arith_of(*arith, a?, b?)),
+                    ))?;
                 }
                 w.finish()
             })?;
@@ -145,7 +151,9 @@ pub(crate) fn apply(t: &Table, store: &Store, step: &Step) -> TableResult<Table>
             t.with_columns_of(&made)?
         }
         // The outcome is a row per group: small
-        Step::GroupBy { keys, aggregates } if aggregates.iter().all(|a| a.reduce != Reduce::Median) => return grouped(t, keys, aggregates),
+        Step::GroupBy { keys, aggregates } if aggregates.iter().all(|a| a.reduce != Reduce::Median) => {
+            return grouped(t, keys, aggregates);
+        }
         Step::GroupBy { keys, aggregates } => {
             let mut named: Vec<&str> = Vec::new();
             for c in keys.iter().chain(aggregates.iter().map(|a| &a.column)) {
@@ -229,7 +237,8 @@ fn grouped(t: &Table, keys: &[String], aggregates: &[crate::Aggregate]) -> Table
     for (at, len) in parts(t.height()) {
         let part = t.slice(at, len);
         let text: Vec<Vec<Option<String>>> = keys.iter().map(|k| part.text(k)).collect::<TableResult<_>>()?;
-        let values: Vec<Vec<Option<f64>>> = aggregates.iter().map(|a| part.values(&a.column)).collect::<TableResult<_>>()?;
+        let values: Vec<Vec<Option<f64>>> =
+            aggregates.iter().map(|a| part.values(&a.column)).collect::<TableResult<_>>()?;
         for row in 0..len {
             let key: Vec<Option<String>> = text.iter().map(|c| c[row].clone()).collect();
             let g = *index.entry(key).or_insert_with(|| {
@@ -289,7 +298,8 @@ mod tests {
             same(&want, &m.apply(&step).unwrap(), &format!("again: {step:?}"));
         }
         // One after another
-        let (a, b) = (Step::DropNulls { column: Some("x".into()) }, Step::Sort { column: "x".into(), descending: true });
+        let (a, b) =
+            (Step::DropNulls { column: Some("x".into()) }, Step::Sort { column: "x".into(), descending: true });
         let want = ArrowEngine.apply(&ArrowEngine.apply(&t, &a).unwrap(), &b).unwrap();
         same(&want, &m.apply(&a).unwrap().apply(&b).unwrap(), "two steps");
         assert!(m.apply(&Step::ZScore { column: "g".into(), alias: String::new() }).is_err());

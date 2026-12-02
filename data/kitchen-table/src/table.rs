@@ -455,7 +455,9 @@ impl Table {
     }
 
     fn index(&self, column: &str) -> TableResult<usize> {
-        self.schema.index_of(column).map_err(|_| TableError::NoColumn { column: column.to_string(), have: self.names().join(", ") })
+        self.schema
+            .index_of(column)
+            .map_err(|_| TableError::NoColumn { column: column.to_string(), have: self.names().join(", ") })
     }
 
     /// A column's type (the column is not read).
@@ -584,10 +586,7 @@ impl Table {
 
     /// Only `columns`, in that order.
     pub fn select(&self, columns: &[&str]) -> TableResult<Table> {
-        let idx: Vec<usize> = columns
-            .iter()
-            .map(|c| self.index(c))
-            .collect::<TableResult<_>>()?;
+        let idx: Vec<usize> = columns.iter().map(|c| self.index(c)).collect::<TableResult<_>>()?;
         let meta = columns.iter().filter_map(|c| self.meta.get(*c).map(|m| (c.to_string(), m.clone()))).collect();
         let picked = idx.iter().map(|i| self.columns[*i].clone()).collect();
         Ok(Self::of_parts(Arc::new(self.schema.project(&idx)?), self.rows, picked, meta))

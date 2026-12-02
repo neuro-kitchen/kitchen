@@ -8,7 +8,9 @@ use arrow::array::ArrayRef;
 use arrow::compute::{cast, concat};
 use arrow::datatypes::{DataType, Field, Schema, SchemaRef};
 use parquet::arrow::ProjectionMask;
-use parquet::arrow::arrow_reader::{ArrowReaderMetadata, ArrowReaderOptions, ParquetRecordBatchReader, ParquetRecordBatchReaderBuilder};
+use parquet::arrow::arrow_reader::{
+    ArrowReaderMetadata, ArrowReaderOptions, ParquetRecordBatchReader, ParquetRecordBatchReaderBuilder,
+};
 
 use super::cache::{Cache, SourceState};
 use super::column::{io, map_column};
@@ -34,14 +36,19 @@ pub(super) fn open(path: &Path, cache: &Cache) -> TableResult<Table> {
     let state = state_of(path)?;
     let file = File::open(path).map_err(io(path))?;
     let meta = ArrowReaderMetadata::load(&file, ArrowReaderOptions::new())?;
-    let fields: Vec<Field> =
-        meta.schema().fields().iter().map(|f| f.as_ref().clone().with_data_type(kept_type(f.data_type())).with_nullable(true)).collect();
+    let fields: Vec<Field> = meta
+        .schema()
+        .fields()
+        .iter()
+        .map(|f| f.as_ref().clone().with_data_type(kept_type(f.data_type())).with_nullable(true))
+        .collect();
     let schema = Arc::new(Schema::new(fields));
     let rows = meta.metadata().file_metadata().num_rows().max(0) as usize;
     let folder = cache.folder_of(path, state);
     let making = schema.fields().iter().map(|_| Mutex::new(())).collect();
     let store = Store::new(cache, &folder);
-    let source = Source { path: path.to_path_buf(), state, folder, cache: cache.clone(), meta, schema: schema.clone(), making };
+    let source =
+        Source { path: path.to_path_buf(), state, folder, cache: cache.clone(), meta, schema: schema.clone(), making };
     let mut t = Table::of_source(schema, rows, Arc::new(source));
     t.store = Some(Arc::new(store));
     Ok(t)
@@ -79,7 +86,10 @@ impl Source {
                 let leaves: Vec<usize> = (0..m.file_metadata().schema_descr().num_columns())
                     .filter(|c| m.file_metadata().schema_descr().get_column_root_idx(*c) == index)
                     .collect();
-                m.row_groups().iter().flat_map(|g| leaves.iter().map(|c| g.column(*c).uncompressed_size().max(0) as u64)).sum()
+                m.row_groups()
+                    .iter()
+                    .flat_map(|g| leaves.iter().map(|c| g.column(*c).uncompressed_size().max(0) as u64))
+                    .sum()
             }
             _ => 0,
         };
@@ -156,7 +166,15 @@ mod tests {
         .unwrap();
         crate::parquet::write_parquet_file(&t, &path, crate::Compression::default()).unwrap();
         let cache = Cache::new(d.join("cache"));
-        let files = || std::fs::read_dir(&cache.dir).into_iter().flatten().flatten().flat_map(|f| std::fs::read_dir(f.path()).unwrap().flatten()).filter(|e| e.path().extension().is_some_and(|x| x == "arrow")).count();
+        let files = || {
+            std::fs::read_dir(&cache.dir)
+                .into_iter()
+                .flatten()
+                .flatten()
+                .flat_map(|f| std::fs::read_dir(f.path()).unwrap().flatten())
+                .filter(|e| e.path().extension().is_some_and(|x| x == "arrow"))
+                .count()
+        };
         let m = open_now(&path, &cache, &Progress::default()).unwrap();
         assert_eq!((m.height(), m.names()), (n as usize, t.names()));
         assert!(m.is_numeric("x") && !m.is_numeric("s"));

@@ -132,7 +132,10 @@ mod tests {
     fn columns_are_summarised() {
         let t = Table::from_columns(vec![
             ("x", ColumnData::F64(vec![1., 2., f64::NAN, 4., 4.])),
-            ("g", ColumnData::OptText(["a", "b", "a", "c"].iter().map(|s| Some(s.to_string())).chain([None]).collect())),
+            (
+                "g",
+                ColumnData::OptText(["a", "b", "a", "c"].iter().map(|s| Some(s.to_string())).chain([None]).collect()),
+            ),
         ])
         .unwrap();
         let spec = SummarySpec { bins: 3, top_values: 2, many_unique: 30 };

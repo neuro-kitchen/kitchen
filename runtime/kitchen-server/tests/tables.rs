@@ -15,7 +15,12 @@ use kitchen_server::{Remote, RemoteOptions, Server, ServerOptions};
 struct Rows;
 
 impl Runner for Rows {
-    fn run(&self, _: &Job, _: &kitchen_client::Cancel, _: &mut dyn FnMut(usize, usize)) -> Result<Vec<Produced>, String> {
+    fn run(
+        &self,
+        _: &Job,
+        _: &kitchen_client::Cancel,
+        _: &mut dyn FnMut(usize, usize),
+    ) -> Result<Vec<Produced>, String> {
         Err("no ops".into())
     }
 

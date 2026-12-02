@@ -75,7 +75,8 @@ impl Engine for PolarsEngine {
                     .with_order_descending(*descending)
                     .with_nulls_last(true)
                     .with_maintain_order(true);
-                let key = if t.is_numeric(column) { number(column) } else { col(column.as_str()).cast(DataType::String) };
+                let key =
+                    if t.is_numeric(column) { number(column) } else { col(column.as_str()).cast(DataType::String) };
                 t.query(|q| q.sort_by_exprs([key], options))
             }
             Step::Mutate { left, arith, right, .. } => {

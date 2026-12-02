@@ -4,7 +4,7 @@ use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use arrow::array::{Array as _, ArrayRef, LargeStringArray, Float64Array, RecordBatch, make_array};
+use arrow::array::{Array as _, ArrayRef, Float64Array, LargeStringArray, RecordBatch, make_array};
 use arrow::buffer::Buffer;
 use arrow::datatypes::{DataType, Field, Schema};
 use arrow::ipc::convert::try_fb_to_schema;
@@ -56,11 +56,16 @@ fn batches(data: &Buffer) -> TableResult<(Arc<Schema>, Vec<RecordBatch>)> {
     let len = read_footer_length(tail)?;
     let start = n.checked_sub(10 + len).ok_or_else(|| bad("not a whole Arrow file"))?;
     let footer = root_as_footer(&data[start..n - 10]).map_err(|e| bad(&e.to_string()))?;
-    let schema = Arc::new(try_fb_to_schema(footer.schema().ok_or_else(|| bad("no schema"))?).map_err(|e| bad(&e.to_string()))?);
+    let schema =
+        Arc::new(try_fb_to_schema(footer.schema().ok_or_else(|| bad("no schema"))?).map_err(|e| bad(&e.to_string()))?);
     let mut decoder = FileDecoder::new(schema.clone(), footer.version());
     let slice = |b: &arrow::ipc::Block| {
         let (at, len) = (b.offset() as usize, b.bodyLength() as usize + b.metaDataLength() as usize);
-        if at.checked_add(len).is_none_or(|end| end > n) { Err(bad("a block past the file's end")) } else { Ok(data.slice_with_length(at, len)) }
+        if at.checked_add(len).is_none_or(|end| end > n) {
+            Err(bad("a block past the file's end"))
+        } else {
+            Ok(data.slice_with_length(at, len))
+        }
     };
     for b in footer.dictionaries().iter().flatten() {
         decoder.read_dictionary(b, &slice(b)?)?;
@@ -138,7 +143,11 @@ impl ColumnFile {
             DataType::Float64 => Ok(ColumnFile { file, values: place(&d.buffers()[0], rows * 8)?, offsets: None }),
             DataType::LargeUtf8 => {
                 let text = d.buffer::<i64>(0).last().copied().unwrap_or(0) as usize;
-                Ok(ColumnFile { file, values: place(&d.buffers()[1], text)?, offsets: Some(place(&d.buffers()[0], (rows + 1) * 8)?) })
+                Ok(ColumnFile {
+                    file,
+                    values: place(&d.buffers()[1], text)?,
+                    offsets: Some(place(&d.buffers()[0], (rows + 1) * 8)?),
+                })
             }
             other => Err(TableError::Length(format!("{}: a column of {other}", path.display()))),
         }

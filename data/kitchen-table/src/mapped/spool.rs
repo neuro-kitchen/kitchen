@@ -119,7 +119,9 @@ impl Spool {
     pub(super) fn new(dir: &Path, index: usize, field: &Field) -> TableResult<Self> {
         let ty = kept_type(field.data_type());
         let paths = [dir.join(format!("{index}.values")), dir.join(format!("{index}.offsets"))];
-        let create = |p: &PathBuf| -> TableResult<BufWriter<File>> { Ok(BufWriter::with_capacity(1 << 18, File::create(p).map_err(io(p))?)) };
+        let create = |p: &PathBuf| -> TableResult<BufWriter<File>> {
+            Ok(BufWriter::with_capacity(1 << 18, File::create(p).map_err(io(p))?))
+        };
         let mut offsets = (ty == DataType::LargeUtf8).then(|| create(&paths[1])).transpose()?;
         if let Some(o) = &mut offsets {
             o.write_all(&0i64.to_le_bytes()).map_err(io(&paths[1]))?;
@@ -182,7 +184,11 @@ impl Spool {
             _ => vec![map(&self.paths[0])?],
         };
         // An empty map is not aligned for its type
-        let a = if self.rows == 0 { arrow::array::new_empty_array(&self.ty) } else { array(self.ty.clone(), self.rows, nulls, buffers)? };
+        let a = if self.rows == 0 {
+            arrow::array::new_empty_array(&self.ty)
+        } else {
+            array(self.ty.clone(), self.rows, nulls, buffers)?
+        };
         write_column(&dir.join(format!("{}.arrow", self.index)), &self.field, &a)?;
         drop(a);
         for p in &self.paths {
