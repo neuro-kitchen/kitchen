@@ -46,10 +46,24 @@ impl Tools {
         Self { python, rustc }
     }
 
-    /// The Python of a project's `.venv` when there is one, else [`Tools::detect`]'s.
+    /// The Python of a project's `.venv` when there is one, else [`Tools::detect`]'s. With uv on
+    /// (Settings › Python tools) and a `pyproject.toml` in `dir`, the environment is synced first
+    /// (`uv sync`, as `uv run` does), so scripts run with the packages the project names.
     pub fn for_project(dir: &Path) -> Self {
         let mut t = Self::detect();
         let venv = if cfg!(windows) { dir.join(".venv/Scripts/python.exe") } else { dir.join(".venv/bin/python") };
+        // Once per project and process; a failed sync leaves the environment as it was (its error
+        // shows when a script needs a package)
+        static SYNCED: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
+        if dir.join("pyproject.toml").is_file()
+            && kitchen_services::python_tools::find(kitchen_services::python_tools::PyTool::Uv).is_some()
+        {
+            let mut synced = SYNCED.lock().unwrap_or_else(|e| e.into_inner());
+            if !synced.iter().any(|d| d == dir) {
+                synced.push(dir.to_path_buf());
+                let _ = kitchen_services::env::sync_python(dir, "scripts", &[]);
+            }
+        }
         if venv.is_file() {
             t.python = venv;
         }

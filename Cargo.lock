@@ -4957,6 +4957,7 @@ dependencies = [
  "gpui-kit",
  "kitchen-contract",
  "kitchen-scripts",
+ "kitchen-services",
  "kitchen-shell",
  "kitchen-ui",
  "lsp-types",
@@ -5012,6 +5013,7 @@ version = "0.0.13"
 dependencies = [
  "kitchen-contract",
  "kitchen-engine",
+ "kitchen-services",
  "serde",
  "serde_json",
  "sha2 0.11.3",
