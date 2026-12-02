@@ -6,11 +6,13 @@
 //!
 //! The host adds to a node's page: named presets of its parameters ([`PipelineHost::presets`]),
 //! its own editor for a parameter ([`PipelineHost::param_editor`], dsp-kitchen's channel table),
+//! its own section for a node ([`PipelineHost::node_editor`], a recipe's definition),
 //! and the op's help ([`PipelineHost::op_help`]: links to its docs, source and kernel, and its
 //! Markdown explainer).
 //!
 //! [`PipelineHost::presets`]: crate::PipelineHost::presets
 //! [`PipelineHost::param_editor`]: crate::PipelineHost::param_editor
+//! [`PipelineHost::node_editor`]: crate::PipelineHost::node_editor
 //! [`PipelineHost::op_help`]: crate::PipelineHost::op_help
 
 use std::collections::BTreeMap;
@@ -396,6 +398,7 @@ impl Inspector {
             }
             sec
         });
+        let own_section = host.node_editor(id, &self.doc, window, cx);
         let help = host.op_help(&spec.id);
         let explainer = help.as_ref().and_then(|h| h.explainer.clone()).map(|text| match &self.explainer {
             Some((op, view)) if *op == spec.id => view.clone(),
@@ -562,6 +565,7 @@ impl Inspector {
             .child(header)
             .child(enabled)
             .children(params)
+            .children(own_section)
             .children(self.error.clone().map(|e| div().text_xs().text_color(color::danger()).child(e)))
             .children(inputs)
             .child(outputs)

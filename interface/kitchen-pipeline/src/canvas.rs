@@ -840,12 +840,10 @@ impl GraphCanvas {
                         let outs: Vec<&str> = s.outputs.iter().map(|p| p.ty.as_str()).collect();
                         let accent =
                             s.outputs.first().map(|p| host.type_color(&p.ty)).unwrap_or_else(color::accent_mark);
-                        (
-                            title.into(),
-                            format!("{} → {}", ins.join(", "), outs.join(", ")).into(),
-                            host.family_icon(&s.family),
-                            accent,
-                        )
+                        let sub = node
+                            .and_then(|n| host.call_line(&n.op, &n.params))
+                            .unwrap_or_else(|| format!("{} → {}", ins.join(", "), outs.join(", ")).into());
+                        (title.into(), sub, host.family_icon(&s.family), accent)
                     }
                     None => {
                         let op = node.map(|n| n.op.clone()).unwrap_or_default();

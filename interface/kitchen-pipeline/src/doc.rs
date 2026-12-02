@@ -335,6 +335,38 @@ pub trait PipelineHost: 'static {
 
     /// The pipeline changed (keep it in the project, a file).
     fn changed(&self, _pipeline: &Pipeline, _cx: &mut App) {}
+
+    /// Whether the app keeps the undo history (its own document is the truth, and [`Self::changed`]
+    /// turns each edit into one of its steps). Then the canvas's undo and redo call [`Self::undo`]
+    /// and [`Self::redo`], and the app hands the result back with [`PipelineDoc::replace`]; the
+    /// document keeps no history of its own.
+    fn owns_history(&self) -> bool {
+        false
+    }
+
+    /// Back one step in the app's history (with [`Self::owns_history`]).
+    fn undo(&self, _cx: &mut App) {}
+
+    /// Forward one step in the app's history (with [`Self::owns_history`]).
+    fn redo(&self, _cx: &mut App) {}
+
+    /// One line under a node's title in place of its ports: how the app would call the operation
+    /// (`.bandpass(300, 6000)`). `None`: the ports.
+    fn call_line(&self, _op: &str, _params: &BTreeMap<String, ParamValue>) -> Option<SharedString> {
+        None
+    }
+
+    /// The app's own section of node `id` in the inspector, under its parameters (a recipe use's
+    /// definition: its name, labels, operations). The host keeps the view. `None`: nothing.
+    fn node_editor(
+        &self,
+        _id: &str,
+        _doc: &Entity<PipelineDoc>,
+        _window: &mut Window,
+        _cx: &mut App,
+    ) -> Option<AnyView> {
+        None
+    }
 }
 
 /// What the document tells its views.
@@ -424,11 +456,13 @@ impl PipelineDoc {
         match f(&mut self.graph, &self.catalog) {
             Ok(r) => {
                 if self.graph.pipeline != before {
-                    self.undo.push(before);
-                    if self.undo.len() > HISTORY {
-                        self.undo.remove(0);
+                    if !self.host.owns_history() {
+                        self.undo.push(before);
+                        if self.undo.len() > HISTORY {
+                            self.undo.remove(0);
+                        }
+                        self.redo.clear();
                     }
-                    self.redo.clear();
                     self.status = None;
                     self.host.changed(&self.graph.pipeline, cx);
                     cx.emit(DocEvent::Changed);
@@ -447,6 +481,11 @@ impl PipelineDoc {
 
     /// Back one edit.
     pub fn undo(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.host.owns_history() {
+            let host = self.host.clone();
+            cx.defer(move |cx| host.undo(cx));
+            return true;
+        }
         let Some(p) = self.undo.pop() else { return false };
         self.redo.push(std::mem::replace(&mut self.graph.pipeline, p));
         self.host.changed(&self.graph.pipeline, cx);
@@ -457,6 +496,11 @@ impl PipelineDoc {
 
     /// Forward one edit.
     pub fn redo(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.host.owns_history() {
+            let host = self.host.clone();
+            cx.defer(move |cx| host.redo(cx));
+            return true;
+        }
         let Some(p) = self.redo.pop() else { return false };
         self.undo.push(std::mem::replace(&mut self.graph.pipeline, p));
         self.host.changed(&self.graph.pipeline, cx);
@@ -467,12 +511,12 @@ impl PipelineDoc {
 
     /// Whether there is something to undo.
     pub fn can_undo(&self) -> bool {
-        !self.undo.is_empty()
+        self.host.owns_history() || !self.undo.is_empty()
     }
 
     /// Whether there is something to redo.
     pub fn can_redo(&self) -> bool {
-        !self.redo.is_empty()
+        self.host.owns_history() || !self.redo.is_empty()
     }
 
     /// What the graph lacks to run (every problem at once), none when it can run.

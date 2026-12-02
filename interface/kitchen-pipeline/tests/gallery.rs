@@ -160,3 +160,58 @@ fn a_narrow_window_floats_the_panes(cx: &mut TestAppContext) {
     assert!(!cx.update(|cx| wide.read(cx).narrow()));
     let _ = window;
 }
+
+/// An app that keeps the undo history (dsp-kitchen's session): the document records no steps of
+/// its own, and its undo and redo go to the app.
+mod history {
+    use std::cell::Cell;
+    use std::rc::Rc;
+    use std::sync::Arc;
+
+    use gpui_kit::{App, AppContext as _, TestAppContext, WeakEntity, Window};
+    use kitchen_contract::{Catalog, Pipeline, Type};
+    use kitchen_pipeline::{PipelineDoc, PipelineHost};
+
+    struct Host {
+        undos: Rc<Cell<i32>>,
+    }
+
+    impl PipelineHost for Host {
+        fn catalog(&self, _: &App) -> Arc<Catalog> {
+            Arc::new(Catalog::new([Type::new("signal")]))
+        }
+
+        fn run(&self, _: Pipeline, _: WeakEntity<PipelineDoc>, _: &mut Window, _: &mut App) {}
+
+        fn owns_history(&self) -> bool {
+            true
+        }
+
+        fn undo(&self, _: &mut App) {
+            self.undos.set(self.undos.get() + 1);
+        }
+
+        fn redo(&self, _: &mut App) {
+            self.undos.set(self.undos.get() - 1);
+        }
+    }
+
+    #[gpui_kit::test]
+    fn an_app_that_keeps_the_history_gets_undo_and_redo(cx: &mut TestAppContext) {
+        let undos = Rc::new(Cell::new(0));
+        let host = Rc::new(Host { undos: undos.clone() });
+        let doc = cx.new(|cx| PipelineDoc::new(host, Pipeline::new("test"), cx));
+        let mut with_source = Pipeline::new("test");
+        with_source.sources.insert("s".into(), Type::new("signal"));
+        cx.update(|cx| doc.update(cx, |d, cx| d.replace(with_source.clone(), cx)));
+
+        // Undo goes to the app, and the document stays as it is until the app hands it back
+        assert!(cx.update(|cx| doc.update(cx, |d, cx| d.undo(cx))));
+        cx.run_until_parked();
+        assert_eq!(undos.get(), 1);
+        assert_eq!(cx.update(|cx| doc.read(cx).pipeline().clone()), with_source);
+        assert!(cx.update(|cx| doc.update(cx, |d, cx| d.redo(cx))));
+        cx.run_until_parked();
+        assert_eq!(undos.get(), 0);
+    }
+}
