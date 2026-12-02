@@ -38,6 +38,10 @@
 //! elsewhere). [`TableSpec`] is the widget's settings as JSON (the same keys as the design
 //! prototype).
 //!
+//! A table too large to hold, or one a server keeps, comes a page at a time from a
+//! [`RowSource`](crate::table_pages::RowSource) ([`TableView::set_source`]): only the rows on screen
+//! are asked for, and sorting and the filter go to the source.
+//!
 //! The table takes plain columns; a kitchen-table table becomes them with the `kitchen-table`
 //! feature (`TableData::from_table`).
 
@@ -691,6 +695,8 @@ pub struct TableView {
     summary_task: Option<Task<()>>,
     sort_task: Option<Task<()>>,
     summarizer: Arc<dyn Summarizer>,
+    /// Rows from a source, a page at a time ([`TableView::set_source`]); `None`: `data` holds them.
+    paged: Option<crate::table_pages::Pages>,
 }
 
 impl EventEmitter<TableEvent> for TableView {}
@@ -723,6 +729,7 @@ impl TableView {
             summary_task: None,
             sort_task: None,
             summarizer: Arc::new(CpuSummarizer),
+            paged: None,
         }
     }
 
@@ -818,8 +825,76 @@ impl TableView {
         &self.filter_values
     }
 
-    /// The rows shown, in the order shown (the sort and the filter applied).
+    /// Shows the rows `source` gives, a page at a time, for a table of `columns` (their names,
+    /// kinds, units and bars; no values) and `total` rows. Sorting and the toolbar's filter go to
+    /// the source; summaries are the app's ([`TableView::set_summaries`]), as are the toolbar's
+    /// values ([`TableView::set_filter_values`]). [`TableView::set_data`] ends it.
+    pub fn set_source(
+        &mut self,
+        columns: TableData,
+        total: usize,
+        source: Arc<dyn crate::table_pages::RowSource>,
+        cx: &mut Context<Self>,
+    ) {
+        self.data = Arc::new(columns);
+        self.sort = None;
+        self.order = None;
+        self.selected = None;
+        self.selected_rows.clear();
+        self.anchor = None;
+        self.manual.clear();
+        self.roles.clear();
+        self.bar_ranges = self.data.columns.iter().map(bar_range).collect();
+        self.summary_task = None;
+        self.summaries = None;
+        self.filter = None;
+        self.paged = Some(crate::table_pages::Pages::new(source, total));
+        cx.notify();
+    }
+
+    /// The rows the view has (sorted and filtered): held, or the source's.
+    pub fn row_count(&self) -> usize {
+        match (&self.paged, &self.order) {
+            (Some(p), _) => p.total,
+            (None, Some(o)) => o.len(),
+            (None, None) => self.data.rows(),
+        }
+    }
+
+    /// Why the source's last page failed.
+    pub fn source_error(&self) -> Option<&str> {
+        self.paged.as_ref().and_then(|p| p.error.as_deref())
+    }
+
+    /// The values the toolbar's menu offers, as the app knows them (a table from a source).
+    pub fn set_filter_values(&mut self, values: Vec<SharedString>, cx: &mut Context<Self>) {
+        self.filter_values = values;
+        cx.notify();
+    }
+
+    fn fetch_page(&mut self, page: usize, cx: &mut Context<Self>) {
+        let Some(p) = &self.paged else { return };
+        let (source, view, generation) = (p.source.clone(), p.view.clone(), p.generation);
+        let size = crate::table_pages::PAGE;
+        let work = cx.background_executor().spawn(async move { source.rows(&view, page * size, size) });
+        cx.spawn(async move |this, cx| {
+            let answer = work.await;
+            let _ = this.update(cx, |t, cx| {
+                if let Some(p) = t.paged.as_mut() {
+                    p.arrived(generation, page, answer);
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// The rows shown, in the order shown (the sort and the filter applied); from a source, the
+    /// rows held.
     pub fn shown_rows(&self) -> Vec<usize> {
+        if let Some(p) = &self.paged {
+            return p.held_rows();
+        }
         match &self.order {
             Some(o) => o.as_ref().clone(),
             None => (0..self.data.rows()).collect(),
@@ -833,6 +908,14 @@ impl TableView {
             return;
         }
         let order = self.shown_rows();
+        // From a source the rows held are a window of the view: the click's place in it
+        let pos = match &self.paged {
+            Some(p) => match p.at(pos) {
+                Some((page, k)) => order.iter().position(|&r| r == page.row(k)).unwrap_or(usize::MAX),
+                None => return,
+            },
+            None => pos,
+        };
         let (rows, anchor) =
             click_selection(&self.selected_rows, self.anchor, &order, pos, self.options.selection, shift, toggle);
         self.selected_rows = rows;
@@ -852,7 +935,8 @@ impl TableView {
     /// Shows `data` (its summaries computed off the UI thread); sort, row selection and widths
     /// reset; the toolbar's filter stays when the new data has its value.
     pub fn set_data(&mut self, data: Arc<TableData>, cx: &mut Context<Self>) {
-        if !Arc::ptr_eq(&self.data, &data) {
+        if !Arc::ptr_eq(&self.data, &data) || self.paged.is_some() {
+            self.paged = None;
             self.data = data;
             self.sort = None;
             self.order = None;
@@ -927,6 +1011,10 @@ impl TableView {
     }
 
     fn resummarize(&mut self, cx: &mut Context<Self>) {
+        // A source's summaries are the app's
+        if self.paged.is_some() {
+            return;
+        }
         self.summaries = None;
         if self.options.summary == SummaryStart::Off || self.options.compact {
             self.summary_task = None;
@@ -958,6 +1046,12 @@ impl TableView {
         self.order_gen += 1;
         let generation = self.order_gen;
         let only = self.filter.clone().zip(self.options.toolbar.as_ref().map(|t| t.column));
+        if let Some(p) = self.paged.as_mut() {
+            p.set_view(crate::table_pages::RowView { sort: self.sort, only: only.map(|(v, c)| (c, v)) });
+            self.order = None;
+            cx.notify();
+            return;
+        }
         if self.sort.is_none() && only.is_none() {
             self.order = None;
             self.sort_task = None;
@@ -1337,6 +1431,10 @@ impl TableView {
         let index_w = self.row_numbers().then_some(self.spec.index_width);
         let mark_w = self.mark_width();
         let row_w = widths.iter().sum::<f32>() + index_w.unwrap_or(0.) + mark_w;
+        let wanted = self.paged.as_mut().map(|p| p.missing(range.clone())).unwrap_or_default();
+        for page in wanted {
+            self.fetch_page(page, cx);
+        }
         let data = self.data.clone();
         let order = self.order.clone();
         let colors = self.row_colors.clone();
@@ -1344,19 +1442,31 @@ impl TableView {
         let grid = style.lines == Lines::Grid;
         range
             .map(|i| {
-                let r = order.as_ref().and_then(|o| o.get(i).copied()).unwrap_or(i);
+                // From a source: the page holding the row (none yet: the row waits for it)
+                let held = self.paged.as_ref().map(|p| p.at(i).map(|(page, k)| (page.clone(), k)));
+                let r = match &held {
+                    Some(Some((page, k))) => page.row(*k),
+                    Some(None) => i,
+                    None => order.as_ref().and_then(|o| o.get(i).copied()).unwrap_or(i),
+                };
                 let row_color = colors.get(r).copied().flatten();
                 let selected = self.selected_rows.contains(&r);
                 let cells = data.columns.iter().enumerate().map(|(j, c)| {
-                    let (text, missing, x) = match &c.values {
-                        Values::Number(v) => {
-                            let x = v.get(r).copied().flatten();
+                    let (values, at) = match &held {
+                        Some(Some((page, k))) => (page.data.columns.get(j).map(|c| &c.values), *k),
+                        Some(None) => (None, 0),
+                        None => (Some(&c.values), r),
+                    };
+                    let (text, missing, x) = match values {
+                        Some(Values::Number(v)) => {
+                            let x = v.get(at).copied().flatten();
                             (self.spec.format(x), x.is_none(), x)
                         }
-                        Values::Text(v) => match v.get(r).cloned().flatten() {
+                        Some(Values::Text(v)) => match v.get(at).cloned().flatten() {
                             Some(s) => (s.to_string(), false, None),
                             None => (self.spec.missing_text.clone(), true, None),
                         },
+                        None => ("…".to_string(), true, None),
                     };
                     let mono = if c.values.is_number() { !style.numbers_sans } else { !style.text_sans };
                     let bar = self.bar_ranges.get(j).copied().flatten().zip(x).map(|(range, x)| {
@@ -1460,7 +1570,7 @@ impl TableView {
             MenuSelect::new(SharedString::from(format!("{}-filter", self.id)), options, current, move |i, _, cx| {
                 let _ = this.update(cx, |t, cx| t.pick_filter(i, cx));
             });
-        let shown = self.order.as_ref().map(|o| o.len()).unwrap_or_else(|| self.data.rows());
+        let shown = self.row_count();
         let mut counts = format!("{shown} {}", bar.noun);
         if self.options.selection != Selection::None && !self.selected_rows.is_empty() {
             counts.push_str(&format!(" · {} selected", self.selected_rows.len()));
@@ -1499,7 +1609,7 @@ impl Render for TableView {
         // The header follows the rows sideways, only as far as the rows themselves can go
         let spare = (total - self.width.get()).max(0.);
         let dx = self.scroll.0.borrow().base_handle.offset().x.as_f32().clamp(-spare, 0.);
-        let rows = self.order.as_ref().map(|o| o.len()).unwrap_or_else(|| self.data.rows());
+        let rows = self.row_count();
         let toolbar = self.toolbar(cx);
         let has_summary = self.options.summary != SummaryStart::Off;
         let top = (!self.options.compact).then(|| {

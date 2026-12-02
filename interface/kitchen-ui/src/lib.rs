@@ -25,6 +25,7 @@ pub mod diff;
 pub mod icons;
 pub mod param_editor;
 pub mod table;
+pub mod table_pages;
 pub mod theme;
 pub mod timeline;
 pub mod widgets;
