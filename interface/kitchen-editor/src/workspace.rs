@@ -8,8 +8,9 @@
 //! ([`CodeWorkspace::new`] takes them). Running a script is a job with a cancel button; what it
 //! ran is reported ([`CodeEvent::Finished`]) for the app to record in its session.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use gpui_kit::assets::IconName;
@@ -107,6 +108,16 @@ pub struct CodeWorkspace {
     watched: Option<Watched>,
     /// Written outside while edited here: the outside text, until the user picks one.
     conflict: Option<String>,
+    /// The text ruff formatted on save, shown in the editor at the next frame (it needs the window).
+    formatted: Option<String>,
+    /// That text once shown: its change event is not an edit.
+    shown_formatted: Option<String>,
+    /// ruff's and ty's problems from the last save (`python_check`).
+    tool_problems: Vec<(usize, String)>,
+    /// The language servers of this process (ty's, ruff's), one per folder.
+    servers: Arc<Mutex<crate::lsp::Servers>>,
+    /// The servers the open script is shown to.
+    attached: Vec<Arc<crate::lsp::LspClient>>,
     _watch: Option<Task<()>>,
     /// What the editor completes: the app's names and Python's.
     vocabulary: Rc<Vocabulary>,
@@ -190,6 +201,11 @@ impl CodeWorkspace {
             external_setting: None,
             watched: None,
             conflict: None,
+            formatted: None,
+            shown_formatted: None,
+            tool_problems: Vec::new(),
+            servers: Arc::default(),
+            attached: Vec::new(),
             _watch: None,
             vocabulary: Rc::new(Vocabulary::python()),
             console_open: true,
@@ -290,12 +306,28 @@ impl CodeWorkspace {
         let language = s.language;
         let problems = s.meta.problems.clone();
         let editor = cx.new(|cx| CodeView::new(language, text.clone(), window, cx).editable(true).errors(problems));
-        let sub = cx.subscribe(&editor, |this, _, _: &CodeChanged, cx| {
+        let sub = cx.subscribe(&editor, |this, _, e: &CodeChanged, cx| {
+            if this.shown_formatted.as_deref() == Some(e.0.as_str()) {
+                this.shown_formatted = None;
+                return;
+            }
             this.dirty = true;
+            // The servers see each edit (their problems come back as you type)
+            if let Some(path) = this.selected().map(|s| s.path.clone()) {
+                let uri = crate::lsp::uri(&path);
+                for c in this.attached.clone() {
+                    let (uri, text) = (uri.clone(), e.0.clone());
+                    cx.background_spawn(async move {
+                        let _ = c.sync(&uri, &text);
+                    })
+                    .detach();
+                }
+            }
             this.refresh_changes(cx);
             cx.notify();
         });
         complete::attach(&editor, self.vocabulary.clone(), cx);
+        self.attach_servers(&s, &text, &editor, cx);
         self.tracking = Some(ChangeTracking::open(&s.path, &text, self.change_base));
         self.watched = Some(Watched::new(&s.path, &text));
         self.conflict = None;
@@ -305,6 +337,100 @@ impl CodeWorkspace {
         self.output = None;
         self.message = None;
         self.refresh_changes(cx);
+        cx.notify();
+    }
+
+    /// Shows a Python script to ty's and ruff's language servers when Settings › Python tools has
+    /// them on (desktop): started off the UI thread for the script's folder, then ty's answers
+    /// join the editor's completions, hover and definitions, and both servers' problems its marks.
+    fn attach_servers(&mut self, s: &Script, text: &str, editor: &Entity<CodeView>, cx: &mut Context<Self>) {
+        self.attached.clear();
+        if cfg!(target_family = "wasm") || s.language != CodeLanguage::Python {
+            return;
+        }
+        use kitchen_services::python_tools::{self, PyTool};
+        let tools = python_tools::current();
+        let mut wanted = Vec::new();
+        if tools.ty_server
+            && let Some(p) = python_tools::find(PyTool::Ty)
+        {
+            wanted.push(("ty", p));
+        }
+        if tools.ruff_server
+            && let Some(p) = python_tools::find(PyTool::Ruff)
+        {
+            wanted.push(("ruff", p));
+        }
+        let Some(root) = s.path.parent().map(Path::to_path_buf) else { return };
+        for (name, program) in wanted {
+            let (servers, root, path, text) = (self.servers.clone(), root.clone(), s.path.clone(), text.to_string());
+            let (editor, vocabulary) = (editor.downgrade(), self.vocabulary.clone());
+            cx.spawn(async move |this, cx| {
+                let uri = crate::lsp::uri(&path);
+                let u = uri.clone();
+                let started = cx
+                    .background_spawn(async move {
+                        let c = servers.lock().ok()?.get(name, &program, &root)?;
+                        c.sync(&u, &text).ok()?;
+                        Some(c)
+                    })
+                    .await;
+                let Some(client) = started else { return };
+                let shown = this.update(cx, |w, cx| {
+                    if w.selected().map(|s| &s.path) != Some(&path) {
+                        return false;
+                    }
+                    w.attached.push(client.clone());
+                    if name == "ty"
+                        && let Some(editor) = editor.upgrade()
+                    {
+                        let (app, app_hover) = complete::app_providers(vocabulary.clone());
+                        let provider = Rc::new(crate::lsp::ServerProvider {
+                            client: client.clone(),
+                            uri: uri.clone(),
+                            app,
+                            app_hover,
+                        });
+                        let input = editor.read(cx).editor().clone();
+                        input.update(cx, |ed, _| {
+                            let lsp = ed.lsp_mut();
+                            lsp.completion_provider = Some(provider.clone());
+                            lsp.hover_provider = Some(provider.clone());
+                            lsp.definition_provider = Some(provider);
+                        });
+                    }
+                    w.show_problems(cx);
+                    true
+                });
+                // The server's problems as they come (one listener per server)
+                let Some(published) = shown.unwrap_or(false).then(|| client.take_published()).flatten() else { return };
+                let published = Arc::new(Mutex::new(published));
+                loop {
+                    let p = published.clone();
+                    let got = cx.background_spawn(async move { p.lock().ok()?.recv().ok() }).await;
+                    if got.is_none() || this.update(cx, |w, cx| w.show_problems(cx)).is_err() {
+                        break;
+                    }
+                }
+            })
+            .detach();
+        }
+    }
+
+    /// The open script's problems in the editor: its header's, the last save's ruff and ty, and
+    /// what the language servers published.
+    fn show_problems(&mut self, cx: &mut Context<Self>) {
+        let Some(s) = self.selected().cloned() else { return };
+        let uri = crate::lsp::uri(&s.path);
+        let mut all = s.meta.problems.clone();
+        all.extend(self.tool_problems.iter().cloned());
+        for c in &self.attached {
+            all.extend(c.problems(&uri));
+        }
+        all.sort_by_key(|(line, _)| *line);
+        if let Some(editor) = self.editor() {
+            editor.update(cx, |e, cx| e.set_errors(all, cx));
+        }
         cx.notify();
     }
 
@@ -453,8 +579,17 @@ impl CodeWorkspace {
     /// Writes the editor's text to the selected script, and reads its header again.
     pub fn save(&mut self, cx: &mut Context<Self>) -> Result<(), String> {
         let (Some(i), Some(editor)) = (self.selected, self.editor()) else { return Err("no script open".into()) };
-        let text = editor.read(cx).text(cx);
+        let mut text = editor.read(cx).text(cx);
         let path = self.scripts[i].path.clone();
+        let python = cfg!(not(target_family = "wasm")) && self.scripts[i].language == CodeLanguage::Python;
+        // ruff formats a Python script as it is saved (Settings › Python tools)
+        if python
+            && let Some(f) = crate::python_check::format(&path, &text)
+            && f != text
+        {
+            text = f.clone();
+            self.formatted = Some(f);
+        }
         self.store.write(&path, &text)?;
         self.dirty = false;
         self.conflict = None;
@@ -466,9 +601,29 @@ impl CodeWorkspace {
         }
         self.refresh_changes(cx);
         self.rescan(cx);
+        self.tool_problems.clear();
         let problems = self.selected().map(|s| s.meta.problems.clone()).unwrap_or_default();
         editor.update(cx, |e, cx| e.set_errors(problems, cx));
         self.message = Some((false, format!("Saved {}", path.display())));
+        let uri = crate::lsp::uri(&path);
+        for c in &self.attached {
+            let _ = c.sync(&uri, &text).and_then(|_| c.saved(&uri));
+        }
+        // ruff's lint and ty's types, off the UI thread, then beside the header's problems
+        if python {
+            let (p, t) = (path.clone(), text.clone());
+            cx.spawn(async move |this, cx| {
+                let found = cx.background_spawn(async move { crate::python_check::problems(&p, &t) }).await;
+                let _ = this.update(cx, |w, cx| {
+                    if w.selected().map(|s| &s.path) != Some(&path) {
+                        return;
+                    }
+                    w.tool_problems = found;
+                    w.show_problems(cx);
+                });
+            })
+            .detach();
+        }
         Ok(())
     }
 
@@ -652,7 +807,13 @@ fn id_of(s: &Script) -> String {
 }
 
 impl Render for CodeWorkspace {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if let Some(text) = self.formatted.take()
+            && let Some(editor) = self.editor()
+        {
+            self.shown_formatted = Some(text.clone());
+            editor.update(cx, |e, cx| e.set_text(text, window, cx));
+        }
         let running = self.running.is_some();
         let selected = self.selected().cloned();
         let what = selected.as_ref().map(|s| match (&s.meta.command, &s.meta.node) {

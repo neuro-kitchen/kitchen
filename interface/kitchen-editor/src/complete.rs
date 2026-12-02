@@ -203,6 +203,13 @@ pub fn attach(view: &Entity<CodeView>, vocabulary: Rc<Vocabulary>, cx: &mut App)
     });
 }
 
+/// The app's own completions and hover help from `vocabulary` (a language server's answers join
+/// them: `lsp::ServerProvider`).
+pub fn app_providers(vocabulary: Rc<Vocabulary>) -> (Rc<dyn CompletionProvider>, Rc<dyn HoverProvider>) {
+    let p = Rc::new(Provider(vocabulary));
+    (p.clone(), p)
+}
+
 struct Provider(Rc<Vocabulary>);
 
 impl CompletionProvider for Provider {
