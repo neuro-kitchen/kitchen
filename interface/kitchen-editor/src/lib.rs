@@ -4,6 +4,7 @@
 //!
 //! - [`header`]: what a script says it is (`kitchen:` lines at its top).
 //! - [`script`]: a script file.
+//! - [`store`]: where the scripts are kept: files, or memory in the browser.
 //! - [`run`]: running one: JSON in on stdin, its result as JSON on its last line, its errors read
 //!   back onto its own lines.
 //! - [`changes`]: change tracking: changed lines marked git style, against the last save, the
@@ -28,6 +29,7 @@ pub mod header;
 pub mod keys;
 pub mod run;
 pub mod script;
+pub mod store;
 pub mod workspace;
 
 pub use changes::{ChangeBase, ChangeTracking};
@@ -36,4 +38,5 @@ pub use external::ExternalEditor;
 pub use header::{Port, ScriptMeta};
 pub use run::{RunOutput, Runner, default_runner, script_errors};
 pub use script::Script;
+pub use store::{FileStore, MemoryStore, ScriptStore};
 pub use workspace::{CodeEvent, CodeWorkspace, ContextFn, NodeSpec};

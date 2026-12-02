@@ -35,6 +35,7 @@ use crate::header::Port;
 use crate::keys::{self, OpenExternal, RunScript, SaveScript, ToggleChanges, with_key};
 use crate::run::{RunOutput, Runner, default_runner};
 use crate::script::Script;
+use crate::store::{FileStore, ScriptStore};
 
 /// A script as a pipeline node: typed ports, run by its script.
 #[derive(Clone, Debug, PartialEq)]
@@ -75,6 +76,10 @@ pub type ContextFn = Rc<dyn Fn(&App) -> Value>;
 /// The Code workspace.
 pub struct CodeWorkspace {
     dir: PathBuf,
+    /// Where the scripts are kept (files; memory in the browser).
+    store: Rc<dyn ScriptStore>,
+    /// How decorated operations read (`@dspk.op`): such a script is a pipeline node too.
+    ops: Option<kitchen_scripts::Options>,
     port_types: Vec<String>,
     runner: Runner,
     context: ContextFn,
@@ -143,10 +148,27 @@ impl CodeWorkspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
+        Self::with_store(dir, Rc::new(FileStore), None, port_types, context, window, cx)
+    }
+
+    /// The scripts in `dir` of `store` (the browser's: [`MemoryStore`](crate::MemoryStore)); with
+    /// `ops`, decorated operations (`@dspk.op`) are pipeline nodes without a `node` header line.
+    pub fn with_store(
+        dir: impl Into<PathBuf>,
+        store: Rc<dyn ScriptStore>,
+        ops: Option<kitchen_scripts::Options>,
+        port_types: Vec<String>,
+        context: impl Fn(&App) -> Value + 'static,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let dir = dir.into();
-        let _ = std::fs::create_dir_all(&dir);
+        store.create_dir(&dir);
+        let watch = store.is_files();
         let mut ws = Self {
             dir,
+            store,
+            ops,
             port_types,
             runner: default_runner(),
             context: Rc::new(context),
@@ -175,14 +197,16 @@ impl CodeWorkspace {
             folded: Default::default(),
             git: Default::default(),
         };
-        ws._watch = Some(cx.spawn_in(window, async move |this, cx| {
-            loop {
-                cx.background_executor().timer(WATCH_EVERY).await;
-                if this.update_in(cx, |w, window, cx| w.check_outside(window, cx)).is_err() {
-                    break;
+        ws._watch = watch.then(|| {
+            cx.spawn_in(window, async move |this, cx| {
+                loop {
+                    cx.background_executor().timer(WATCH_EVERY).await;
+                    if this.update_in(cx, |w, window, cx| w.check_outside(window, cx)).is_err() {
+                        break;
+                    }
                 }
-            }
-        }));
+            })
+        });
         ws.rescan(cx);
         if !ws.scripts.is_empty() {
             ws.select(0, window, cx);
@@ -223,9 +247,13 @@ impl CodeWorkspace {
     /// Reads the folder again.
     pub fn rescan(&mut self, cx: &mut Context<Self>) {
         let selected = self.selected().map(|s| s.path.clone());
-        let mut scripts: Vec<Script> = Vec::new();
-        collect_scripts(&self.dir, 0, &mut scripts);
-        self.git = git_marks(&self.dir);
+        let mut scripts: Vec<Script> = self
+            .store
+            .list(&self.dir)
+            .iter()
+            .filter_map(|p| Script::read(p, self.store.as_ref(), self.ops.as_ref()))
+            .collect();
+        self.git = if self.store.is_files() { git_marks(&self.dir) } else { Default::default() };
         scripts.sort_by(|a, b| a.path.cmp(&b.path));
         self.selected = selected.and_then(|p| scripts.iter().position(|s| s.path == p));
         self.scripts = scripts;
@@ -236,7 +264,7 @@ impl CodeWorkspace {
     /// Opens script `i` in the editor.
     pub fn select(&mut self, i: usize, window: &mut Window, cx: &mut Context<Self>) {
         let Some(s) = self.scripts.get(i).cloned() else { return };
-        let text = std::fs::read_to_string(&s.path).unwrap_or_default();
+        let text = self.store.read(&s.path).unwrap_or_default();
         let language = s.language;
         let problems = s.meta.problems.clone();
         let editor = cx.new(|cx| CodeView::new(language, text.clone(), window, cx).editable(true).errors(problems));
@@ -278,6 +306,9 @@ impl CodeWorkspace {
     /// Opens the script in the external editor, saved first so it sees what is shown here; the
     /// workspace follows the file while it is edited there.
     pub fn open_external(&mut self, cx: &mut Context<Self>) -> Result<(), String> {
+        if !self.store.is_files() {
+            return Err("Scripts here are not files: no external editor".into());
+        }
         if self.dirty {
             self.save(cx)?;
         }
@@ -402,7 +433,7 @@ impl CodeWorkspace {
         let (Some(i), Some(editor)) = (self.selected, self.editor()) else { return Err("no script open".into()) };
         let text = editor.read(cx).text(cx);
         let path = self.scripts[i].path.clone();
-        std::fs::write(&path, &text).map_err(|e| format!("{}: {e}", path.display()))?;
+        self.store.write(&path, &text)?;
         self.dirty = false;
         self.conflict = None;
         if let Some(w) = &mut self.watched {
@@ -429,7 +460,7 @@ impl CodeWorkspace {
         let ext = if language == CodeLanguage::Rust { "rs" } else { "py" };
         let path = (1..1000)
             .map(|n| self.dir.join(format!("script_{n}.{ext}")))
-            .find(|p| !p.exists())
+            .find(|p| !self.store.exists(p))
             .ok_or("too many scripts")?;
         let text = match language {
             CodeLanguage::Rust => {
@@ -439,7 +470,7 @@ impl CodeWorkspace {
                 "# kitchen: command = My command\n# kitchen: hint = What it does\nimport json, sys\n\ninput = json.load(sys.stdin)\ncontext = input[\"context\"]\nprint(json.dumps({\"ok\": True}))\n"
             }
         };
-        std::fs::write(&path, text).map_err(|e| format!("{}: {e}", path.display()))?;
+        self.store.write(&path, text)?;
         self.rescan(cx);
         if let Some(i) = self.scripts.iter().position(|s| s.path == path) {
             self.select(i, window, cx);
@@ -713,18 +744,20 @@ impl Render for CodeWorkspace {
                                 }
                             })),
                     )
-                    .child(
-                        Button::new("code-open-external")
-                            .ghost()
-                            .xsmall()
-                            .icon(IconName::ExternalLink)
-                            .tooltip(with_key(&format!("Open in {}", self.external_editor().name), "open_external"))
-                            .on_click(cx.listener(|w, _, _, cx| {
-                                if let Err(e) = w.open_external(cx) {
-                                    w.message = Some((true, e));
-                                }
-                            })),
-                    )
+                    .when(self.store.is_files(), |row| {
+                        row.child(
+                            Button::new("code-open-external")
+                                .ghost()
+                                .xsmall()
+                                .icon(IconName::ExternalLink)
+                                .tooltip(with_key(&format!("Open in {}", self.external_editor().name), "open_external"))
+                                .on_click(cx.listener(|w, _, _, cx| {
+                                    if let Err(e) = w.open_external(cx) {
+                                        w.message = Some((true, e));
+                                    }
+                                })),
+                        )
+                    })
             })
             .child(
                 Button::new("code-toggle-output")
@@ -965,25 +998,6 @@ impl Render for CodeWorkspace {
                     .children(console),
             )
             .children(files_right)
-    }
-}
-
-/// Scripts under `dir`, in its folders too (not hidden ones or build output), a few levels deep.
-fn collect_scripts(dir: &std::path::Path, depth: usize, out: &mut Vec<Script>) {
-    let Ok(entries) = std::fs::read_dir(dir) else { return };
-    for e in entries.flatten() {
-        let path = e.path();
-        let name = e.file_name().to_string_lossy().into_owned();
-        if name.starts_with('.') || name == "target" || name == "__pycache__" {
-            continue;
-        }
-        if path.is_dir() {
-            if depth < 4 {
-                collect_scripts(&path, depth + 1, out);
-            }
-        } else if let Some(s) = Script::load(&path) {
-            out.push(s);
-        }
     }
 }
 

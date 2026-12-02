@@ -29,6 +29,13 @@ All notable changes to kitchen are written here. The format follows
 - **Recipes** (kitchen-pipeline): `RecipeEntry` gains `version` and `labels` (shown as `v1` and
   chips; `RecipeEntry::new`, `.version()`, `.labels()`); a card drags onto the canvas;
   `PipelineHost::recipes_place` shows where the person's library is.
+- **Code in the browser** (kitchen-editor): scripts through a `ScriptStore`: files on the desktop
+  (`FileStore`, as before), memory in the browser (`MemoryStore`, each save handed to the app);
+  `CodeWorkspace::with_store(dir, store, ops, …)`. Without files there is no external editor, no
+  watching and no git marks.
+- **Decorated operations are nodes** (kitchen-editor): with the app's `kitchen_scripts::Options`,
+  a script whose function carries `@<app>.op` is a pipeline node (its ports from the signature)
+  without a `kitchen: node` header line, so "Add to pipeline" works on it.
 
 ### Changed
 
