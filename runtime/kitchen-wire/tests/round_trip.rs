@@ -128,6 +128,25 @@ fn every_call_round_trips() {
             body: serde_json::json!({ "path": "a", "action": { "action": "export" } }),
         },
         Request::AppCall { method: "hist.summary".into(), body: serde_json::Value::Null },
+        Request::TableOpen { path: "rates.parquet".into(), steps: serde_json::Value::Null },
+        Request::TableOpen { path: "rates.csv".into(), steps: serde_json::json!([{ "drop_nulls": {} }]) },
+        Request::TableRange {
+            table: "t1".into(),
+            columns: vec!["rate".into(), "group".into()],
+            start: 1000,
+            len: 64,
+            view: serde_json::json!({ "sort": "rate" }),
+            compression: "lz4".into(),
+        },
+        Request::TableRange {
+            table: "t1".into(),
+            columns: vec![],
+            start: 0,
+            len: 10,
+            view: serde_json::Value::Null,
+            compression: String::new(),
+        },
+        Request::TableClose { table: "t1".into() },
     ];
     for call in calls {
         let bytes = encode_request(&caller, &call).encode_to_vec();
@@ -191,6 +210,28 @@ fn every_answer_round_trips() {
         }),
         Ok(Answer::Described { description: serde_json::json!({ "levels": [{ "width": 4096 }] }) }),
         Ok(Answer::AppAnswer { body: serde_json::json!({ "cells": 12 }) }),
+        Ok(Answer::Table {
+            info: kitchen_client::TableInfo {
+                id: "t1".into(),
+                name: "rates.parquet".into(),
+                rows: 1_000_000,
+                columns: vec![kitchen_client::TableColumn {
+                    name: "rate".into(),
+                    dtype: "Float64".into(),
+                    numeric: true,
+                    role: "value".into(),
+                    unit: Some("Hz".into()),
+                    label: None,
+                }],
+                extra: serde_json::Value::Null,
+            },
+        }),
+        Ok(Answer::Rows {
+            rows: kitchen_client::TableRows { start: 10, total: 500, ipc: (0..200).collect(), compression: "none".into() },
+        }),
+        Ok(Answer::Rows {
+            rows: kitchen_client::TableRows { start: 0, total: 5, ipc: vec![7; 300], compression: "lz4".into() },
+        }),
         Ok(Answer::Previewed {
             outputs: vec![
                 kitchen_client::PreviewOutput {

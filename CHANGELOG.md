@@ -8,6 +8,15 @@ All notable changes to kitchen are written here. The format follows
 
 ### Added
 
+- **Tables by rows** (`kitchen-client`, `kitchen-wire`): `table.open` (a table the folder holds, the
+  app's steps applied: its rows and columns), `table.range` (the rows a screen shows, sorted and
+  filtered by the screen's view, as Arrow IPC, compressed on the wire) and `table.close`; answered by
+  an app's `Runner` (`table_open`, `table_range`, `table_close`), over every transport. A screen never
+  holds the whole table.
+- **Tables a page at a time** (`kitchen-ui`): `TableView::set_source` shows rows a `RowSource` gives
+  (a server's, a large table's), 256 at a time off the UI thread, keeping those near the screen;
+  sorting and the toolbar's filter go to the source, summaries come from the app.
+
 - **Bigger than memory** (`kitchen-table`, feature `mapped`): a Parquet file opens with nothing
   converted and a column's file is written when first used; free disk space is checked before
   converting (`need_space`); `mapped::open_with` fills column files from any reader in pieces; steps

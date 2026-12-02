@@ -118,6 +118,31 @@ pub trait Runner: Send + Sync {
         Err(RuntimeError::Unsupported("this app does not preview".into()))
     }
 
+    /// Opens table `path` (inside the folder) with the app's `steps` (`table.open`).
+    fn table_open(&self, folder: &Path, path: &Path, steps: serde_json::Value) -> Result<crate::TableInfo, RuntimeError> {
+        let _ = (folder, path, steps);
+        Err(RuntimeError::Unsupported("this app does not open tables".into()))
+    }
+
+    /// Rows of open table `table` (`table.range`): (rows in the view, Arrow IPC bytes).
+    fn table_range(
+        &self,
+        table: &str,
+        columns: &[String],
+        start: u64,
+        len: u64,
+        view: &serde_json::Value,
+    ) -> Result<(u64, Vec<u8>), RuntimeError> {
+        let _ = (columns, start, len, view);
+        Err(RuntimeError::NotFound(format!("no open table {table}")))
+    }
+
+    /// Lets open table `table` go (`table.close`).
+    fn table_close(&self, table: &str) -> Result<(), RuntimeError> {
+        let _ = table;
+        Ok(())
+    }
+
     /// One of the app's own calls (`app.call`).
     fn app_call(
         &self,
@@ -608,6 +633,15 @@ impl Runtime for Local {
             Request::AppCall { method, body } => {
                 Ok(Answer::AppAnswer { body: self.runner.app_call(&self.folder, &method, body)? })
             }
+            Request::TableOpen { path, steps } => {
+                let path = inside(&self.folder, Path::new(&path))?;
+                Ok(Answer::Table { info: self.runner.table_open(&self.folder, &path, steps)? })
+            }
+            Request::TableRange { table, columns, start, len, view, compression } => {
+                let (total, ipc) = self.runner.table_range(&table, &columns, start, len, &view)?;
+                Ok(Answer::Rows { rows: crate::TableRows { start, total, ipc, compression } })
+            }
+            Request::TableClose { table } => self.runner.table_close(&table).map(|_| Answer::Done),
         }
     }
 }

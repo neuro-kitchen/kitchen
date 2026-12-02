@@ -11,6 +11,7 @@ pub mod calls;
 #[cfg(not(target_family = "wasm"))]
 pub mod local;
 pub mod runtime;
+pub mod tables;
 
 pub use calls::{
     Answer, Caller, OpsFilter, PreviewOutput, Request, ResultsFilter, RunState, RuntimeError, Source, SourceEntry,
@@ -19,3 +20,4 @@ pub use calls::{
 #[cfg(not(target_family = "wasm"))]
 pub use local::{Cancel, Job, Local, MAX_REGION_BYTES, Produced, Runner, inside};
 pub use runtime::{Reply, Runtime};
+pub use tables::{TableColumn, TableInfo, TableRows};

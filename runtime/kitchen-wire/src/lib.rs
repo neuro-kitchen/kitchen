@@ -147,6 +147,18 @@ pub fn encode_request(caller: &Caller, request: &Request) -> pb::Request {
             options: json(options),
         }),
         Request::AppCall { method, body } => Call::AppCall(pb::AppCall { method: method.clone(), body: json(body) }),
+        Request::TableOpen { path, steps } => {
+            Call::TableOpen(pb::TableOpen { path: path.clone(), steps: if steps.is_null() { vec![] } else { json(steps) } })
+        }
+        Request::TableRange { table, columns, start, len, view, compression } => Call::TableRange(pb::TableRange {
+            table: table.clone(),
+            columns: columns.clone(),
+            start: *start,
+            len: *len,
+            view: if view.is_null() { vec![] } else { json(view) },
+            compression: compression.clone(),
+        }),
+        Request::TableClose { table } => Call::TableClose(pb::TableClose { table: table.clone() }),
     };
     pb::Request { caller: Some(pb::Caller { by: caller.by.clone(), via: caller.via.clone() }), call: Some(call) }
 }
@@ -241,6 +253,19 @@ pub fn decode_request(message: pb::Request) -> Result<(Caller, Request), WireErr
             method: a.method,
             body: if a.body.is_empty() { serde_json::Value::Null } else { from_json(&a.body)? },
         },
+        Call::TableOpen(t) => Request::TableOpen {
+            path: t.path,
+            steps: if t.steps.is_empty() { serde_json::Value::Null } else { from_json(&t.steps)? },
+        },
+        Call::TableRange(t) => Request::TableRange {
+            table: t.table,
+            columns: t.columns,
+            start: t.start,
+            len: t.len,
+            view: if t.view.is_empty() { serde_json::Value::Null } else { from_json(&t.view)? },
+            compression: t.compression,
+        },
+        Call::TableClose(t) => Request::TableClose { table: t.table },
     };
     Ok((caller, request))
 }
@@ -331,6 +356,13 @@ pub fn encode_answer(answer: &Result<Answer, RuntimeError>) -> pb::Answer {
             let region = pb::Region { start: start.clone(), size: size.clone() };
             A::Region(chunk::array("range", 0, dtype, size, Some(region), 0, data, compression, true))
         }
+        Ok(Answer::Table { info }) => A::Table(json(info)),
+        Ok(Answer::Rows { rows }) => {
+            let compression = chunk::Compression::parse(&rows.compression).unwrap_or(chunk::Compression::None);
+            let mut c = chunk::table("rows", 0, &rows.ipc, compression, true);
+            c.region = Some(pb::Region { start: vec![rows.start], size: vec![rows.total] });
+            A::Rows(c)
+        }
     };
     pb::Answer { answer: Some(a) }
 }
@@ -387,6 +419,19 @@ pub fn decode_answer(message: pb::Answer) -> Result<Result<Answer, RuntimeError>
             let data = chunk::bytes(&c)?;
             let region = c.region.unwrap_or_default();
             Answer::Region { dtype: c.dtype, start: region.start, size: region.size, data, compression: c.compression }
+        }
+        A::Table(b) => Answer::Table { info: from_json(&b)? },
+        A::Rows(c) => {
+            let ipc = chunk::bytes(&c)?;
+            let region = c.region.unwrap_or_default();
+            Answer::Rows {
+                rows: kitchen_client::TableRows {
+                    start: region.start.first().copied().unwrap_or(0),
+                    total: region.size.first().copied().unwrap_or(0),
+                    ipc,
+                    compression: c.compression,
+                },
+            }
         }
     }))
 }
