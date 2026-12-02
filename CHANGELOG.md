@@ -36,6 +36,9 @@ All notable changes to kitchen are written here. The format follows
 - **Decorated operations are nodes** (kitchen-editor): with the app's `kitchen_scripts::Options`,
   a script whose function carries `@<app>.op` is a pipeline node (its ports from the signature)
   without a `kitchen: node` header line, so "Add to pipeline" works on it.
+- **`CodeWorkspace::set_async_runner`** (kitchen-editor): a run awaited on the UI thread, given the
+  script's text (a page whose scripts run on its server); **`open_path`** opens a script by path
+  (an app's "Open in Code").
 - **ParamEditor** (kitchen-ui): numbers one level down (a script's `params`) are fields too
   (`params/limit`).
 

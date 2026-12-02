@@ -33,7 +33,7 @@ use crate::complete::{self, Vocabulary};
 use crate::external::{self, ExternalEditor, FileChange, Watched};
 use crate::header::Port;
 use crate::keys::{self, OpenExternal, RunScript, SaveScript, ToggleChanges, with_key};
-use crate::run::{RunOutput, Runner, default_runner};
+use crate::run::{AsyncRunner, RunOutput, Runner, default_runner};
 use crate::script::Script;
 use crate::store::{FileStore, ScriptStore};
 
@@ -82,6 +82,8 @@ pub struct CodeWorkspace {
     ops: Option<kitchen_scripts::Options>,
     port_types: Vec<String>,
     runner: Runner,
+    /// Runs instead of `runner` when set (a page whose scripts run on its server).
+    async_runner: Option<AsyncRunner>,
     context: ContextFn,
     scripts: Vec<Script>,
     selected: Option<usize>,
@@ -171,6 +173,7 @@ impl CodeWorkspace {
             ops,
             port_types,
             runner: default_runner(),
+            async_runner: None,
             context: Rc::new(context),
             scripts: Vec::new(),
             selected: None,
@@ -219,6 +222,12 @@ impl CodeWorkspace {
         self.runner = runner;
     }
 
+    /// Runs scripts with `runner`, awaited on the UI thread (a page's link to its server), instead
+    /// of a runner off it.
+    pub fn set_async_runner(&mut self, runner: AsyncRunner) {
+        self.async_runner = Some(runner);
+    }
+
     /// The scripts found.
     pub fn scripts(&self) -> &[Script] {
         &self.scripts
@@ -259,6 +268,19 @@ impl CodeWorkspace {
         self.scripts = scripts;
         cx.emit(CodeEvent::ScriptsChanged);
         cx.notify();
+    }
+
+    /// Opens the script at `path` (read again first, so a new one is found); `false` when it is
+    /// not one of the workspace's.
+    pub fn open_path(&mut self, path: &std::path::Path, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        self.rescan(cx);
+        match self.scripts.iter().position(|s| s.path == path) {
+            Some(i) => {
+                self.select(i, window, cx);
+                true
+            }
+            None => false,
+        }
     }
 
     /// Opens script `i` in the editor.
@@ -497,9 +519,16 @@ impl CodeWorkspace {
         self.message = None;
         let input = json!({ "args": args, "context": (self.context)(cx) });
         let runner = self.runner.clone();
+        let pending = self
+            .async_runner
+            .as_ref()
+            .map(|r| r(&script, self.store.read(&script.path).unwrap_or_default(), input.clone()));
         let (s2, i2) = (script.clone(), input.clone());
         cx.spawn(async move |this, cx| {
-            let out = cx.background_executor().spawn(async move { runner(&s2, &i2) }).await;
+            let out = match pending {
+                Some(run) => run.await,
+                None => cx.background_executor().spawn(async move { runner(&s2, &i2) }).await,
+            };
             let cancelled = job.cancelled();
             drop(job);
             let _ = this.update(cx, |w, cx| {

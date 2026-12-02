@@ -36,7 +36,7 @@ pub use changes::{ChangeBase, ChangeTracking};
 pub use complete::{Entry, EntryKind, Vocabulary};
 pub use external::ExternalEditor;
 pub use header::{Port, ScriptMeta};
-pub use run::{RunOutput, Runner, default_runner, script_errors};
+pub use run::{AsyncRunner, RunOutput, Runner, default_runner, script_errors};
 pub use script::Script;
 pub use store::{FileStore, MemoryStore, ScriptStore};
 pub use workspace::{CodeEvent, CodeWorkspace, ContextFn, NodeSpec};
