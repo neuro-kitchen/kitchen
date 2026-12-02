@@ -19,10 +19,14 @@ default = []
 # exists only off wasm and the feature does nothing there.
 polars = ["dep:polars", "dep:polars-arrow", "arrow/ffi"]
 
+# JSON Schemas of the steps, for documents that keep them
+schema = ["dep:schemars"]
+
 [dependencies]
 arrow.workspace = true
 parquet.workspace = true
 bytes.workspace = true
+schemars = { workspace = true, optional = true }
 serde.workspace = true
 thiserror.workspace = true
 

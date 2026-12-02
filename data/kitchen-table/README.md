@@ -29,6 +29,18 @@ sides); text becomes Polars' string views over the same bytes (one 16-byte view 
 built). Polars does not build for wasm32 (`polars-core` → `polars-async` → tokio → mio), so the
 dependency exists only off wasm and the feature does nothing there.
 
+### Steps and engines
+
+`Step` is a table change written as data (filter, sort, derive, group by and the rest), so a session
+or a pipeline can keep it. `Engine` runs steps: `ArrowEngine` everywhere, `PolarsEngine` with the
+feature `polars`. `Table::apply` uses `default_engine()`. Every step gives a new table; its input is
+left as it was. The test `engines_agree` holds the engines to the same answers.
+
+### Summaries
+
+`Table::summary` (or `summary_of` for some columns) gives each column's shape for a table header:
+counts, missing, range, a histogram or the commonest labels (`SummarySpec` sets the bins).
+
 ## Parquet codecs
 
 | Target | Codecs |

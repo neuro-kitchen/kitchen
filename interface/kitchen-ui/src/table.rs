@@ -1613,6 +1613,33 @@ impl TableData {
         Self::new(name, columns)
     }
 
+    /// Summaries computed by kitchen-table, for [`TableView::set_summaries`].
+    pub fn summaries_of(summaries: Vec<kitchen_table::ColumnSummary>) -> Vec<ColumnSummary> {
+        use kitchen_table::ColumnShape;
+        summaries
+            .into_iter()
+            .map(|s| ColumnSummary {
+                rows: s.rows,
+                missing: s.missing,
+                unique: s.unique,
+                shape: match s.shape {
+                    ColumnShape::Histogram { min, max, counts } => Shape::Histogram { min, max, counts },
+                    ColumnShape::Top { values, other, others } => Shape::Top {
+                        values: values.into_iter().map(|(v, n)| (SharedString::from(v), n)).collect(),
+                        other,
+                        others,
+                    },
+                    ColumnShape::Distinct => Shape::Distinct,
+                },
+            })
+            .collect()
+    }
+
+    /// The widget's summary settings as kitchen-table's.
+    pub fn summary_spec(spec: &TableSpec) -> kitchen_table::SummarySpec {
+        kitchen_table::SummarySpec { bins: spec.bins, top_values: spec.top_values, many_unique: spec.many_unique }
+    }
+
     /// Each column's role tag for [`TableView::set_roles`] (`Measure`, `Group`, `Id`, `Other`).
     pub fn roles_of(table: &kitchen_table::Table) -> Vec<Option<SharedString>> {
         use kitchen_table::Role;
@@ -1648,6 +1675,10 @@ mod tests {
         .unwrap();
         let d = TableData::from_table("units", &t);
         assert_eq!(d.rows(), 2);
+        // kitchen-table's summary is the widget's
+        let spec = TableSpec::default();
+        let theirs = t.summary(&TableData::summary_spec(&spec)).unwrap();
+        assert_eq!(TableData::summaries_of(theirs), summarize(&d, &spec));
         assert_eq!(d.columns[0].values, Values::Text(vec![Some("good".into()), None]));
         assert_eq!(d.columns[1].values, Values::Number(vec![Some(4.0), None]));
         assert_eq!(d.columns[1].unit.as_ref().map(|u| u.as_ref()), Some("Hz"));

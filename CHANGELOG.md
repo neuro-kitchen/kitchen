@@ -10,6 +10,9 @@ All notable changes to kitchen are written here. The format follows
 
 ### Added
 
+- **Table steps and engines** (`kitchen-table`): `Step` (a table change as data) and the `Engine`
+  trait, with an Arrow engine on every target and a Polars one natively (feature `polars`);
+  column summaries with histograms (`Table::summary`); feature `schema` for JSON Schemas.
 - **The shared start page** (`kitchen-web` `web/start/`): the app's mark and name, then Drawing,
   Threads, Compute and the app's download with its progress, for every app's web build. The app
   gives `app.json` (name, mark, colours, font, its files); the download starts at once and the

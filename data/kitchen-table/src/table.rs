@@ -419,10 +419,11 @@ impl Table {
         self.column(column).is_ok_and(|c| c.data_type().is_numeric())
     }
 
-    /// A column as numbers (`None`: missing, or not a finite number). Text is not numeric.
+    /// A column as numbers (`None`: missing, or not a finite number); yes or no as 1 or 0. Text is
+    /// not numeric.
     pub fn values(&self, column: &str) -> TableResult<Vec<Option<f64>>> {
         let c = self.column(column)?;
-        if !c.data_type().is_numeric() {
+        if !c.data_type().is_numeric() && *c.data_type() != DataType::Boolean {
             return Err(TableError::NotNumeric { column: column.to_string(), ty: c.data_type().to_string() });
         }
         let f = cast(c, &DataType::Float64)?;
