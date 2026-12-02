@@ -11,6 +11,7 @@
 //!   opening or the last commit, toggled on and off.
 //! - [`complete`]: completions and hover help from the app's [`Vocabulary`] and the script's own
 //!   names.
+//! - [`console`]: the Console: cells tried on the app's tables, and the variables.
 //! - [`external`]: the script in an external editor (VS Code, Zed, PyCharm…), and the file
 //!   followed while it is edited there.
 //! - [`keys`]: the workspace's own keys (`[code]` in `keybindings.toml`), bound only over it.
@@ -24,6 +25,7 @@ extern crate gpui_kit as gpui;
 
 pub mod changes;
 pub mod complete;
+pub mod console;
 pub mod external;
 pub mod header;
 pub mod keys;
@@ -37,6 +39,9 @@ pub mod workspace;
 
 pub use changes::{ChangeBase, ChangeTracking};
 pub use complete::{Entry, EntryKind, Vocabulary};
+pub use console::{ConsoleHost, ConsoleView};
+/// What a Console host speaks.
+pub use kitchen_scripts::{ColumnFile, Sent, Variable, Variables};
 pub use external::ExternalEditor;
 pub use header::{Port, ScriptMeta};
 pub use run::{AsyncRunner, RunOutput, Runner, default_runner, script_errors};

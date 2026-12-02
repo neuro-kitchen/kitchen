@@ -11,7 +11,9 @@ Request: ``{"script": path, "dir": folder}``; the folder holds ``request.json``:
 
 Arrays are mapped from the files without a copy (``/dev/shm``). The function is called as
 ``fn(**inputs, **params[, tile=piece])``; with one output it returns the value, with several a dict
-by output name. Arrays are written ``<name>.out.npy``, tables ``.csv``, anything else ``.json``.
+by output name. A table comes as CSV, or as
+mapped columns (``kitchen_tables``). Arrays are written ``<name>.out.npy``, tables ``.csv`` (``.arrow`` when
+the request says ``"tables": "arrow"``), anything else ``.json``.
 Answer: ``{"ok": true, "outputs": {"image": {"file": "image.out.npy", "format": "npy"}}}`` or
 ``{"ok": false, "error": "<traceback>"}``. A changed script is reloaded; its ``init()`` runs once
 per version.
@@ -25,6 +27,7 @@ import traceback
 
 import kitchen_pipeline as kp
 import kitchen_runtime as rt
+import kitchen_tables as kt
 
 try:
     import numpy as np
@@ -39,6 +42,9 @@ def read_input(folder, spec):
     fmt = spec["format"]
     if fmt == "npy":
         return np.load(path, mmap_mode="r")
+    if fmt == "columns":
+        with open(path) as f:
+            return kt.read_columns(os.path.splitext(spec["file"])[0], json.load(f))
     if fmt == "csv":
         for lib in ("polars", "pandas"):
             try:
@@ -52,25 +58,14 @@ def read_input(folder, spec):
         return json.load(f)
 
 
-def write_output(folder, name, value):
-    if np is not None and (isinstance(value, np.ndarray) or hasattr(value, "__array__")) and not hasattr(value, "to_csv") and not hasattr(value, "write_csv"):
+def write_output(folder, name, value, arrow):
+    if np is not None and (isinstance(value, np.ndarray) or hasattr(value, "__array__")) and not kt.is_table(value):
         file = name + ".out.npy"
         np.save(os.path.join(folder, file), np.ascontiguousarray(np.asarray(value)))
         return {"file": file, "format": "npy"}
-    file = name + ".out.csv"
-    path = os.path.join(folder, file)
-    if hasattr(value, "write_csv"):  # polars
-        value.write_csv(path)
-        return {"file": file, "format": "csv"}
-    if hasattr(value, "to_csv"):  # pandas
-        value.to_csv(path, index=False)
-        return {"file": file, "format": "csv"}
-    if isinstance(value, list) and value and all(isinstance(r, dict) for r in value):
-        with open(path, "w", newline="") as f:
-            w = csv.DictWriter(f, fieldnames=list(dict.fromkeys(k for r in value for k in r)))
-            w.writeheader()
-            w.writerows(value)
-        return {"file": file, "format": "csv"}
+    if kt.is_table(value):
+        file = os.path.basename(kt.write_table(value, os.path.join(folder, name + ".out"), arrow))
+        return {"file": file, "format": file.rsplit(".", 1)[1]}
     file = name + ".out.json"
     with open(os.path.join(folder, file), "w") as f:
         json.dump(value, f, default=float)
@@ -109,7 +104,8 @@ def call(req):
     missing = [n for n in names if n not in result]
     if missing:
         raise KeyError(f"no result for {', '.join(missing)}")
-    return {n: write_output(folder, n, result[n]) for n in names}
+    arrow = r.get("tables") == "arrow"  # the app reads Arrow files too
+    return {n: write_output(folder, n, result[n], arrow) for n in names}
 
 
 def main():

@@ -133,6 +133,9 @@ pub struct CodeWorkspace {
     files_drag: Option<(f32, f32)>,
     /// Folders folded in the scripts list.
     folded: std::collections::BTreeSet<PathBuf>,
+    /// The Console under the editor, when the app has one; whether it shows.
+    repl: Option<Entity<crate::console::ConsoleView>>,
+    repl_open: bool,
     /// Each script's state in git (modified, new), read on every rescan.
     git: std::collections::HashMap<PathBuf, GitMark>,
 }
@@ -214,6 +217,8 @@ impl CodeWorkspace {
             files_w: 248.,
             files_drag: None,
             folded: Default::default(),
+            repl: None,
+            repl_open: false,
             git: Default::default(),
         };
         ws._watch = watch.then(|| {
@@ -231,6 +236,12 @@ impl CodeWorkspace {
             ws.select(0, window, cx);
         }
         ws
+    }
+
+    /// Shows `console` under the editor (its button is in the tab bar).
+    pub fn set_console(&mut self, console: Entity<crate::console::ConsoleView>) {
+        self.repl = Some(console);
+        self.repl_open = true;
     }
 
     /// Runs scripts with `runner` instead of the default.
@@ -949,6 +960,18 @@ impl Render for CodeWorkspace {
                         )
                     })
             })
+            .children(self.repl.is_some().then(|| {
+                Button::new("code-toggle-console")
+                    .ghost()
+                    .xsmall()
+                    .label("Console")
+                    .selected(self.repl_open)
+                    .tooltip("Show or hide the Console")
+                    .on_click(cx.listener(|w, _, _, cx| {
+                        w.repl_open = !w.repl_open;
+                        cx.notify();
+                    }))
+            }))
             .child(
                 Button::new("code-toggle-output")
                     .ghost()
@@ -1185,7 +1208,10 @@ impl Render for CodeWorkspace {
                     .child(tab_bar)
                     .children(conflict)
                     .child(body)
-                    .children(console),
+                    .children(console)
+                    .children(self.repl.as_ref().filter(|_| self.repl_open).map(|c| {
+                        div().flex_none().h(px(320.)).w_full().border_t_1().border_color(color::border()).child(c.clone())
+                    })),
             )
             .children(files_right)
     }

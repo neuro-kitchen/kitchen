@@ -93,8 +93,8 @@ pub fn run(inputs: &Inputs, params: &Params) -> Result<Array, String> {
 }
 ```
 
-Compiled once per version around the std-only harness (`Array`, `Inputs`, `Params`, `.npy` in and
-out). The same header lines work in a Python file without decorators (`def run(...)`), and
+Compiled once per version around the std-only harness (`Array`, `Table`, `Inputs`, `Params`; `.npy`
+in and out, tables as mapped columns in and CSV out). The same header lines work in a Python file without decorators (`def run(...)`), and
 kitchen-editor's `kitchen: node = in a:image; out b:mask` line is read too.
 
 ## Read, check, confirm, run
