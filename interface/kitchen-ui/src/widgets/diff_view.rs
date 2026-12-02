@@ -10,7 +10,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Textarea, TextareaState};
 use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{Icon, Selectable as _, Sizable as _, h_flex, v_flex};
+use gpui_kit::component::{Icon, Selectable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, ClipboardItem, Context, Entity, EventEmitter, FontWeight, HighlightStyle, Hsla,
@@ -23,7 +23,6 @@ use crate::diff::{
     ARRAY_SUMMARY, CONTEXT, Diff, DiffComment, DiffLine, DiffLineAnchor, LineKind, SnapshotRef, SplitRow,
 };
 use crate::theme::{self, color, fonts};
-use crate::widgets::icon_button;
 
 /// Display row threshold above which plain diffs switch to [`uniform_list`] virtualization.
 const VIRTUALIZE_THRESHOLD: usize = 200;
@@ -31,8 +30,8 @@ const VIRTUALIZE_THRESHOLD: usize = 200;
 /// Fixed row height (px) in virtualized mode (`>= 24px` WCAG pointer target).
 const VIRTUAL_ROW_H: f32 = theme::TARGET_MIN;
 
-/// Fixed row height (px) in virtualized mode when hunk review buttons are shown.
-const VIRTUAL_REVIEW_ROW_H: f32 = theme::TARGET_MIN + theme::XS;
+/// Fixed row height (px) in virtualized mode when default-sized hunk review buttons are shown.
+const VIRTUAL_REVIEW_ROW_H: f32 = theme::TARGET_MIN + theme::MD;
 
 /// Layout mode of [`DiffView`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -468,30 +467,37 @@ impl DiffView {
     fn header(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let (added, removed) = (self.diff.added(), self.diff.removed());
         let unified = self.diff.unified();
-        let copy = icon_button(SharedString::from(format!("{}-copy", self.id)), IconName::Copy, "Copy the diff")
+        let copy = Button::new(SharedString::from(format!("{}-copy", self.id)))
+            .ghost()
+            .min_h(px(theme::TARGET_MIN))
+            .min_w(px(theme::TARGET_MIN))
+            .icon(IconName::Copy)
+            .tooltip("Copy the diff")
             .on_click(move |_, _, cx| {
                 cx.write_to_clipboard(ClipboardItem::new_string(unified.clone()));
             });
         let all_open = self.expanded.len() == self.diff.gaps().len();
         let gaps = self.diff.gaps().len();
-        let unfold = icon_button(
-            SharedString::from(format!("{}-unfold", self.id)),
-            if all_open { IconName::ChevronUp } else { IconName::ChevronsUpDown },
-            if all_open { "Fold the unchanged lines" } else { "Show every line" },
-        )
-        .on_click(cx.listener(move |this, _, _, cx| {
-            if this.expanded.len() == gaps {
-                this.expanded.clear();
-            } else {
-                this.expanded = (0..gaps).collect();
-            }
-            cx.notify();
-        }));
+        let unfold = Button::new(SharedString::from(format!("{}-unfold", self.id)))
+            .ghost()
+            .min_h(px(theme::TARGET_MIN))
+            .min_w(px(theme::TARGET_MIN))
+            .icon(if all_open { IconName::ChevronUp } else { IconName::ChevronsUpDown })
+            .tooltip(if all_open { "Fold the unchanged lines" } else { "Show every line" })
+            .on_click(cx.listener(move |this, _, _, cx| {
+                if this.expanded.len() == gaps {
+                    this.expanded.clear();
+                } else {
+                    this.expanded = (0..gaps).collect();
+                }
+                cx.notify();
+            }));
         let is_split = self.mode == DiffMode::Split;
         let next_mode = if is_split { DiffMode::Unified } else { DiffMode::Split };
         let mode_toggle = Button::new(SharedString::from(format!("{}-mode-toggle", self.id)))
-            .small()
             .ghost()
+            .min_h(px(theme::TARGET_MIN))
+            .min_w(px(theme::TARGET_MIN))
             .icon(IconName::Split)
             .label("Split")
             .selected(is_split)
@@ -499,7 +505,7 @@ impl DiffView {
             .on_click(cx.listener(move |this, _, _, cx| this.set_mode(next_mode, cx)));
         h_flex()
             .w_full()
-            .min_h(px(theme::TARGET_MIN + theme::SM))
+            .min_h(px(theme::TARGET_MIN + theme::MD))
             .gap(px(theme::SM))
             .px(px(theme::SM))
             .py(px(theme::XS))
@@ -532,6 +538,7 @@ impl DiffView {
                 .id(SharedString::from(format!("{}-snapshot-{i}", self.id)))
                 .flex_none()
                 .min_h(px(theme::TARGET_MIN))
+                .min_w(px(theme::TARGET_MIN))
                 .px(px(theme::SM))
                 .gap(px(theme::XS))
                 .rounded(px(theme::RADIUS_SM))
@@ -569,7 +576,7 @@ impl DiffView {
             h_flex()
                 .w_full()
                 .flex_wrap()
-                .gap(px(theme::XS))
+                .gap(px(theme::SM))
                 .px(px(theme::SM))
                 .py(px(theme::XS))
                 .bg(color::panel())
@@ -594,7 +601,8 @@ impl DiffView {
         let decided = self.decisions.get(i).copied().flatten();
         let review = self.reviewable.then(|| {
             let accept = Button::new(SharedString::from(format!("{}-accept-{i}", self.id)))
-                .small()
+                .min_h(px(theme::TARGET_MIN))
+                .min_w(px(theme::TARGET_MIN))
                 .icon(IconName::Check)
                 .label("Accept")
                 .when(decided == Some(true), |b| b.primary())
@@ -603,7 +611,8 @@ impl DiffView {
                 .tooltip("Keep this change")
                 .on_click(cx.listener(move |this, _, _, cx| this.decide(i, true, cx)));
             let reject = Button::new(SharedString::from(format!("{}-reject-{i}", self.id)))
-                .small()
+                .min_h(px(theme::TARGET_MIN))
+                .min_w(px(theme::TARGET_MIN))
                 .icon(IconName::Close)
                 .label("Reject")
                 .when(decided == Some(false), |b| b.danger())
@@ -611,16 +620,27 @@ impl DiffView {
                 .selected(decided == Some(false))
                 .tooltip("Drop this change")
                 .on_click(cx.listener(move |this, _, _, cx| this.decide(i, false, cx)));
-            h_flex().gap(px(theme::XS)).child(accept).child(reject)
+            h_flex().gap(px(theme::SM)).child(accept).child(reject)
         });
         let status = decided.map(|a| {
-            let (text, c) = if a { ("Accepted", color::success()) } else { ("Rejected", color::danger()) };
-            div().text_xs().font_weight(FontWeight::SEMIBOLD).text_color(c).child(text)
+            let (icon, text, c) = if a {
+                (IconName::Check, "Accepted", color::success())
+            } else {
+                (IconName::Close, "Rejected", color::danger())
+            };
+            h_flex()
+                .gap(px(theme::XS))
+                .text_xs()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(c)
+                .child(Icon::new(icon).size(px(12.)))
+                .child(text)
         });
+        let min_row_h = if self.reviewable { theme::TARGET_MIN + theme::MD } else { theme::TARGET_MIN + theme::XS };
         h_flex()
             .w_full()
             .when_some(fixed_h, |d, fh| d.h(px(fh)).flex_none().overflow_hidden())
-            .when(fixed_h.is_none(), |d| d.min_h(px(theme::TARGET_MIN + theme::XS)))
+            .when(fixed_h.is_none(), |d| d.min_h(px(min_row_h)).py(px(theme::XS)))
             .gap(px(theme::SM))
             .px(px(theme::SM))
             .bg(color::raised())
@@ -848,16 +868,18 @@ impl DiffView {
             let cid_click = comment.id.clone();
             let act_click = action_id.to_string();
             Button::new(SharedString::from(format!("{}-comment-action-{}-{action_id}", self.id, comment.id)))
-                .small()
                 .outline()
+                .min_h(px(theme::TARGET_MIN))
+                .min_w(px(theme::TARGET_MIN))
                 .label(label.clone())
                 .on_click(cx.listener(move |_, _, _, cx| {
                     cx.emit(DiffEvent::CommentAction { id: cid_click.clone(), action: act_click.clone() });
                 }))
         });
         let resolve_btn = Button::new(SharedString::from(format!("{}-comment-resolve-{}", self.id, comment.id)))
-            .small()
             .ghost()
+            .min_h(px(theme::TARGET_MIN))
+            .min_w(px(theme::TARGET_MIN))
             .icon(if resolved { IconName::Undo2 } else { IconName::Check })
             .label(if resolved { "Reopen" } else { "Resolve" })
             .on_click(cx.listener(move |this, _, _, cx| this.toggle_comment_resolved(&cid, cx)));
@@ -948,14 +970,16 @@ impl DiffView {
             None => "Comment".to_string(),
         };
         let submit = Button::new(SharedString::from(format!("{}-draft-submit", self.id)))
-            .small()
             .primary()
+            .min_h(px(theme::TARGET_MIN))
+            .min_w(px(theme::TARGET_MIN))
             .icon(IconName::Check)
             .label("Comment")
             .on_click(cx.listener(|this, _, _, cx| this.submit_draft(cx)));
         let cancel = Button::new(SharedString::from(format!("{}-draft-cancel", self.id)))
-            .small()
             .outline()
+            .min_h(px(theme::TARGET_MIN))
+            .min_w(px(theme::TARGET_MIN))
             .label("Cancel")
             .on_click(cx.listener(|this, _, _, cx| this.cancel_draft(cx)));
         Some(

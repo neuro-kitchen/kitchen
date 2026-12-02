@@ -179,6 +179,21 @@ pub struct DiffComment {
     pub badge: Option<String>,
 }
 
+/// Self-contained diff context around a commented line, pairing its coordinates and enclosing
+/// hunk header with a local unified-diff snippet so an agent can act on the comment without the
+/// whole file diff.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CommentContextSnippet {
+    /// Unified-diff header (`@@ -old,len +new,len @@`) of the hunk containing [`Self::anchor`], if
+    /// the line falls inside a hunk.
+    pub hunk_header: Option<String>,
+    /// Coordinates of the target line in [`Diff::lines`].
+    pub anchor: DiffLineAnchor,
+    /// Unified-diff lines (` `, `-`, `+`, or `~` for JSON summaries) within `radius` lines around
+    /// [`DiffLineAnchor::line_index`].
+    pub snippet_unified: String,
+}
+
 /// A snapshot offered in [`crate::widgets::DiffView`]'s timeline selector.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SnapshotRef {
@@ -294,6 +309,22 @@ impl Diff {
         self.lines.get(line_index).map(|l| l.anchor(line_index))
     }
 
+    /// Extracts a self-contained [`CommentContextSnippet`] around `line_index` covering up to
+    /// `radius` neighbouring lines in [`Diff::lines`] on each side, plus the enclosing
+    /// [`Hunk::header`] when `line_index` lies inside a hunk. Returns `None` when `line_index` is
+    /// out of bounds.
+    pub fn context_snippet(&self, line_index: usize, radius: usize) -> Option<CommentContextSnippet> {
+        let anchor = self.anchor(line_index)?;
+        let hunk_header = self.hunks.iter().find(|h| h.lines.contains(&line_index)).map(Hunk::header);
+        let start = line_index.saturating_sub(radius);
+        let end = line_index.saturating_add(radius).saturating_add(1).min(self.lines.len());
+        let mut snippet_unified = String::new();
+        for l in &self.lines[start..end] {
+            push_unified_line(&mut snippet_unified, l);
+        }
+        Some(CommentContextSnippet { hunk_header, anchor, snippet_unified })
+    }
+
     /// Side-by-side rows for `hunk_index`, pairing consecutive [`LineKind::Removed`] and
     /// [`LineKind::Added`] runs next to each other. Empty when `hunk_index` is out of bounds.
     pub fn split_rows(&self, hunk_index: usize) -> Vec<SplitRow> {
@@ -378,14 +409,7 @@ impl Diff {
             out.push_str(&h.header());
             out.push('\n');
             for l in &self.lines[h.lines.clone()] {
-                out.push(match l.kind {
-                    LineKind::Context => ' ',
-                    LineKind::Added => '+',
-                    LineKind::Removed => '-',
-                    LineKind::Summary => '~',
-                });
-                out.push_str(&l.text);
-                out.push('\n');
+                push_unified_line(&mut out, l);
             }
         }
         out
@@ -416,6 +440,17 @@ impl Diff {
         }
         Some(s)
     }
+}
+
+fn push_unified_line(out: &mut String, l: &DiffLine) {
+    out.push(match l.kind {
+        LineKind::Context => ' ',
+        LineKind::Added => '+',
+        LineKind::Removed => '-',
+        LineKind::Summary => '~',
+    });
+    out.push_str(&l.text);
+    out.push('\n');
 }
 
 /// Every line of both sides in order, from the line ops of `a` and `b`.
@@ -994,5 +1029,42 @@ fn alpha() -> i32 {
         let snap = SnapshotRef { id: "turn-1".into(), label: "Agent Turn 1".into(), summary: Some("+2 −1".into()) };
         let snap_json = serde_json::to_string(&snap).unwrap();
         assert_eq!(serde_json::from_str::<SnapshotRef>(&snap_json).unwrap(), snap);
+    }
+
+    #[test]
+    fn context_snippet_packages_hunk_header_anchor_and_local_window() {
+        let old: String = (1..=12).map(|i| format!("line {i}\n")).collect();
+        let new = old.replace("line 5\n", "line five\n");
+        let d = Diff::text(&old, &new, 2);
+
+        let inside = d.context_snippet(5, 2).expect("added line inside hunk");
+        assert_eq!(
+            inside,
+            CommentContextSnippet {
+                hunk_header: Some("@@ -3,5 +3,5 @@".into()),
+                anchor: DiffLineAnchor { line_index: 5, old_line: None, new_line: Some(5) },
+                snippet_unified: " line 4\n-line 5\n+line five\n line 6\n line 7\n".into(),
+            }
+        );
+        let encoded = serde_json::to_string(&inside).unwrap();
+        assert_eq!(serde_json::from_str::<CommentContextSnippet>(&encoded).unwrap(), inside);
+
+        let outside = d.context_snippet(11, 1).expect("context line outside hunk");
+        assert_eq!(
+            outside,
+            CommentContextSnippet {
+                hunk_header: None,
+                anchor: DiffLineAnchor { line_index: 11, old_line: Some(11), new_line: Some(11) },
+                snippet_unified: " line 10\n line 11\n line 12\n".into(),
+            }
+        );
+
+        let clamped_start = d.context_snippet(0, 2).expect("clamped at start of diff");
+        assert_eq!(clamped_start.hunk_header, None);
+        assert_eq!(clamped_start.snippet_unified, " line 1\n line 2\n line 3\n");
+
+        let full = d.context_snippet(5, usize::MAX).expect("saturating radius");
+        assert_eq!(full.snippet_unified.lines().count(), d.lines.len());
+        assert_eq!(d.context_snippet(99, 2), None);
     }
 }

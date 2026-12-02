@@ -24,8 +24,9 @@ All notable changes to kitchen are written here. The format follows
   dsp-kitchen's sorters and lucem's plugins.
 - **DiffView** (kitchen-ui): split (side-by-side) mode, word-level spans on changed lines, the
   Patience algorithm for code (`Diff::code`, `DiffAlgorithm`), a snapshot timeline
-  (`SnapshotRef`), and review comments on lines (`DiffComment`, `DiffLineAnchor`); gallery page
-  and tests.
+  (`SnapshotRef`), review comments on lines (`DiffComment`, `DiffLineAnchor`) with self-contained
+  comment context windows (`CommentContextSnippet`, `Diff::context_snippet`), and 24 px touch
+  targets with icon+text hunk decision marks; gallery page and tests.
 - **Recipes** (kitchen-pipeline): `RecipeEntry` gains `version` and `labels` (shown as `v1` and
   chips; `RecipeEntry::new`, `.version()`, `.labels()`); a card drags onto the canvas;
   `PipelineHost::recipes_place` shows where the person's library is.
