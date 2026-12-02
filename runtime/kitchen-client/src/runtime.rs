@@ -18,6 +18,12 @@ pub trait Runtime: Send + Sync {
     /// Answers `request` made by `caller`.
     fn call(&self, caller: &Caller, request: Request) -> Reply<Answer>;
 
+    /// Answers `request` of a paired client (what a server calls): its files stay in the runtime's
+    /// folder ([`crate::for_clients`]). A runtime that wraps another passes this on to it.
+    fn call_from_client(&self, caller: &Caller, request: Request) -> Reply<Answer> {
+        self.call(caller, request)
+    }
+
     /// Every type.
     fn types(&self, caller: &Caller) -> Reply<Vec<TypeDescription>> {
         match self.call(caller, Request::Types)? {

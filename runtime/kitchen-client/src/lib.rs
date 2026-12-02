@@ -9,6 +9,8 @@
 
 pub mod calls;
 #[cfg(not(target_family = "wasm"))]
+mod clients;
+#[cfg(not(target_family = "wasm"))]
 pub mod local;
 pub mod runtime;
 pub mod tables;
@@ -18,6 +20,8 @@ pub use calls::{
     Target,
 };
 #[cfg(not(target_family = "wasm"))]
-pub use local::{Cancel, Job, Local, MAX_REGION_BYTES, Produced, Runner, inside};
+pub use clients::{for_clients, inside, new_for_clients};
+#[cfg(not(target_family = "wasm"))]
+pub use local::{Cancel, Job, Local, MAX_REGION_BYTES, Produced, Runner};
 pub use runtime::{Reply, Runtime};
 pub use tables::{TableColumn, TableInfo, TableRows};

@@ -97,6 +97,9 @@ fn a_table_is_read_by_rows_over_webtransport() {
     // A file outside the folder; a table nobody opened
     assert!(matches!(remote.open_table(&me, "../x.csv", serde_json::Value::Null), Err(RuntimeError::Forbidden(_))));
     assert!(matches!(remote.table_rows(&me, "t9", &[], 0, 1, serde_json::Value::Null), Err(RuntimeError::NotFound(_))));
+    // The server's keys, and an export over a file that is there
+    let hidden = remote.open_table(&me, ".garnish/authority/ca.key.pem", serde_json::Value::Null);
+    assert!(matches!(hidden, Err(RuntimeError::Forbidden(_))));
     remote.close_table(&me, "t1").unwrap();
     let _ = std::fs::remove_dir_all(&dir);
 }

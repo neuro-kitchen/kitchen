@@ -445,7 +445,7 @@ pub(crate) async fn answer(state: &Arc<State>, peer: &Arc<Peer>, bytes: &[u8]) -
     let via = if caller.via.is_empty() { "remote".to_string() } else { caller.via };
     let caller = Caller::new(peer.name.clone(), via);
     let runtime = state.runtime.clone();
-    let result = tokio::task::spawn_blocking(move || runtime.call(&caller, request))
+    let result = tokio::task::spawn_blocking(move || runtime.call_from_client(&caller, request))
         .await
         .unwrap_or_else(|e| Err(RuntimeError::Io(format!("the call failed: {e}"))));
     kitchen_wire::encode_answer(&result)

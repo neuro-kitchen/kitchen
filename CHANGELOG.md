@@ -23,6 +23,12 @@ All notable changes to kitchen are written here. The format follows
   on a mapped table run in batches into a `step-<hash>` folder, reused, with the Arrow engine's answers.
   A `Table` reads a mapped column on first use (`is_loaded`, `in_batches`).
 
+### Security
+
+- A paired client names only files in the served folder: run sources, previews, exports, tables
+  (`Runtime::call_from_client`, `for_clients`). Hidden files (the server's keys, its store, scripts)
+  are refused, and an export makes a new file only. Before, a client with control could name any file.
+
 ### Changed
 
 - `Table::batch`, `to_batch` and `into_batch` return `TableResult<RecordBatch>`: a column may be read

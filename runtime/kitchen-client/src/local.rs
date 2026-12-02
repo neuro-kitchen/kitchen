@@ -27,6 +27,7 @@ use crate::calls::{
     Answer, Caller, OpsFilter, PreviewOutput, Request, ResultsFilter, RunState, RuntimeError, Source, SourceEntry,
     Target,
 };
+use crate::clients::inside;
 use crate::runtime::{Reply, Runtime};
 
 /// Stops a run from another thread, between pieces.
@@ -118,7 +119,13 @@ pub trait Runner: Send + Sync {
         Err(RuntimeError::Unsupported("this app does not preview".into()))
     }
 
-    /// Opens table `path` (inside the folder) with the app's `steps` (`table.open`).
+    /// Where the table named `path` in `table.open` is. Inside the folder, unless the app says
+    /// otherwise (names that are not files; a desktop app opening any file its user chose).
+    fn table_path(&self, folder: &Path, path: &str) -> Result<PathBuf, RuntimeError> {
+        inside(folder, Path::new(path))
+    }
+
+    /// Opens table `path` (as [`Self::table_path`] gave it) with the app's `steps` (`table.open`).
     fn table_open(&self, folder: &Path, path: &Path, steps: serde_json::Value) -> Result<crate::TableInfo, RuntimeError> {
         let _ = (folder, path, steps);
         Err(RuntimeError::Unsupported("this app does not open tables".into()))
@@ -153,23 +160,6 @@ pub trait Runner: Send + Sync {
         let _ = (folder, body);
         Err(RuntimeError::Unsupported(format!("this app has no call {method}")))
     }
-}
-
-/// `path` inside `folder`: a relative path without `..`, or an absolute one under it; anything
-/// else is refused (a caller reads only what the runtime's folder holds).
-pub fn inside(folder: &Path, path: &Path) -> Result<PathBuf, RuntimeError> {
-    use std::path::Component;
-    let refused = || RuntimeError::Forbidden(format!("{} is outside the runtime's folder", path.display()));
-    if path.components().any(|c| matches!(c, Component::ParentDir)) {
-        return Err(refused());
-    }
-    let full = if path.is_absolute() { path.to_path_buf() } else { folder.join(path) };
-    // A link inside the folder must not lead out of it
-    let full = full.canonicalize().unwrap_or(full);
-    if !full.starts_with(folder) {
-        return Err(refused());
-    }
-    Ok(full)
 }
 
 struct Entry {
@@ -495,6 +485,11 @@ fn execute(
 }
 
 impl Runtime for Local {
+    fn call_from_client(&self, caller: &Caller, request: Request) -> Reply<Answer> {
+        let request = crate::clients::confined(&self.folder, &self.app, request)?;
+        self.call(caller, request)
+    }
+
     fn call(&self, caller: &Caller, request: Request) -> Reply<Answer> {
         let io = |e: kitchen_store::StoreError| RuntimeError::Io(e.to_string());
         match request {
@@ -593,6 +588,16 @@ impl Runtime for Local {
                 Ok(Answer::Region { dtype, start, size, data, compression })
             }
             Request::ResultExport { id, path } => {
+                // A relative path is inside the runtime's folder (a page's, a server's)
+                let path = if path.is_relative() {
+                    let path = inside(&self.folder, &path)?;
+                    if let Some(dir) = path.parent() {
+                        std::fs::create_dir_all(dir).map_err(|e| RuntimeError::Io(format!("{}: {e}", dir.display())))?;
+                    }
+                    path
+                } else {
+                    path
+                };
                 self.store.export(&id, &path).map_err(io)?;
                 Ok(Answer::Done)
             }
@@ -634,7 +639,7 @@ impl Runtime for Local {
                 Ok(Answer::AppAnswer { body: self.runner.app_call(&self.folder, &method, body)? })
             }
             Request::TableOpen { path, steps } => {
-                let path = inside(&self.folder, Path::new(&path))?;
+                let path = self.runner.table_path(&self.folder, &path)?;
                 Ok(Answer::Table { info: self.runner.table_open(&self.folder, &path, steps)? })
             }
             Request::TableRange { table, columns, start, len, view, compression } => {
