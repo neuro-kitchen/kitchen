@@ -107,6 +107,21 @@ impl<T: Params> ParamEditor<T> {
                         );
                     }
                 }
+                // One level of named numbers (a script's `params`): `params/limit`
+                Value::Object(sub) => {
+                    for (sk, sv) in sub {
+                        if let Value::Number(n) = sv {
+                            self.add_field(
+                                &format!("{k}/{sk}"),
+                                None,
+                                label_of(sk),
+                                n.as_f64().unwrap_or(0.0),
+                                window,
+                                cx,
+                            );
+                        }
+                    }
+                }
                 _ => {}
             }
         }
@@ -153,9 +168,11 @@ impl<T: Params> ParamEditor<T> {
                 cx.notify();
                 return;
             };
+            // The key is a path for a nested number (`params/limit`)
+            let at = value.pointer_mut(&format!("/{}", f.key));
             let slot = match f.index {
-                Some(i) => value.get_mut(&f.key).and_then(|a| a.get_mut(i)),
-                None => value.get_mut(&f.key),
+                Some(i) => at.and_then(|a| a.get_mut(i)),
+                None => at,
             };
             if let Some(slot) = slot {
                 *slot = number_like(slot, n);
