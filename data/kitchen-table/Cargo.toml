@@ -26,7 +26,8 @@ mapped = ["dep:memmap2", "dep:fs4", "arrow/ipc", "arrow/csv"]
 schema = ["dep:schemars"]
 
 [dependencies]
-arrow.workspace = true
+# IPC on every target: rows sent to a screen (`ipc`)
+arrow = { workspace = true, features = ["ipc"] }
 parquet.workspace = true
 bytes.workspace = true
 schemars = { workspace = true, optional = true }

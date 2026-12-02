@@ -60,6 +60,7 @@ pub use arrow;
 pub mod columns;
 mod order;
 pub mod engine;
+pub mod ipc;
 #[cfg(all(feature = "mapped", not(target_arch = "wasm32")))]
 pub mod mapped;
 pub mod parquet;
