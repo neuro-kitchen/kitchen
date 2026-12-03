@@ -6,6 +6,14 @@ All notable changes to kitchen are written here. The format follows
 
 ## [Unreleased]
 
+## [0.0.14] - 2026-12-03
+
+### Added
+
+- **Tables that keep their view** (`kitchen-ui`): `TableView::update_data` shows new rows and keeps the sort,
+  filter and selection; `set_sort` sets the sort.
+- **View-only documents** (`kitchen-editor`): an app can show text beside the scripts that cannot be edited.
+
 ## [0.0.13] - 2026-12-02
 
 ### Added
