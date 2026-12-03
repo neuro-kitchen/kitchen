@@ -31,13 +31,59 @@ pub trait ConsoleHost {
 
 /// One cell that ran.
 struct Ran {
-    language: Language,
     code: SharedString,
-    output: CellOutput,
+    /// Its code, output and error, as shown.
+    shown: [String; 3],
 }
 
-/// Cells shown above the editor.
+impl Ran {
+    fn new(language: Language, code: &str, output: &CellOutput) -> Self {
+        let mark = if language == Language::Python { ">>> " } else { "rs> " };
+        let marked: String =
+            code.lines().enumerate().map(|(i, l)| format!("{}{l}\n", if i == 0 { mark } else { "... " })).collect();
+        let error = output.error.as_deref().unwrap_or_default();
+        Self { code: code.to_string().into(), shown: [shortened(&marked), shortened(&output.text), shortened(error)] }
+    }
+
+    fn lines(&self) -> usize {
+        self.shown.iter().map(|t| t.lines().count()).sum()
+    }
+}
+
+/// Cells kept (Alt+Up).
 const KEPT: usize = 60;
+/// Lines of one cell's output, code or error shown, and of all cells: each line is drawn every frame.
+const CELL_LINES: usize = 300;
+const ALL_LINES: usize = 1000;
+/// Characters of a line shown.
+const LINE_CHARS: usize = 2000;
+
+/// The end of `text` as the screen shows it: its last [`CELL_LINES`] lines, long ones cut.
+fn shortened(text: &str) -> String {
+    let hidden = text.lines().count().saturating_sub(CELL_LINES);
+    let mut out = if hidden > 0 { format!("… {hidden} earlier lines not shown\n") } else { String::new() };
+    for line in text.lines().skip(hidden) {
+        match line.char_indices().nth(LINE_CHARS) {
+            Some((at, _)) => out.extend([&line[..at], " … (line cut)"]),
+            None => out.push_str(line),
+        }
+        out.push('\n');
+    }
+    out
+}
+
+/// The first cell shown, given each one's lines: the newest that fit, and always the last.
+fn first_shown(lines: impl DoubleEndedIterator<Item = usize> + ExactSizeIterator) -> usize {
+    let (mut first, mut total) = (lines.len(), 0);
+    for n in lines.rev() {
+        total += n;
+        if total > ALL_LINES && total > n {
+            break;
+        }
+        first -= 1;
+    }
+    first
+}
 
 /// The Console.
 pub struct ConsoleView {
@@ -116,7 +162,7 @@ impl ConsoleView {
                 if !output.sent.is_empty() {
                     me.host.clone().sent(output.sent.clone(), cx);
                 }
-                me.ran.push(Ran { language, code: code.trim_end().to_string().into(), output });
+                me.ran.push(Ran::new(language, code.trim_end(), &output));
                 if me.ran.len() > KEPT {
                     me.ran.remove(0);
                 }
@@ -281,6 +327,7 @@ impl Render for ConsoleView {
                     .collect::<Vec<_>>(),
             )
         };
+        let first = first_shown(self.ran.iter().map(Ran::lines));
         let log = v_flex()
             .id("console-log")
             .flex_1()
@@ -290,19 +337,18 @@ impl Render for ConsoleView {
             .track_scroll(&self.scroll)
             .p(px(theme::SM))
             .gap(px(theme::SM))
-            .children(self.ran.iter().map(|r| {
-                let mark = if r.language == Language::Python { ">>> " } else { "rs> " };
-                let code: String = r
-                    .code
-                    .lines()
-                    .enumerate()
-                    .map(|(i, l)| format!("{}{l}\n", if i == 0 { mark } else { "... " }))
-                    .collect();
+            .when(first > 0, |d| {
+                d.child(
+                    div().text_xs().text_color(color::text_muted()).child(format!("… {first} earlier cells not shown")),
+                )
+            })
+            .children(self.ran[first..].iter().map(|r| {
+                let [code, text, error] = &r.shown;
                 v_flex()
                     .gap(px(2.))
-                    .child(mono(&code, color::text_muted()))
-                    .child(mono(&r.output.text, color::text()))
-                    .children(r.output.error.as_ref().map(|e| mono(e, color::danger())))
+                    .child(mono(code, color::text_muted()))
+                    .child(mono(text, color::text()))
+                    .child(mono(error, color::danger()))
             }));
         v_flex()
             .size_full()
@@ -348,5 +394,28 @@ impl Render for ConsoleView {
                     )
                     .child(self.variables_pane(cx)),
             )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_long_output_shows_its_end() {
+        assert_eq!(shortened("a\nb"), "a\nb\n");
+        let many: String = (0..5000).map(|i| format!("{i}\n")).collect();
+        let s = shortened(&many);
+        assert_eq!(s.lines().count(), CELL_LINES + 1);
+        assert!(s.starts_with("… 4700 earlier lines") && s.ends_with("4999\n"));
+        assert!(shortened(&"é".repeat(100_000)).chars().count() < LINE_CHARS + 30);
+    }
+
+    #[test]
+    fn the_newest_cells_that_fit_are_shown() {
+        assert_eq!(first_shown([1, 2, 3].into_iter()), 0);
+        assert_eq!(first_shown([600, 600, 300].into_iter()), 1);
+        assert_eq!(first_shown([10, 5000].into_iter()), 1, "the last always");
+        assert_eq!(first_shown(std::iter::empty::<usize>()), 0);
     }
 }

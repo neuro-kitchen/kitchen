@@ -8,10 +8,11 @@
 //! The app gives the tables ([`Variables`]) and writes a column's file when a cell first asks for it.
 
 use std::collections::BTreeMap;
-use std::io::{BufRead as _, BufReader, Write as _};
+use std::io::{BufRead as _, BufReader, Read as _, Write as _};
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
-use std::sync::{Arc, Mutex};
+use std::process::{Child, ChildStdin, ChildStdout, Command, Output, Stdio};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::{Duration, SystemTime};
 
 use kitchen_engine::op::Language;
 use serde::{Deserialize, Serialize};
@@ -106,7 +107,8 @@ pub struct Made {
     pub shape: String,
 }
 
-/// A table the code handed to the app (`send(table, "name")`): a file of the Console's (Arrow or CSV).
+/// A table the code handed to the app (`send(table, "name")`): a file of the Console's (Arrow or
+/// CSV). The app moves it to keep it: the Console removes the ones left for a week.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct Sent {
     /// Its name.
@@ -138,20 +140,73 @@ impl CellOutput {
 
 /// Stops the cell that runs (another thread may hold the [`Console`]).
 #[derive(Clone, Default)]
-pub struct Stop(Arc<Mutex<Option<Child>>>);
+pub struct Stop(Arc<Mutex<Held>>);
 
-impl Stop {
-    /// Kills the running process. Python starts again with the next cell, empty.
-    pub fn stop(&self) {
-        if let Some(mut child) = self.0.lock().unwrap_or_else(|e| e.into_inner()).take() {
+#[derive(Default)]
+struct Held {
+    child: Option<Child>,
+    /// Stopped since the cell began: what it starts next is killed too.
+    stopped: bool,
+}
+
+impl Held {
+    fn kill(&mut self) {
+        if let Some(mut child) = self.child.take() {
             let _ = child.kill();
             let _ = child.wait();
         }
     }
+}
+
+impl Stop {
+    /// Kills the running process. Python starts again with the next cell, empty.
+    pub fn stop(&self) {
+        let mut held = self.held();
+        held.stopped = true;
+        held.kill();
+    }
+
+    fn held(&self) -> MutexGuard<'_, Held> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// A cell begins.
+    fn begin(&self) {
+        self.held().stopped = false;
+    }
 
     fn hold(&self, child: Child) {
-        self.stop();
-        *self.0.lock().unwrap_or_else(|e| e.into_inner()) = Some(child);
+        let mut held = self.held();
+        held.kill();
+        held.child = Some(child);
+        if held.stopped {
+            held.kill();
+        }
+    }
+
+    /// Runs `command` to its end, held meanwhile; `None` when it was stopped.
+    fn output(&self, command: &mut Command) -> Result<Option<Output>, String> {
+        let mut child = command
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|e| format!("{}: {e}", command.get_program().to_string_lossy()))?;
+        let (mut out, mut err) = (child.stdout.take().ok_or("no stdout")?, child.stderr.take().ok_or("no stderr")?);
+        self.hold(child);
+        // Both read as they come, so neither fills up
+        let errors = std::thread::spawn(move || {
+            let mut v = Vec::new();
+            let _ = err.read_to_end(&mut v);
+            v
+        });
+        let mut stdout = Vec::new();
+        let _ = out.read_to_end(&mut stdout);
+        let stderr = errors.join().unwrap_or_default();
+        let child = self.held().child.take();
+        let Some(mut child) = child else { return Ok(None) };
+        let status = child.wait().map_err(|e| e.to_string())?;
+        Ok(Some(Output { status, stdout, stderr }))
     }
 }
 
@@ -188,8 +243,10 @@ struct Need {
 }
 
 impl Console {
-    /// A Console for the project in `folder` (its Python is the project's), its files in `dir`.
+    /// A Console for the project in `folder` (its Python is the project's), its files in `dir`:
+    /// those left there for a week are removed.
     pub fn new(folder: &Path, dir: &Path) -> Self {
+        remove_old(dir, KEPT_FOR);
         Self {
             folder: folder.into(),
             dir: dir.into(),
@@ -209,6 +266,8 @@ impl Console {
         if let Err(e) = std::fs::create_dir_all(&self.dir) {
             return CellOutput::failed(format!("{}: {e}", self.dir.display()));
         }
+        self.python_child.begin();
+        self.rust_child.begin();
         let out = match language {
             Language::Python => self.run_python(code, variables),
             Language::Rust => self.run_rust(code, variables),
@@ -302,16 +361,18 @@ impl Console {
         if !exe.is_file() {
             let main = cells.join(format!("{key}.rs"));
             std::fs::write(&main, &source).map_err(|e| e.to_string())?;
-            let out = Command::new(&tools.rustc)
-                .args(["--edition", "2024", "-O", "-o"])
-                .arg(&exe)
-                .arg(&main)
-                .output()
-                .map_err(|e| format!("{}: {e}", tools.rustc.display()))?;
+            // Renamed when whole: a compile that was stopped leaves no program
+            let part = cells.join(format!("{key}.{}.part", std::process::id()));
+            let mut rustc = Command::new(&tools.rustc);
+            rustc.args(["--edition", "2024", "-O", "-o"]).arg(&part).arg(&main);
+            let Some(out) = self.rust_child.output(&mut rustc)? else {
+                return Ok(CellOutput::failed("Stopped"));
+            };
             if !out.status.success() {
                 let file = main.display().to_string();
                 return Ok(CellOutput::failed(cell_errors(&String::from_utf8_lossy(&out.stderr), &file, cell_line)));
             }
+            std::fs::rename(&part, &exe).map_err(|e| format!("{}: {e}", exe.display()))?;
         }
         // The columns, each in its own file
         let mut list = String::new();
@@ -323,31 +384,13 @@ impl Console {
         }
         let inputs = cells.join(format!("{key}.inputs"));
         std::fs::write(&inputs, list).map_err(|e| e.to_string())?;
-        let mut child = Command::new(&exe)
-            .arg(&inputs)
-            .current_dir(&self.folder)
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .map_err(|e| format!("{}: {e}", exe.display()))?;
-        let (mut stdout, mut stderr) =
-            (child.stdout.take().ok_or("no stdout")?, child.stderr.take().ok_or("no stderr")?);
-        self.rust_child.hold(child);
-        // Both read as they come, so neither fills up
-        let errors = std::thread::spawn(move || {
-            let mut v = Vec::new();
-            let _ = std::io::Read::read_to_end(&mut stderr, &mut v);
-            v
-        });
-        let mut text = Vec::new();
-        let _ = std::io::Read::read_to_end(&mut stdout, &mut text);
-        let errors = String::from_utf8_lossy(&errors.join().unwrap_or_default()).trim().to_string();
-        let status = match self.rust_child.0.lock().unwrap_or_else(|e| e.into_inner()).take() {
-            Some(mut child) => child.wait().map_err(|e| e.to_string())?,
-            None => return Ok(CellOutput::failed("Stopped")),
+        let mut program = Command::new(&exe);
+        program.arg(&inputs).current_dir(&self.folder);
+        let Some(Output { status, stdout, stderr }) = self.rust_child.output(&mut program)? else {
+            return Ok(CellOutput::failed("Stopped"));
         };
-        let mut text = String::from_utf8_lossy(&text).into_owned();
+        let errors = String::from_utf8_lossy(&stderr).trim().to_string();
+        let mut text = String::from_utf8_lossy(&stdout).into_owned();
         if status.success() && !errors.is_empty() {
             text.push_str(&errors);
             text.push('\n');
@@ -362,6 +405,27 @@ impl Drop for Console {
         self.python_child.stop();
         self.rust_child.stop();
     }
+}
+
+/// How long the Console's files stay: compiled cells, and tables no app took.
+const KEPT_FOR: Duration = Duration::from_secs(7 * 24 * 60 * 60);
+
+/// Removes the Console's own files in `dir` written longer ago than `age`; nothing else there.
+fn remove_old(dir: &Path, age: Duration) {
+    let Some(before) = SystemTime::now().checked_sub(age) else { return };
+    let remove = |dir: &Path, own: fn(&str) -> bool| {
+        for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            let old = e.metadata().is_ok_and(|m| m.is_file() && m.modified().is_ok_and(|t| t < before));
+            if old && own(&e.file_name().to_string_lossy()) {
+                let _ = std::fs::remove_file(e.path());
+            }
+        }
+    };
+    // A cell's files are named by its hash
+    remove(&dir.join("cells"), |n| {
+        n.split('.').next().is_some_and(|k| k.len() == 16 && k.bytes().all(|b| b.is_ascii_hexdigit()))
+    });
+    remove(dir, |n| n.starts_with("sent-"));
 }
 
 /// Whether `code` names `name` as a word.
@@ -498,6 +562,61 @@ mod tests {
         assert!(std::fs::read_to_string(&sent[0].file).unwrap().contains("bc"));
         drop(c);
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A cell's `input()`, and a program it starts, read nothing; the Console goes on.
+    #[test]
+    fn a_python_cell_cannot_take_the_apps_lines() {
+        let dir = std::env::temp_dir().join(format!("kitchen-console-in-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        if !Command::new(Tools::detect().python).arg("--version").output().is_ok_and(|o| o.status.success()) {
+            return;
+        }
+        let mut c = Console::new(&dir, &dir.join("c"));
+        let vars = Sepal(dir.clone());
+        assert!(c.run(Language::Python, "input('name? ')", &vars).error.unwrap().contains("EOFError"));
+        let child = "import subprocess, sys\n\
+            subprocess.run([sys.executable, '-c', 'import sys; print(len(sys.stdin.read()))'], capture_output=True, text=True).stdout";
+        assert!(c.run(Language::Python, child, &vars).text.contains("'0"));
+        assert_eq!(c.run(Language::Python, "sum(sepal['x'])", &vars).text.trim(), "4.0");
+        drop(c);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn only_the_consoles_old_files_are_removed() {
+        let dir = std::env::temp_dir().join(format!("kitchen-console-old-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("cells")).unwrap();
+        for f in ["sent-1.csv", "mine.csv", "cells/0123456789abcdef", "cells/0123456789abcdef.rs", "cells/notes.txt"] {
+            std::fs::write(dir.join(f), "x").unwrap();
+        }
+        remove_old(&dir, KEPT_FOR);
+        assert!(dir.join("sent-1.csv").is_file() && dir.join("cells/0123456789abcdef").is_file(), "new ones stay");
+        std::thread::sleep(Duration::from_millis(50));
+        remove_old(&dir, Duration::from_millis(10));
+        assert!(!dir.join("sent-1.csv").exists() && !dir.join("cells/0123456789abcdef").exists());
+        assert!(!dir.join("cells/0123456789abcdef.rs").exists());
+        assert!(dir.join("mine.csv").is_file() && dir.join("cells/notes.txt").is_file());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Stop ends whatever the cell runs, and what it would start next (a compiler, then its program).
+    #[cfg(unix)]
+    #[test]
+    fn stop_ends_the_step_that_runs_and_the_next() {
+        let stop = Stop::default();
+        stop.begin();
+        let (s, t) = (stop.clone(), std::time::Instant::now());
+        let h = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(200));
+            s.stop();
+        });
+        assert!(stop.output(Command::new("sleep").arg("20")).unwrap().is_none());
+        h.join().unwrap();
+        assert!(stop.output(Command::new("sleep").arg("20")).unwrap().is_none(), "the next step");
+        assert!(t.elapsed() < Duration::from_secs(10));
+        stop.begin();
+        assert!(stop.output(&mut Command::new("true")).unwrap().unwrap().status.success(), "the next cell");
     }
 
     /// Rust when `rustc` is here (skipped otherwise): a table by name, and errors on the cell's lines.

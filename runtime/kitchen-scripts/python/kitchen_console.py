@@ -21,7 +21,13 @@ from kitchen_tables import Table, write_table
 
 _out = os.fdopen(os.dup(1), "w", buffering=1)
 os.dup2(2, 1)  # what a library prints below Python does not mix with the answers
-_in = sys.stdin
+# The app's lines come on a channel of their own: a cell's `input()`, or a program it starts, reads
+# nothing (end of file) instead of taking one
+_in = os.fdopen(os.dup(0), "r", encoding="utf-8")
+_nothing = os.open(os.devnull, os.O_RDONLY)
+os.dup2(_nothing, 0)
+os.close(_nothing)
+sys.stdin = sys.__stdin__ = open(0, "r", encoding="utf-8", closefd=False)
 _dir = sys.argv[1]
 
 

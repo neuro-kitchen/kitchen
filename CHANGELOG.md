@@ -43,6 +43,8 @@ All notable changes to kitchen are written here. The format follows
   future, or joined); `Cache` keeps their folder under a limit.
 - **Console** (`kitchen-scripts`, `kitchen-editor`): Python kept alive and compiled Rust cells on the
   app's tables by name, columns mapped read-only, a variables list, `send(table, "name")`.
+  A cell cannot read the app's channel (`input()` is an error), Stop ends a Rust compile too, long
+  outputs show their end, and files left for a week are removed.
 - **Rust scripts over tables** (`kitchen-scripts`): `inputs.table("table")?`, number and text columns, mapped. Python
   scripts get the same columns (`"format": "columns"`).
 - **Pipeline inspector** (`kitchen-pipeline`): `PipelineHost::hides_param`.
