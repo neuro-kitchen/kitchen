@@ -18,6 +18,12 @@ pub trait Runtime: Send + Sync {
     /// Answers `request` made by `caller`.
     fn call(&self, caller: &Caller, request: Request) -> Reply<Answer>;
 
+    /// Answers `request` of a paired client (what a server calls): its files stay in the runtime's
+    /// folder ([`crate::for_clients`]). A runtime that wraps another passes this on to it.
+    fn call_from_client(&self, caller: &Caller, request: Request) -> Reply<Answer> {
+        self.call(caller, request)
+    }
+
     /// Every type.
     fn types(&self, caller: &Caller) -> Reply<Vec<TypeDescription>> {
         match self.call(caller, Request::Types)? {
@@ -116,6 +122,44 @@ pub trait Runtime: Send + Sync {
     /// Writes a result to `path`, its run record beside it.
     fn export(&self, caller: &Caller, id: &ContentId, path: &Path) -> Reply<()> {
         self.call(caller, Request::ResultExport { id: id.clone(), path: path.to_path_buf() }).map(|_| ())
+    }
+
+    /// Opens table `path` (relative to the runtime's folder) with the app's `steps` applied.
+    fn open_table(&self, caller: &Caller, path: &str, steps: serde_json::Value) -> Reply<crate::TableInfo> {
+        match self.call(caller, Request::TableOpen { path: path.into(), steps })? {
+            Answer::Table { info } => Ok(info),
+            other => Err(unexpected("table.open", &other)),
+        }
+    }
+
+    /// `len` rows of open table `table` from `start`, of `columns` (all when empty), after the
+    /// screen's `view` (sort, filters; null for none).
+    fn table_rows(
+        &self,
+        caller: &Caller,
+        table: &str,
+        columns: &[String],
+        start: u64,
+        len: u64,
+        view: serde_json::Value,
+    ) -> Reply<crate::TableRows> {
+        let request = Request::TableRange {
+            table: table.into(),
+            columns: columns.to_vec(),
+            start,
+            len,
+            view,
+            compression: String::new(),
+        };
+        match self.call(caller, request)? {
+            Answer::Rows { rows } => Ok(rows),
+            other => Err(unexpected("table.range", &other)),
+        }
+    }
+
+    /// Lets open table `table` go.
+    fn close_table(&self, caller: &Caller, table: &str) -> Reply<()> {
+        self.call(caller, Request::TableClose { table: table.into() }).map(|_| ())
     }
 
     /// The runs `id` came from, nearest first.

@@ -239,7 +239,7 @@ impl VideoView {
 /// `frame` as an image GPUI draws (BGRA).
 fn render_image(frame: &Frame) -> Result<Arc<RenderImage>, VideoError> {
     let mut bgra = frame.rgba.as_ref().clone();
-    for px in bgra.chunks_exact_mut(4) {
+    for px in bgra.as_chunks_mut::<4>().0 {
         px.swap(0, 2);
     }
     let buffer = image::RgbaImage::from_raw(frame.width, frame.height, bgra)

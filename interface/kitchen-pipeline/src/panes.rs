@@ -17,12 +17,12 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{Disableable as _, Icon, Selectable as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, Context, Entity, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _, Render,
-    SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, px,
+    AnyElement, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
+    Render, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, px,
 };
 use kitchen_ui::theme::{self, color, fonts};
 
-use crate::canvas::{CanvasEvent, GraphCanvas};
+use crate::canvas::{CanvasEvent, DragGhost, GraphCanvas, OpDrag};
 use crate::doc::{PipelineDoc, RecipeOrigin};
 use crate::graph::{Graph, ItemId};
 
@@ -256,7 +256,31 @@ impl SidePane {
                             })
                     }))
             });
+            let labels = (!r.labels.is_empty()).then(|| {
+                h_flex().flex_wrap().gap(px(4.)).children(r.labels.iter().map(|l| {
+                    div()
+                        .px(px(4.))
+                        .rounded(px(3.))
+                        .border_1()
+                        .border_color(color::border())
+                        .text_xs()
+                        .text_color(color::text_muted())
+                        .child(l.clone())
+                }))
+            });
+            let version = (r.version > 0).then(|| {
+                div()
+                    .text_xs()
+                    .font_family(fonts::MONO)
+                    .text_color(color::text_muted())
+                    .child(format!("v{}", r.version))
+            });
+            let drag = OpDrag { label: r.title.clone(), op: r.op.clone() };
             let card = v_flex()
+                .id(SharedString::from(format!("pipeline-recipe-{k}")))
+                .when(known, |d| {
+                    d.cursor_grab().on_drag(drag, |d: &OpDrag, _, _, cx| cx.new(|_| DragGhost(d.label.clone())))
+                })
                 .p(px(theme::SM))
                 .gap(px(4.))
                 .rounded(px(theme::RADIUS))
@@ -277,11 +301,13 @@ impl SidePane {
                                 .text_color(color::text())
                                 .child(r.title.clone()),
                         )
+                        .children(version)
                         .child(apply),
                 )
                 .when(!r.summary.is_empty(), |d| {
-                    d.child(div().text_xs().text_color(color::text_muted()).child(r.summary.clone()))
+                    d.child(div().text_xs().text_color(color::text_muted()).line_clamp(2).child(r.summary.clone()))
                 })
+                .children(labels)
                 .children(used)
                 .into_any_element();
             match groups.last_mut() {
@@ -289,8 +315,16 @@ impl SidePane {
                 _ => groups.push((r.origin, vec![card])),
             }
         }
+        let place = host
+            .recipes_place(cx)
+            .map(|p| div().text_xs().text_color(color::text_muted()).truncate().child(format!("Library: {p}")));
         v_flex()
             .gap(px(theme::MD))
+            .child(div().text_xs().text_color(color::text_muted()).child(if host.makes_recipes() {
+                "Drag one onto the canvas, or Apply it after the selection. Select a chain, then Make recipe to add yours."
+            } else {
+                "Drag one onto the canvas, or Apply it after the selection."
+            }))
             .children(groups.into_iter().map(|(origin, cards)| {
                 v_flex()
                     .gap(px(theme::XS))
@@ -303,6 +337,7 @@ impl SidePane {
                     )
                     .children(cards)
             }))
+            .children(place)
             .into_any_element()
     }
 }

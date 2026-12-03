@@ -124,18 +124,10 @@ impl PythonEnv {
     }
 }
 
-/// uv, if found: `$UV`, the `PATH`, then where its installer puts it.
+/// uv, if used: `$UV`, then the Settings' choice (found on the `PATH` or where its installer puts
+/// it, another path, or off; [`crate::python_tools`]).
 pub fn uv() -> Option<PathBuf> {
-    if let Some(p) = std::env::var_os("UV").map(PathBuf::from).filter(|p| p.is_file()) {
-        return Some(p);
-    }
-    let exe = if cfg!(windows) { "uv.exe" } else { "uv" };
-    let on_path =
-        std::env::var_os("PATH").and_then(|p| std::env::split_paths(&p).map(|d| d.join(exe)).find(|c| c.is_file()));
-    on_path.or_else(|| {
-        let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(PathBuf::from)?;
-        [home.join(".local/bin").join(exe), home.join(".cargo/bin").join(exe)].into_iter().find(|c| c.is_file())
-    })
+    crate::python_tools::find(crate::python_tools::PyTool::Uv)
 }
 
 /// The `pyproject.toml` written for a new environment: a project of scripts, not a package.

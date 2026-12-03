@@ -15,6 +15,7 @@ readme = "README.md"
 kitchen-contract.workspace = true
 # Script ops are the engine's Operations, run on its Domain's exchange files
 kitchen-engine.workspace = true
+kitchen-services.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

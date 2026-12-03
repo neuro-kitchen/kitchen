@@ -4,12 +4,14 @@
 //!
 //! - [`header`]: what a script says it is (`kitchen:` lines at its top).
 //! - [`script`]: a script file.
+//! - [`store`]: where the scripts are kept: files, or memory in the browser.
 //! - [`run`]: running one: JSON in on stdin, its result as JSON on its last line, its errors read
 //!   back onto its own lines.
 //! - [`changes`]: change tracking: changed lines marked git style, against the last save, the
 //!   opening or the last commit, toggled on and off.
 //! - [`complete`]: completions and hover help from the app's [`Vocabulary`] and the script's own
 //!   names.
+//! - [`console`]: the Console: cells tried on the app's tables, and the variables.
 //! - [`external`]: the script in an external editor (VS Code, Zed, PyCharm…), and the file
 //!   followed while it is edited there.
 //! - [`keys`]: the workspace's own keys (`[code]` in `keybindings.toml`), bound only over it.
@@ -23,17 +25,26 @@ extern crate gpui_kit as gpui;
 
 pub mod changes;
 pub mod complete;
+pub mod console;
 pub mod external;
 pub mod header;
 pub mod keys;
+pub mod lsp;
+pub mod python_check;
+pub mod python_tools;
 pub mod run;
 pub mod script;
+pub mod store;
 pub mod workspace;
 
 pub use changes::{ChangeBase, ChangeTracking};
 pub use complete::{Entry, EntryKind, Vocabulary};
+pub use console::{ConsoleHost, ConsoleView};
 pub use external::ExternalEditor;
 pub use header::{Port, ScriptMeta};
-pub use run::{RunOutput, Runner, default_runner, script_errors};
+/// What a Console host speaks.
+pub use kitchen_scripts::{ColumnFile, Sent, Variable, Variables};
+pub use run::{AsyncRunner, RunOutput, Runner, default_runner, script_errors};
 pub use script::Script;
+pub use store::{FileStore, MemoryStore, ScriptStore};
 pub use workspace::{CodeEvent, CodeWorkspace, ContextFn, NodeSpec};

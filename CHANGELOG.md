@@ -6,6 +6,88 @@ All notable changes to kitchen are written here. The format follows
 
 ## [Unreleased]
 
+## [0.0.13] - 2026-12-02
+
+### Added
+
+- **Tables by rows** (`kitchen-client`, `kitchen-wire`): `table.open` (a table the folder holds, the
+  app's steps applied: its rows and columns), `table.range` (the rows a screen shows, sorted and
+  filtered by the screen's view, as Arrow IPC, compressed on the wire) and `table.close`; answered by
+  an app's `Runner` (`table_open`, `table_range`, `table_close`), over every transport. A screen never
+  holds the whole table.
+- **Tables a page at a time** (`kitchen-ui`): `TableView::set_source` shows rows a `RowSource` gives
+  (a server's, a large table's), 256 at a time off the UI thread, keeping those near the screen;
+  sorting and the toolbar's filter go to the source, summaries come from the app.
+- **Bigger than memory** (`kitchen-table`, feature `mapped`): a Parquet file opens with nothing
+  converted and a column's file is written when first used; free disk space is checked before
+  converting (`need_space`); `mapped::open_with` fills column files from any reader in pieces; steps
+  on a mapped table run in batches into a `step-<hash>` folder, reused, with the Arrow engine's answers.
+  A `Table` reads a mapped column on first use (`is_loaded`, `in_batches`).
+- **Tables larger than memory** (`kitchen-table`, feature `mapped`): columns in memory-mapped Arrow
+  files, opened on threads of their own with progress and cancel (`mapped::open` gives a `Task`: a
+  future, or joined); `Cache` keeps their folder under a limit.
+- **Console** (`kitchen-scripts`, `kitchen-editor`): Python kept alive and compiled Rust cells on the
+  app's tables by name, columns mapped read-only, a variables list, `send(table, "name")`.
+  A cell cannot read the app's channel (`input()` is an error), Stop ends a Rust compile too, long
+  outputs show their end, and files left for a week are removed.
+- **Rust scripts over tables** (`kitchen-scripts`): `inputs.table("table")?`, number and text columns, mapped. Python
+  scripts get the same columns (`"format": "columns"`).
+- **Pipeline inspector** (`kitchen-pipeline`): `PipelineHost::hides_param`.
+- **An edited script runs again in a pipeline** (`kitchen-client`): its version is in the run key.
+- **Table steps and engines** (`kitchen-table`): `Step` (a table change as data) and the `Engine`
+  trait, with an Arrow engine on every target and a Polars one natively (feature `polars`);
+  column summaries with histograms (`Table::summary`); feature `schema` for JSON Schemas.
+- **The shared start page** (`kitchen-web` `web/start/`): the app's mark and name, then Drawing,
+  Threads, Compute and the app's download with its progress, for every app's web build. The app
+  gives `app.json` (name, mark, colours, font, its files); the download starts at once and the
+  checks run beside it; Skip stops waiting on a check that hangs (a WebGPU adapter request).
+  `web/start/stage.sh` copies the page into an app's build, writes `.br` and `.gz` beside every
+  `.wasm` and `.js` and fills the module's sizes in; on a host that sends files as they are
+  (GitHub Pages, a plain file server) the page fetches the `.gz` and inflates it, so the app
+  travels compressed everywhere.
+- **`kitchen_downloads::programs`**: released programs an app installs and finds (`ReleasedProgram`:
+  the app, its data folder's variable, the release's base URL; install checked against the
+  manifest's SHA-256 and size; locate next to the app, then the installed one), shared by
+  dsp-kitchen's sorters and lucem's plugins.
+- **DiffView** (kitchen-ui): split (side-by-side) mode, word-level spans on changed lines, the
+  Patience algorithm for code (`Diff::code`, `DiffAlgorithm`), a snapshot timeline
+  (`SnapshotRef`), review comments on lines (`DiffComment`, `DiffLineAnchor`) with self-contained
+  comment context windows (`CommentContextSnippet`, `Diff::context_snippet`), and 24 px touch
+  targets with icon+text hunk decision marks; gallery page and tests.
+- **Recipes** (kitchen-pipeline): `RecipeEntry` gains `version` and `labels` (shown as `v1` and
+  chips; `RecipeEntry::new`, `.version()`, `.labels()`); a card drags onto the canvas;
+  `PipelineHost::recipes_place` shows where the person's library is.
+- **Code in the browser** (kitchen-editor): scripts through a `ScriptStore`: files on the desktop
+  (`FileStore`, as before), memory in the browser (`MemoryStore`, each save handed to the app);
+  `CodeWorkspace::with_store(dir, store, ops, …)`. Without files there is no external editor, no
+  watching and no git marks.
+- **Decorated operations are nodes** (kitchen-editor): with the app's `kitchen_scripts::Options`,
+  a script whose function carries `@<app>.op` is a pipeline node (its ports from the signature)
+  without a `kitchen: node` header line, so "Add to pipeline" works on it.
+- **`CodeWorkspace::set_async_runner`** (kitchen-editor): a run awaited on the UI thread, given the
+  script's text (a page whose scripts run on its server); **`open_path`** opens a script by path
+  (an app's "Open in Code").
+- **ParamEditor** (kitchen-ui): numbers one level down (a script's `params`) are fields too
+  (`params/limit`).
+
+### Changed
+
+- `Table::batch`, `to_batch` and `into_batch` return `TableResult<RecordBatch>`: a column may be read
+  from disk.
+- `RecipeEntry` has two more fields: build it with `RecipeEntry::new(...)`.
+- clippy 1.100's suggestions applied (no behaviour change).
+
+### Security
+
+- A paired client names only files in the served folder: run sources, previews, exports, tables
+  (`Runtime::call_from_client`, `for_clients`). Hidden files (the server's keys, its store, scripts)
+  are refused, and an export makes a new file only. Before, a client with control could name any file.
+
+### Fixed
+
+- **Large answers over WebTransport** (`kitchen-web`): the page copied everything received so far at
+  each piece of an answer, on its main thread (tens of MB froze it for seconds); now it does not.
+
 ## [0.0.12] - 2026-12-01
 
 ### Added

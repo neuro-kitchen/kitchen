@@ -15,6 +15,12 @@ pub use kitchen_scripts::run::RunOutput;
 /// Runs a script with its input (blocking; called off the UI thread).
 pub type Runner = Arc<dyn Fn(&Script, &Value) -> Result<RunOutput, String> + Send + Sync>;
 
+/// A run that waits on something of the UI thread's (a page's link to its server): the script, its
+/// text and its input; awaited on the UI thread.
+pub type AsyncRunner = std::rc::Rc<
+    dyn Fn(&Script, String, Value) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<RunOutput, String>>>>,
+>;
+
 /// The runtime's language for a script, if it runs.
 fn language(script: &Script) -> Result<Language, String> {
     match script.language {

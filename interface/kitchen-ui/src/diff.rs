@@ -13,8 +13,28 @@ use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash as _, Hasher as _};
 use std::ops::Range;
 
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use similar::{Algorithm, DiffOp, capture_diff_slices};
+
+/// Line-matching algorithm used to compute a text diff.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum DiffAlgorithm {
+    /// Eugene Myers' shortest-edit-script algorithm (general-purpose default).
+    #[default]
+    Myers,
+    /// Bram Cohen's Patience diff, anchoring on unique lines so moved or edited functions align.
+    Patience,
+}
+
+impl DiffAlgorithm {
+    fn to_similar(self) -> Algorithm {
+        match self {
+            DiffAlgorithm::Myers => Algorithm::Myers,
+            DiffAlgorithm::Patience => Algorithm::Patience,
+        }
+    }
+}
 
 /// What changed on a run of lines of the new text, against the old one: the editor's change
 /// marks (git's gutter colours).
@@ -98,6 +118,15 @@ pub enum LineKind {
     Summary,
 }
 
+/// A byte range within [`DiffLine::text`], marked changed or unchanged against its paired line.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InlineSpan {
+    /// Byte range within [`DiffLine::text`].
+    pub range: Range<usize>,
+    /// Whether these tokens changed relative to the paired line.
+    pub changed: bool,
+}
+
 /// One line of a diff.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DiffLine {
@@ -109,6 +138,80 @@ pub struct DiffLine {
     pub new: Option<usize>,
     /// The line, without its newline.
     pub text: String,
+    /// Intra-line token spans when paired in a modified run (empty otherwise).
+    pub spans: Vec<InlineSpan>,
+}
+
+impl DiffLine {
+    /// Coordinates of this line at `line_index` in [`Diff::lines`].
+    pub fn anchor(&self, line_index: usize) -> DiffLineAnchor {
+        DiffLineAnchor { line_index, old_line: self.old, new_line: self.new }
+    }
+}
+
+/// Coordinates of a line in [`Diff::lines`], for anchoring review comments.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct DiffLineAnchor {
+    /// Zero-based index into [`Diff::lines`].
+    pub line_index: usize,
+    /// One-based line number in the old text, if present.
+    pub old_line: Option<usize>,
+    /// One-based line number in the new text, if present.
+    pub new_line: Option<usize>,
+}
+
+/// A review comment anchored to a line of a [`Diff`].
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DiffComment {
+    /// Unique comment identifier.
+    pub id: String,
+    /// Line where the comment is attached.
+    pub anchor: DiffLineAnchor,
+    /// Display name of the author (`"Ada"`, `"Agent"`).
+    pub author: String,
+    /// Optional human-readable timestamp (`"10:14"`).
+    pub timestamp: Option<String>,
+    /// Comment body text.
+    pub body: String,
+    /// Whether the comment thread is resolved.
+    pub resolved: bool,
+    /// Optional provenance or status badge (`"Promoted: Domain"`, `"Agent"`).
+    pub badge: Option<String>,
+}
+
+/// Self-contained diff context around a commented line, pairing its coordinates and enclosing
+/// hunk header with a local unified-diff snippet so an agent can act on the comment without the
+/// whole file diff.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CommentContextSnippet {
+    /// Unified-diff header (`@@ -old,len +new,len @@`) of the hunk containing [`Self::anchor`], if
+    /// the line falls inside a hunk.
+    pub hunk_header: Option<String>,
+    /// Coordinates of the target line in [`Diff::lines`].
+    pub anchor: DiffLineAnchor,
+    /// Unified-diff lines (` `, `-`, `+`, or `~` for JSON summaries) within `radius` lines around
+    /// [`DiffLineAnchor::line_index`].
+    pub snippet_unified: String,
+}
+
+/// A snapshot offered in [`crate::widgets::DiffView`]'s timeline selector.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SnapshotRef {
+    /// Stable snapshot identifier (commit/tree hash or turn id).
+    pub id: String,
+    /// Short label shown on the pill (`"Base"`, `"Agent Turn 1"`).
+    pub label: String,
+    /// Optional summary shown alongside or in the tooltip (`"+14 −3"`).
+    pub summary: Option<String>,
+}
+
+/// One side-by-side row of [`Diff::lines`] indices (`left` = old, `right` = new).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct SplitRow {
+    /// Index into [`Diff::lines`] shown in the left (old) column, if any.
+    pub left: Option<usize>,
+    /// Index into [`Diff::lines`] shown in the right (new) column, if any.
+    pub right: Option<usize>,
 }
 
 /// A run of changes with its context: [`Diff::lines`]`[lines]`.
@@ -149,12 +252,24 @@ pub struct Diff {
 }
 
 impl Diff {
-    /// The line diff of `old` and `new`, with `context` unchanged lines around each change.
+    /// The line diff of `old` and `new` (Myers), with `context` unchanged lines around each change.
     pub fn text(old: &str, new: &str, context: usize) -> Diff {
+        Self::text_with(old, new, context, DiffAlgorithm::Myers)
+    }
+
+    /// The line diff of `old` and `new` using `algorithm`, with `context` unchanged lines around
+    /// each change and intra-line token spans on paired modified lines.
+    pub fn text_with(old: &str, new: &str, context: usize, algorithm: DiffAlgorithm) -> Diff {
         let (a, b): (Vec<&str>, Vec<&str>) = (old.lines().collect(), new.lines().collect());
-        let lines = walk(&a, &b, |i| a[i].to_string(), |i| b[i].to_string());
+        let mut lines = walk(algorithm.to_similar(), &a, &b, |i| a[i].to_string(), |i| b[i].to_string());
+        populate_inline_spans(&mut lines);
         let hunks = hunks(&lines, context);
         Diff { lines, hunks, json: false, note: None }
+    }
+
+    /// Source-code diff using [`DiffAlgorithm::Patience`] so moved or edited functions stay aligned.
+    pub fn code(old: &str, new: &str, context: usize) -> Diff {
+        Self::text_with(old, new, context, DiffAlgorithm::Patience)
     }
 
     /// The diff of two JSON documents compared by key ([`Diff::json_values`]); when a side does
@@ -182,10 +297,75 @@ impl Diff {
         let (a, b) = (print_json(old, array_summary), print_json(new, array_summary));
         let (ka, kb): (Vec<&str>, Vec<&str>) =
             (a.iter().map(|l| l.key.as_str()).collect(), b.iter().map(|l| l.key.as_str()).collect());
-        let mut lines = walk(&ka, &kb, |i| a[i].display.clone(), |i| b[i].display.clone());
+        let mut lines = walk(Algorithm::Myers, &ka, &kb, |i| a[i].display.clone(), |i| b[i].display.clone());
         merge_summaries(&mut lines, &a, &b);
+        populate_inline_spans(&mut lines);
         let hunks = hunks(&lines, context);
         Diff { lines, hunks, json: true, note: None }
+    }
+
+    /// Anchor coordinates for `line_index` in [`Diff::lines`], if within bounds.
+    pub fn anchor(&self, line_index: usize) -> Option<DiffLineAnchor> {
+        self.lines.get(line_index).map(|l| l.anchor(line_index))
+    }
+
+    /// Extracts a self-contained [`CommentContextSnippet`] around `line_index` covering up to
+    /// `radius` neighbouring lines in [`Diff::lines`] on each side, plus the enclosing
+    /// [`Hunk::header`] when `line_index` lies inside a hunk. Returns `None` when `line_index` is
+    /// out of bounds.
+    pub fn context_snippet(&self, line_index: usize, radius: usize) -> Option<CommentContextSnippet> {
+        let anchor = self.anchor(line_index)?;
+        let hunk_header = self.hunks.iter().find(|h| h.lines.contains(&line_index)).map(Hunk::header);
+        let start = line_index.saturating_sub(radius);
+        let end = line_index.saturating_add(radius).saturating_add(1).min(self.lines.len());
+        let mut snippet_unified = String::new();
+        for l in &self.lines[start..end] {
+            push_unified_line(&mut snippet_unified, l);
+        }
+        Some(CommentContextSnippet { hunk_header, anchor, snippet_unified })
+    }
+
+    /// Side-by-side rows for `hunk_index`, pairing consecutive [`LineKind::Removed`] and
+    /// [`LineKind::Added`] runs next to each other. Empty when `hunk_index` is out of bounds.
+    pub fn split_rows(&self, hunk_index: usize) -> Vec<SplitRow> {
+        let Some(hunk) = self.hunks.get(hunk_index) else { return Vec::new() };
+        self.split_range(hunk.lines.clone())
+    }
+
+    /// Side-by-side rows for an arbitrary line range of [`Diff::lines`] (such as an unfolded gap).
+    pub fn split_range(&self, range: Range<usize>) -> Vec<SplitRow> {
+        let end = range.end.min(self.lines.len());
+        let mut i = range.start.min(end);
+        let mut out = Vec::with_capacity(end.saturating_sub(i));
+        while i < end {
+            match self.lines[i].kind {
+                LineKind::Context | LineKind::Summary => {
+                    out.push(SplitRow { left: Some(i), right: Some(i) });
+                    i += 1;
+                }
+                LineKind::Removed | LineKind::Added => {
+                    let r_start = i;
+                    while i < end && self.lines[i].kind == LineKind::Removed {
+                        i += 1;
+                    }
+                    let r_end = i;
+                    let a_start = i;
+                    while i < end && self.lines[i].kind == LineKind::Added {
+                        i += 1;
+                    }
+                    let a_end = i;
+                    let r_len = r_end - r_start;
+                    let a_len = a_end - a_start;
+                    for k in 0..r_len.max(a_len) {
+                        out.push(SplitRow {
+                            left: (k < r_len).then_some(r_start + k),
+                            right: (k < a_len).then_some(a_start + k),
+                        });
+                    }
+                }
+            }
+        }
+        out
     }
 
     /// Whether the texts are the same.
@@ -229,14 +409,7 @@ impl Diff {
             out.push_str(&h.header());
             out.push('\n');
             for l in &self.lines[h.lines.clone()] {
-                out.push(match l.kind {
-                    LineKind::Context => ' ',
-                    LineKind::Added => '+',
-                    LineKind::Removed => '-',
-                    LineKind::Summary => '~',
-                });
-                out.push_str(&l.text);
-                out.push('\n');
+                push_unified_line(&mut out, l);
             }
         }
         out
@@ -269,8 +442,20 @@ impl Diff {
     }
 }
 
+fn push_unified_line(out: &mut String, l: &DiffLine) {
+    out.push(match l.kind {
+        LineKind::Context => ' ',
+        LineKind::Added => '+',
+        LineKind::Removed => '-',
+        LineKind::Summary => '~',
+    });
+    out.push_str(&l.text);
+    out.push('\n');
+}
+
 /// Every line of both sides in order, from the line ops of `a` and `b`.
 fn walk<K: Eq + std::hash::Hash>(
+    algorithm: Algorithm,
     a: &[K],
     b: &[K],
     old_text: impl Fn(usize) -> String,
@@ -283,6 +468,7 @@ fn walk<K: Eq + std::hash::Hash>(
             old: Some(i + 1),
             new: None,
             text: old_text(i),
+            spans: Vec::new(),
         }));
     };
     let added = |lines: &mut Vec<DiffLine>, from: usize, len: usize| {
@@ -291,9 +477,10 @@ fn walk<K: Eq + std::hash::Hash>(
             old: None,
             new: Some(i + 1),
             text: new_text(i),
+            spans: Vec::new(),
         }));
     };
-    for op in capture_diff_slices(Algorithm::Myers, a, b) {
+    for op in capture_diff_slices(algorithm, a, b) {
         match op {
             DiffOp::Equal { old_index, new_index, len } => {
                 // The new side's text: a trailing comma that came or went shows as it is now
@@ -302,6 +489,7 @@ fn walk<K: Eq + std::hash::Hash>(
                     old: Some(old_index + k + 1),
                     new: Some(new_index + k + 1),
                     text: new_text(new_index + k),
+                    spans: Vec::new(),
                 }));
             }
             DiffOp::Delete { old_index, old_len, .. } => removed(&mut lines, old_index, old_len),
@@ -313,6 +501,128 @@ fn walk<K: Eq + std::hash::Hash>(
         }
     }
     lines
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum TokenClass {
+    Word,
+    Space,
+    Punct,
+}
+
+fn token_class(c: char) -> TokenClass {
+    if c.is_alphanumeric() || c == '_' {
+        TokenClass::Word
+    } else if c.is_whitespace() {
+        TokenClass::Space
+    } else {
+        TokenClass::Punct
+    }
+}
+
+/// Partitions `s` into word, whitespace, and punctuation slices with exact UTF-8 byte ranges.
+fn tokenize_slices(s: &str) -> Vec<(&str, Range<usize>)> {
+    let mut out = Vec::new();
+    let mut chars = s.char_indices().peekable();
+    while let Some((start, ch)) = chars.next() {
+        let cls = token_class(ch);
+        let mut end = start + ch.len_utf8();
+        if cls != TokenClass::Punct {
+            while let Some(&(next_idx, next_ch)) = chars.peek() {
+                if token_class(next_ch) == cls {
+                    end = next_idx + next_ch.len_utf8();
+                    chars.next();
+                } else {
+                    break;
+                }
+            }
+        }
+        out.push((&s[start..end], start..end));
+    }
+    out
+}
+
+fn push_span(spans: &mut Vec<InlineSpan>, range: Range<usize>, changed: bool) {
+    if range.is_empty() {
+        return;
+    }
+    if let Some(last) = spans.last_mut()
+        && last.changed == changed
+        && last.range.end == range.start
+    {
+        last.range.end = range.end;
+        return;
+    }
+    spans.push(InlineSpan { range, changed });
+}
+
+/// Computes coalesced intra-line word/punctuation spans for a paired `(old, new)` modified line.
+fn inline_pair(old: &str, new: &str) -> (Vec<InlineSpan>, Vec<InlineSpan>) {
+    if old == new {
+        return (Vec::new(), Vec::new());
+    }
+    let a_toks = tokenize_slices(old);
+    let b_toks = tokenize_slices(new);
+    let a_words: Vec<&str> = a_toks.iter().map(|t| t.0).collect();
+    let b_words: Vec<&str> = b_toks.iter().map(|t| t.0).collect();
+    let mut old_spans = Vec::new();
+    let mut new_spans = Vec::new();
+    for op in capture_diff_slices(Algorithm::Myers, &a_words, &b_words) {
+        match op {
+            DiffOp::Equal { old_index, new_index, len } => {
+                if len > 0 {
+                    push_span(&mut old_spans, a_toks[old_index].1.start..a_toks[old_index + len - 1].1.end, false);
+                    push_span(&mut new_spans, b_toks[new_index].1.start..b_toks[new_index + len - 1].1.end, false);
+                }
+            }
+            DiffOp::Delete { old_index, old_len, .. } => {
+                if old_len > 0 {
+                    push_span(&mut old_spans, a_toks[old_index].1.start..a_toks[old_index + old_len - 1].1.end, true);
+                }
+            }
+            DiffOp::Insert { new_index, new_len, .. } => {
+                if new_len > 0 {
+                    push_span(&mut new_spans, b_toks[new_index].1.start..b_toks[new_index + new_len - 1].1.end, true);
+                }
+            }
+            DiffOp::Replace { old_index, old_len, new_index, new_len } => {
+                if old_len > 0 {
+                    push_span(&mut old_spans, a_toks[old_index].1.start..a_toks[old_index + old_len - 1].1.end, true);
+                }
+                if new_len > 0 {
+                    push_span(&mut new_spans, b_toks[new_index].1.start..b_toks[new_index + new_len - 1].1.end, true);
+                }
+            }
+        }
+    }
+    (old_spans, new_spans)
+}
+
+/// Populates [`DiffLine::spans`] on paired `Removed` + `Added` runs.
+fn populate_inline_spans(lines: &mut [DiffLine]) {
+    let mut i = 0;
+    while i < lines.len() {
+        if lines[i].kind != LineKind::Removed {
+            i += 1;
+            continue;
+        }
+        let r_start = i;
+        while i < lines.len() && lines[i].kind == LineKind::Removed {
+            i += 1;
+        }
+        let r_end = i;
+        let a_start = i;
+        while i < lines.len() && lines[i].kind == LineKind::Added {
+            i += 1;
+        }
+        let a_end = i;
+        let paired = (r_end - r_start).min(a_end - a_start);
+        for k in 0..paired {
+            let (old_spans, new_spans) = inline_pair(&lines[r_start + k].text, &lines[a_start + k].text);
+            lines[r_start + k].spans = old_spans;
+            lines[a_start + k].spans = new_spans;
+        }
+    }
 }
 
 /// The hunks over `lines`: each change with up to `context` unchanged lines on either side;
@@ -445,7 +755,8 @@ fn merge_summaries(lines: &mut Vec<DiffLine>, a: &[JsonLine], b: &[JsonLine]) {
                 } else {
                     format!("{pad}{name}: {} → {}", group_digits(old_len), group_digits(new_len))
                 };
-                lines[r] = DiffLine { kind: LineKind::Summary, old: lines[r].old, new: lines[j].new, text };
+                lines[r] =
+                    DiffLine { kind: LineKind::Summary, old: lines[r].old, new: lines[j].new, text, spans: Vec::new() };
                 drop.push(j);
             }
         }
@@ -604,5 +915,156 @@ mod tests {
         assert_eq!(group_digits(999), "999");
         assert_eq!(group_digits(2539), "2,539");
         assert_eq!(group_digits(1234567), "1,234,567");
+    }
+
+    #[test]
+    fn patience_code_diff_keeps_function_boundaries_aligned() {
+        let old = "\
+fn alpha() -> i32 {
+    let x = 1;
+    x
+}
+";
+        let new = "\
+fn prep() -> i32 {
+    let x = 0;
+    x
+}
+
+fn alpha() -> i32 {
+    let x = 1;
+    x
+}
+";
+        let d = Diff::code(old, new, CONTEXT);
+        assert_eq!(d.removed(), 0, "inserting a function before alpha removes nothing: {:#?}", d.lines);
+        assert_eq!(d.added(), 5);
+        assert_eq!(d.apply(&[true]).unwrap(), new);
+        assert_eq!(DiffAlgorithm::default(), DiffAlgorithm::Myers);
+        let myers = Diff::text_with(old, new, CONTEXT, DiffAlgorithm::Myers);
+        assert_eq!(myers.apply(&[true]).unwrap(), new);
+    }
+
+    #[test]
+    fn inline_spans_pinpoint_changed_tokens_with_utf8_safety() {
+        let old = "def find_cells(image, threshold=0.5, unit=\"µV\"):";
+        let new = "def find_cells(image, threshold=0.45, unit=\"mV\"):";
+        let d = Diff::text(old, new, CONTEXT);
+        assert_eq!(d.lines.len(), 2);
+        let (rem, add) = (&d.lines[0], &d.lines[1]);
+        assert_eq!(rem.kind, LineKind::Removed);
+        assert_eq!(add.kind, LineKind::Added);
+
+        // Changed substrings in old and new must be exact token edits
+        let rem_changed: Vec<&str> =
+            rem.spans.iter().filter(|s| s.changed).map(|s| &rem.text[s.range.clone()]).collect();
+        let add_changed: Vec<&str> =
+            add.spans.iter().filter(|s| s.changed).map(|s| &add.text[s.range.clone()]).collect();
+        assert_eq!(rem_changed, vec!["5", "µV"]);
+        assert_eq!(add_changed, vec!["45", "mV"]);
+
+        // Spans partition the entire byte length contiguously
+        assert_eq!(rem.spans.first().unwrap().range.start, 0);
+        assert_eq!(rem.spans.last().unwrap().range.end, rem.text.len());
+        assert_eq!(add.spans.first().unwrap().range.start, 0);
+        assert_eq!(add.spans.last().unwrap().range.end, add.text.len());
+        for w in rem.spans.windows(2) {
+            assert_eq!(w[0].range.end, w[1].range.start);
+        }
+
+        // Pure insertions have empty inline spans
+        let ins = Diff::text("a\n", "a\nb\n", CONTEXT);
+        assert!(ins.lines[1].spans.is_empty());
+    }
+
+    #[test]
+    fn split_rows_pair_removed_and_added_runs_deterministically() {
+        let old = "ctx1\nold_a\nold_b\nctx2\nctx3\n";
+        let new = "ctx1\nnew_a\nctx2\nadded_only\nctx3\n";
+        let d = Diff::text(old, new, CONTEXT);
+        assert_eq!(d.hunks.len(), 1);
+        // Lines:
+        // 0: Context("ctx1")
+        // 1: Removed("old_a")
+        // 2: Removed("old_b")
+        // 3: Added("new_a")
+        // 4: Context("ctx2")
+        // 5: Added("added_only")
+        // 6: Context("ctx3")
+        let rows = d.split_rows(0);
+        assert_eq!(
+            rows,
+            vec![
+                SplitRow { left: Some(0), right: Some(0) },
+                SplitRow { left: Some(1), right: Some(3) },
+                SplitRow { left: Some(2), right: None },
+                SplitRow { left: Some(4), right: Some(4) },
+                SplitRow { left: None, right: Some(5) },
+                SplitRow { left: Some(6), right: Some(6) },
+            ]
+        );
+        assert!(d.split_rows(99).is_empty());
+    }
+
+    #[test]
+    fn anchors_comments_and_snapshots_roundtrip_json() {
+        let d = Diff::text("alpha\nbeta\n", "alpha\ngamma\n", CONTEXT);
+        assert_eq!(d.anchor(0), Some(DiffLineAnchor { line_index: 0, old_line: Some(1), new_line: Some(1) }));
+        assert_eq!(d.anchor(1), Some(DiffLineAnchor { line_index: 1, old_line: Some(2), new_line: None }));
+        assert_eq!(d.anchor(2), Some(DiffLineAnchor { line_index: 2, old_line: None, new_line: Some(2) }));
+        assert_eq!(d.anchor(9), None);
+
+        let comment = DiffComment {
+            id: "c-1".into(),
+            anchor: d.anchor(2).unwrap(),
+            author: "Ada".into(),
+            timestamp: Some("09:42".into()),
+            body: "Check threshold sensitivity.".into(),
+            resolved: false,
+            badge: Some("Promoted: Domain".into()),
+        };
+        let encoded = serde_json::to_string(&comment).unwrap();
+        assert_eq!(serde_json::from_str::<DiffComment>(&encoded).unwrap(), comment);
+
+        let snap = SnapshotRef { id: "turn-1".into(), label: "Agent Turn 1".into(), summary: Some("+2 −1".into()) };
+        let snap_json = serde_json::to_string(&snap).unwrap();
+        assert_eq!(serde_json::from_str::<SnapshotRef>(&snap_json).unwrap(), snap);
+    }
+
+    #[test]
+    fn context_snippet_packages_hunk_header_anchor_and_local_window() {
+        let old: String = (1..=12).map(|i| format!("line {i}\n")).collect();
+        let new = old.replace("line 5\n", "line five\n");
+        let d = Diff::text(&old, &new, 2);
+
+        let inside = d.context_snippet(5, 2).expect("added line inside hunk");
+        assert_eq!(
+            inside,
+            CommentContextSnippet {
+                hunk_header: Some("@@ -3,5 +3,5 @@".into()),
+                anchor: DiffLineAnchor { line_index: 5, old_line: None, new_line: Some(5) },
+                snippet_unified: " line 4\n-line 5\n+line five\n line 6\n line 7\n".into(),
+            }
+        );
+        let encoded = serde_json::to_string(&inside).unwrap();
+        assert_eq!(serde_json::from_str::<CommentContextSnippet>(&encoded).unwrap(), inside);
+
+        let outside = d.context_snippet(11, 1).expect("context line outside hunk");
+        assert_eq!(
+            outside,
+            CommentContextSnippet {
+                hunk_header: None,
+                anchor: DiffLineAnchor { line_index: 11, old_line: Some(11), new_line: Some(11) },
+                snippet_unified: " line 10\n line 11\n line 12\n".into(),
+            }
+        );
+
+        let clamped_start = d.context_snippet(0, 2).expect("clamped at start of diff");
+        assert_eq!(clamped_start.hunk_header, None);
+        assert_eq!(clamped_start.snippet_unified, " line 1\n line 2\n line 3\n");
+
+        let full = d.context_snippet(5, usize::MAX).expect("saturating radius");
+        assert_eq!(full.snippet_unified.lines().count(), d.lines.len());
+        assert_eq!(d.context_snippet(99, 2), None);
     }
 }

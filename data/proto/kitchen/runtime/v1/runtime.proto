@@ -156,6 +156,26 @@ message AppCall {
   bytes body = 2;
 }
 
+// Opens a table the folder holds, with steps (JSON) applied; answered with `table` (JSON).
+message TableOpen {
+  string path = 1;
+  bytes steps = 2;
+}
+
+// Rows of an open table: what a screen shows. `view` (JSON) sorts and filters them first.
+message TableRange {
+  string table = 1;
+  repeated string columns = 2;
+  uint64 start = 3;
+  uint64 len = 4;
+  bytes view = 5;
+  string compression = 6;
+}
+
+message TableClose {
+  string table = 1;
+}
+
 message Request {
   Caller caller = 1;
   oneof call {
@@ -177,6 +197,9 @@ message Request {
     SourceRange source_range = 17;
     Preview preview = 18;
     AppCall app_call = 19;
+    TableOpen table_open = 20;
+    TableRange table_range = 21;
+    TableClose table_close = 22;
   }
 }
 
@@ -253,6 +276,10 @@ message Answer {
     bytes described = 15;
     Previewed previewed = 16;
     bytes app_answer = 17;
+    // An open table (`table.open`): its JSON description.
+    bytes table = 18;
+    // Rows of an open table: an Arrow IPC chunk (`encoding` "arrow-ipc"), `region` = [start, total].
+    Chunk rows = 19;
   }
 }
 

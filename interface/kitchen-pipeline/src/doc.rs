@@ -110,6 +110,34 @@ pub struct RecipeEntry {
     pub summary: SharedString,
     /// Where it comes from.
     pub origin: RecipeOrigin,
+    /// Its version (`v1`), shown beside where it comes from; 0 when it has none.
+    pub version: u32,
+    /// Its labels (`filter`, `ephys`), shown as chips.
+    pub labels: Vec<SharedString>,
+}
+
+impl RecipeEntry {
+    /// A recipe with no version and no labels.
+    pub fn new(
+        op: impl Into<String>,
+        title: impl Into<SharedString>,
+        summary: impl Into<SharedString>,
+        origin: RecipeOrigin,
+    ) -> Self {
+        Self { op: op.into(), title: title.into(), summary: summary.into(), origin, version: 0, labels: Vec::new() }
+    }
+
+    /// With its version.
+    pub fn version(mut self, version: u32) -> Self {
+        self.version = version;
+        self
+    }
+
+    /// With its labels.
+    pub fn labels(mut self, labels: impl IntoIterator<Item = impl Into<SharedString>>) -> Self {
+        self.labels = labels.into_iter().map(Into::into).collect();
+        self
+    }
 }
 
 /// A named set of parameter values for one operation ("Spikes", "LFP"), offered in the inspector
@@ -233,6 +261,12 @@ pub trait PipelineHost: 'static {
         Vec::new()
     }
 
+    /// Where the person's library of recipes is kept (`~/.local/share/app/recipes`), shown under
+    /// the Recipes pane. None: not shown.
+    fn recipes_place(&self, _cx: &App) -> Option<SharedString> {
+        None
+    }
+
     /// Named parameter sets of operation `op`, offered in the inspector.
     fn presets(&self, _op: &str, _cx: &App) -> Vec<Preset> {
         Vec::new()
@@ -250,6 +284,12 @@ pub trait PipelineHost: 'static {
         _cx: &mut App,
     ) -> Option<AnyView> {
         None
+    }
+
+    /// Whether parameter `param` of operation `op` has no row in the inspector (the app edits it in
+    /// its own section, [`Self::node_editor`]).
+    fn hides_param(&self, _op: &str, _param: &str) -> bool {
+        false
     }
 
     /// Where operation `op` is explained and written: its Markdown explainer and its links.
@@ -301,6 +341,38 @@ pub trait PipelineHost: 'static {
 
     /// The pipeline changed (keep it in the project, a file).
     fn changed(&self, _pipeline: &Pipeline, _cx: &mut App) {}
+
+    /// Whether the app keeps the undo history (its own document is the truth, and [`Self::changed`]
+    /// turns each edit into one of its steps). Then the canvas's undo and redo call [`Self::undo`]
+    /// and [`Self::redo`], and the app hands the result back with [`PipelineDoc::replace`]; the
+    /// document keeps no history of its own.
+    fn owns_history(&self) -> bool {
+        false
+    }
+
+    /// Back one step in the app's history (with [`Self::owns_history`]).
+    fn undo(&self, _cx: &mut App) {}
+
+    /// Forward one step in the app's history (with [`Self::owns_history`]).
+    fn redo(&self, _cx: &mut App) {}
+
+    /// One line under a node's title in place of its ports: how the app would call the operation
+    /// (`.bandpass(300, 6000)`). `None`: the ports.
+    fn call_line(&self, _op: &str, _params: &BTreeMap<String, ParamValue>) -> Option<SharedString> {
+        None
+    }
+
+    /// The app's own section of node `id` in the inspector, under its parameters (a recipe use's
+    /// definition: its name, labels, operations). The host keeps the view. `None`: nothing.
+    fn node_editor(
+        &self,
+        _id: &str,
+        _doc: &Entity<PipelineDoc>,
+        _window: &mut Window,
+        _cx: &mut App,
+    ) -> Option<AnyView> {
+        None
+    }
 }
 
 /// What the document tells its views.
@@ -390,11 +462,13 @@ impl PipelineDoc {
         match f(&mut self.graph, &self.catalog) {
             Ok(r) => {
                 if self.graph.pipeline != before {
-                    self.undo.push(before);
-                    if self.undo.len() > HISTORY {
-                        self.undo.remove(0);
+                    if !self.host.owns_history() {
+                        self.undo.push(before);
+                        if self.undo.len() > HISTORY {
+                            self.undo.remove(0);
+                        }
+                        self.redo.clear();
                     }
-                    self.redo.clear();
                     self.status = None;
                     self.host.changed(&self.graph.pipeline, cx);
                     cx.emit(DocEvent::Changed);
@@ -413,6 +487,11 @@ impl PipelineDoc {
 
     /// Back one edit.
     pub fn undo(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.host.owns_history() {
+            let host = self.host.clone();
+            cx.defer(move |cx| host.undo(cx));
+            return true;
+        }
         let Some(p) = self.undo.pop() else { return false };
         self.redo.push(std::mem::replace(&mut self.graph.pipeline, p));
         self.host.changed(&self.graph.pipeline, cx);
@@ -423,6 +502,11 @@ impl PipelineDoc {
 
     /// Forward one edit.
     pub fn redo(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.host.owns_history() {
+            let host = self.host.clone();
+            cx.defer(move |cx| host.redo(cx));
+            return true;
+        }
         let Some(p) = self.redo.pop() else { return false };
         self.undo.push(std::mem::replace(&mut self.graph.pipeline, p));
         self.host.changed(&self.graph.pipeline, cx);
@@ -433,12 +517,12 @@ impl PipelineDoc {
 
     /// Whether there is something to undo.
     pub fn can_undo(&self) -> bool {
-        !self.undo.is_empty()
+        self.host.owns_history() || !self.undo.is_empty()
     }
 
     /// Whether there is something to redo.
     pub fn can_redo(&self) -> bool {
-        !self.redo.is_empty()
+        self.host.owns_history() || !self.redo.is_empty()
     }
 
     /// What the graph lacks to run (every problem at once), none when it can run.

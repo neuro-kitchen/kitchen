@@ -33,7 +33,7 @@ impl Sequence {
                     .is_some_and(|e| EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()))
             })
             .collect();
-        files.sort_by(|a, b| natural_key(a).cmp(&natural_key(b)));
+        files.sort_by_key(|a| natural_key(a));
         let first = files.first().ok_or_else(|| VideoError::Unsupported {
             path: dir.to_path_buf(),
             hint: "no PNG, JPEG or TIFF frames in this folder".into(),
@@ -82,7 +82,7 @@ fn read_timestamps(path: &Path) -> VideoResult<Option<Vec<f64>>> {
     let Ok(text) = std::fs::read_to_string(path) else { return Ok(None) };
     let mut out = Vec::new();
     for (i, line) in text.lines().enumerate() {
-        let last = line.split([',', '\t', ' ']).filter(|f| !f.is_empty()).last().unwrap_or("");
+        let last = line.split([',', '\t', ' ']).rfind(|f| !f.is_empty()).unwrap_or("");
         match last.parse::<f64>() {
             Ok(t) => out.push(t),
             Err(_) if i == 0 || line.trim().is_empty() => {}

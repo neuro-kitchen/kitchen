@@ -18,14 +18,15 @@ use gpui_kit::{
     px,
 };
 use kitchen_ui::chat::{ChatContext, ChatEvent, ChatMessage, ChatPane, Location, ToolCall};
+use kitchen_ui::diff::{CONTEXT, Diff, DiffComment, LineKind, SnapshotRef};
 use kitchen_ui::table::{
     Column, Density, Lines, Selection, SummaryStart, TableData, TableEvent, TableOptions, TableStyle, TableView,
     Toolbar,
 };
 use kitchen_ui::theme::{self, color, palette::hsla_rgb};
 use kitchen_ui::widgets::{
-    AccentChanged, AccentPicker, CodeChanged, CodeLanguage, CodeView, DiffView, EmptyState, HunkDecision, MenuSelect,
-    Section, TextView, icon_button, row, scrub_field, scrub_label, slider, stepper, swatch,
+    AccentChanged, AccentPicker, CodeChanged, CodeLanguage, CodeView, DiffEvent, DiffView, EmptyState, HunkDecision,
+    MenuSelect, Section, TextView, icon_button, row, scrub_field, scrub_label, slider, stepper, swatch,
 };
 use kitchen_ui::{Commit, Look, Palette, ParamEditor, Params};
 use serde::{Deserialize, Serialize};
@@ -294,6 +295,18 @@ pub fn session_sample() -> (String, String) {
     (serde_json::to_string_pretty(&old).unwrap_or_default(), serde_json::to_string_pretty(&new).unwrap_or_default())
 }
 
+/// Snapshot diffs of `PYTHON_SAMPLE`: 0 = Base, 1 = Agent Turn 1, 2 = Working Tree.
+pub fn script_snapshot_diff(snapshot: usize) -> Diff {
+    let target = match snapshot {
+        0 => PYTHON_SAMPLE.to_string(),
+        1 => PYTHON_SAMPLE.replace("threshold=0.5", "threshold=0.45"),
+        _ => PYTHON_SAMPLE
+            .replace("threshold=0.5", "threshold=0.45")
+            .replace("c.area > 20", "c.area > 30 and c.solidity > 0.8"),
+    };
+    Diff::code(PYTHON_SAMPLE, &target, CONTEXT)
+}
+
 /// A short conversation with a tool call.
 pub fn conversation_sample() -> Vec<ChatMessage> {
     vec![
@@ -319,6 +332,8 @@ pub struct Gallery {
     pub script_text: String,
     /// The hunk decisions the session diff reported.
     pub decisions: Vec<HunkDecision>,
+    /// Interactive diff events emitted by `text_diff`.
+    pub diff_events: Vec<DiffEvent>,
     /// The prompts the chat sent.
     pub chat_sent: Vec<String>,
     /// How many times the chat asked to stop.
@@ -375,10 +390,69 @@ impl Gallery {
             g.decisions.push(*e);
             cx.notify();
         });
-        let edited = PYTHON_SAMPLE
-            .replace("threshold=0.5", "threshold=0.45")
-            .replace("c.area > 20", "c.area > 30 and c.solidity > 0.8");
-        let text_diff = cx.new(|_| DiffView::text("script-diff", PYTHON_SAMPLE, &edited).title("find_cells.py"));
+        let initial_script_diff = script_snapshot_diff(2);
+        let first_added = initial_script_diff.lines.iter().position(|l| l.kind == LineKind::Added).unwrap_or(0);
+        let initial_comment = DiffComment {
+            id: "c-threshold".into(),
+            anchor: initial_script_diff.anchor(first_added).unwrap_or(kitchen_ui::diff::DiffLineAnchor {
+                line_index: first_added,
+                old_line: None,
+                new_line: Some(1),
+            }),
+            author: "Ada".into(),
+            timestamp: Some("09:42".into()),
+            body: "Keep 0.45 only for H&E slides; fluorescence needs higher contrast.".into(),
+            resolved: false,
+            badge: None,
+        };
+        let snapshots = vec![
+            SnapshotRef { id: "base".into(), label: "Base".into(), summary: Some("0".into()) },
+            SnapshotRef { id: "turn-1".into(), label: "Agent Turn 1".into(), summary: Some("+1 −1".into()) },
+            SnapshotRef { id: "working".into(), label: "Working Tree".into(), summary: Some("+2 −2".into()) },
+        ];
+        let text_diff = cx.new(|_| {
+            DiffView::new("script-diff", initial_script_diff)
+                .title("find_cells.py")
+                .snapshots(snapshots, 2)
+                .commentable(true)
+                .comments(vec![initial_comment])
+                .comment_actions(vec![("promote".into(), "Promote to Lesson".into())])
+        });
+        let text_diff_sub = cx.subscribe(&text_diff, |g: &mut Self, view, e: &DiffEvent, cx| {
+            g.diff_events.push(e.clone());
+            match e {
+                DiffEvent::SnapshotSelected(idx) => {
+                    let next = script_snapshot_diff(*idx);
+                    view.update(cx, |v, cx| v.set_diff(next, cx));
+                }
+                DiffEvent::CommentAdded { anchor, body } => {
+                    view.update(cx, |v, cx| {
+                        let mut list = v.comment_list().to_vec();
+                        list.push(DiffComment {
+                            id: format!("c-{}", list.len() + 1),
+                            anchor: *anchor,
+                            author: "You".into(),
+                            timestamp: Some("now".into()),
+                            body: body.clone(),
+                            resolved: false,
+                            badge: None,
+                        });
+                        v.set_comments(list, cx);
+                    });
+                }
+                DiffEvent::CommentAction { id, action } if action == "promote" => {
+                    view.update(cx, |v, cx| {
+                        let mut list = v.comment_list().to_vec();
+                        if let Some(c) = list.iter_mut().find(|c| c.id == *id) {
+                            c.badge = Some("Promoted: Lesson".into());
+                        }
+                        v.set_comments(list, cx);
+                    });
+                }
+                _ => {}
+            }
+            cx.notify();
+        });
 
         let timeline = cx.new(|_| kitchen_ui::timeline::Timeline::new("A morning's work"));
         let (items, end) = timeline_sample();
@@ -447,6 +521,7 @@ impl Gallery {
             page: Page::Widgets,
             script_text: PYTHON_SAMPLE.to_string(),
             decisions: Vec::new(),
+            diff_events: Vec::new(),
             chat_sent: Vec::new(),
             chat_stops: 0,
             params,
@@ -464,7 +539,7 @@ impl Gallery {
             similar_to: None,
             unit_picks: Vec::new(),
             unit_filters: Vec::new(),
-            _subs: vec![sub, script_sub, diff_sub, chat_sub, timeline_sub, units_sub],
+            _subs: vec![sub, script_sub, diff_sub, text_diff_sub, chat_sub, timeline_sub, units_sub],
         }
     }
 
@@ -801,7 +876,7 @@ impl Gallery {
             .size_full()
             .gap(px(theme::LG))
             .child(caption("An agent's proposed change to session.json, compared by key: reordered keys are no change, the cell list is one line. Accept or reject each hunk."))
-            .child(div().h(px(420.)).flex_none().child(self.session_diff.clone()))
+            .child(div().h(px(270.)).flex_none().child(self.session_diff.clone()))
             .child(h_flex().gap(px(theme::SM)).child(caption("Decisions reported:")).child(div().text_xs().child(decided.to_string())).child(
                 icon_button("gallery-diff-reset", IconName::Undo2, "Review again").on_click(move |_, _, cx| {
                     let _ = this.update(cx, |g, cx| {
@@ -812,7 +887,7 @@ impl Gallery {
                     });
                 }),
             ))
-            .child(div().h(px(260.)).flex_none().child(self.text_diff.clone()));
+            .child(div().h(px(400.)).flex_none().child(self.text_diff.clone()));
         h_flex()
             .size_full()
             .items_start()

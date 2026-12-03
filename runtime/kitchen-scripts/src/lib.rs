@@ -13,9 +13,12 @@
 //! 4. **Run** ([`worker`]): out of process, so a script never takes the app down: a warm Python
 //!    worker, or the Rust file compiled once per version. Data travels as files in memory.
 //!
+//! The Console ([`console`]) tries code on the app's tables, which are there by name.
+//!
 //! [`ScriptOp`] is a checked script as an [`kitchen_engine::Operation`] for the engine; [`run`] runs
 //! a script file once as a program (the Code workspace's Run).
 
+pub mod console;
 pub mod interface;
 pub mod probe;
 pub mod review;
@@ -26,6 +29,7 @@ use std::path::{Path, PathBuf};
 
 use sha2::{Digest, Sha256};
 
+pub use console::{CellOutput, ColumnFile, Console, Made, Sent, Stop, Variable, Variables};
 pub use interface::{Interface, Options, RawSignature};
 pub use probe::{ProbeResult, probe};
 pub use review::{Approval, Approvals, ConfirmPolicy, Status};

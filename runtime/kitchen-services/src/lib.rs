@@ -8,6 +8,7 @@
 //!   workspace, jobs, what steps produced. In memory, never written.
 //! - [`people`]: who is working (the lab's people, ORCID iDs), so records say who did what.
 //! - [`env`]: a project's environments for its scripts (which Python, which packages).
+//! - [`python_tools`]: the Python tools favoured when found (uv, ruff, ty), as Settings picks them.
 //! - [`changes`]: what the Changes panel compares (baselines, normalised JSON, the last commit).
 //!
 //! Moved out of kitchen-shell in phase 2, step 3c: no drawing here.
@@ -17,3 +18,4 @@ pub mod changes;
 pub mod env;
 pub mod jobs;
 pub mod people;
+pub mod python_tools;

@@ -160,7 +160,7 @@ mod tests {
         // Rows 3–4, columns 2–5: across four chunks
         let (dtype, bytes) = read_region(&dir, "labels/0", &[3, 2], &[2, 4], 1 << 20).unwrap();
         assert_eq!(dtype, "u16");
-        let values: Vec<u16> = bytes.chunks_exact(2).map(|b| u16::from_le_bytes([b[0], b[1]])).collect();
+        let values: Vec<u16> = bytes.as_chunks::<2>().0.iter().map(|b| u16::from_le_bytes([b[0], b[1]])).collect();
         assert_eq!(values, [302, 303, 304, 305, 402, 403, 404, 405]);
 
         // Outside the array, the wrong rank, too large: refused with why

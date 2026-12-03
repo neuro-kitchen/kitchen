@@ -29,6 +29,9 @@ stdio (tools, tests).*
 | `source.describe` | a source's path | the app's description of it, as the app's JSON (lucem: an image's levels, channels, pixel size) |
 | `source.range` | a source's path, one of its arrays as the app names them, a region | that region's elements, as `result.range`; the app reads its own formats (an OME-Zarr, a TIFF), so a source is read without being kept |
 | `app.call` | a method, a JSON body | the app's JSON: an app's own calls, for what the contract does not say yet (lucem's histology service); they need a caller that may control |
+| `table.open` | a path in the folder, the app's steps (JSON) | the table's id, name, rows and columns (name, Arrow type, role, unit, label): the table stays with the runtime |
+| `table.range` | a table's id, columns, first row, how many, the screen's view (sort, filters) | those rows as one Arrow IPC batch, and how many rows the view keeps |
+| `table.close` | a table's id | done: the runtime may let it go |
 | `offers` / `pin` | a screen | what it offers; pin an op there as a command |
 
 Paths a caller gives (`sources`, `source.*`, a `preview`'s filling) are inside the runtime's

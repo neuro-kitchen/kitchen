@@ -166,12 +166,15 @@ impl PipelineHost for DspkLike {
     }
 
     fn recipes(&self, _cx: &App) -> Vec<RecipeEntry> {
-        vec![RecipeEntry {
-            op: "recipe:spikes".into(),
-            title: "Spikes".into(),
-            summary: "Band-pass 300–6000 Hz, notch, CAR".into(),
-            origin: RecipeOrigin::BuiltIn,
-        }]
+        vec![
+            RecipeEntry::new("recipe:spikes", "Spikes", "Band-pass 300–6000 Hz, notch, CAR", RecipeOrigin::BuiltIn)
+                .version(1)
+                .labels(["filter", "reference", "ephys"]),
+        ]
+    }
+
+    fn recipes_place(&self, _cx: &App) -> Option<SharedString> {
+        Some("~/.local/share/gallery/recipes".into())
     }
 
     fn makes_recipes(&self) -> bool {

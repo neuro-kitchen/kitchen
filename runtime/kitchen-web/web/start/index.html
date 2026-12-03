@@ -1,0 +1,43 @@
+<!doctype html>
+<!--
+  The start page every neuro-kitchen web app shares (kitchen-web `web/start/`): the app's mark and
+  name, what this browser offers (Drawing, Threads, Compute) while the app downloads, then the
+  app. Everything that is the app's own (name, mark, colours, font, files) is in `app.json` beside
+  this page; `start.js` reads it. No inline script: the pages' Content-Security-Policy allows none.
+-->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Starting…</title>
+    <link rel="stylesheet" href="./start.css" />
+  </head>
+  <body>
+    <main id="note" aria-live="polite">
+      <div class="loader">
+        <svg class="mark" viewBox="0 0 80 80" fill="none" aria-hidden="true">
+          <defs>
+            <filter id="pencil" x="-12%" y="-12%" width="124%" height="124%">
+              <feTurbulence type="fractalNoise" baseFrequency="0.06" numOctaves="2" result="noise" />
+              <feDisplacementMap in="SourceGraphic" in2="noise" scale="1.05" xChannelSelector="R" yChannelSelector="G" />
+            </filter>
+          </defs>
+          <g class="mark-paths" filter="url(#pencil)" stroke-linecap="round" stroke-linejoin="round"></g>
+        </svg>
+        <p class="brand"></p>
+        <ul class="steps">
+          <li data-step="drawing"><span class="dot"></span><span class="label">Drawing</span><span class="detail"></span></li>
+          <li data-step="threads"><span class="dot"></span><span class="label">Threads</span><span class="detail"></span></li>
+          <li data-step="compute"><span class="dot"></span><span class="label">Compute</span><span class="detail"></span></li>
+          <li data-step="app"><span class="dot"></span><span class="label">App</span><span class="detail"></span></li>
+        </ul>
+        <div class="bar" aria-hidden="true"><div class="bar-fill"></div></div>
+        <div class="foot">
+          <span class="bytes"></span>
+          <button class="skip" type="button" hidden>Skip</button>
+        </div>
+      </div>
+    </main>
+    <script type="module" src="./start.js"></script>
+  </body>
+</html>

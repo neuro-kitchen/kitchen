@@ -261,6 +261,38 @@ pub enum Request {
         #[serde(default)]
         body: serde_json::Value,
     },
+    /// Opens a table the runtime's folder holds, `steps` (the app's JSON) applied: answered with
+    /// [`Answer::Table`]. Opening the same file with the same steps again gives the same id.
+    TableOpen {
+        /// The file, relative to the runtime's folder.
+        path: String,
+        /// The app's steps (curation), as JSON; null for none.
+        #[serde(default)]
+        steps: serde_json::Value,
+    },
+    /// Rows of an open table: what a screen shows ([`Answer::Rows`]).
+    TableRange {
+        /// The table's id.
+        table: String,
+        /// The columns, in this order; empty for all.
+        #[serde(default)]
+        columns: Vec<String>,
+        /// The first row of the view.
+        start: u64,
+        /// How many rows.
+        len: u64,
+        /// The screen's sort and filters (the app's JSON), applied before the range; null for none.
+        #[serde(default)]
+        view: serde_json::Value,
+        /// How the rows travel on the wire (`""` or `none`, `lz4`, `zstd`).
+        #[serde(default)]
+        compression: String,
+    },
+    /// Closes an open table: the runtime may let it go.
+    TableClose {
+        /// The table's id.
+        table: String,
+    },
 }
 
 /// A source the runtime's folder holds.
@@ -393,7 +425,17 @@ pub enum Answer {
         /// The app's JSON.
         body: serde_json::Value,
     },
-    /// Done, nothing to say (`run.cancel`, `result.export`).
+    /// To `table.open`.
+    Table {
+        /// The open table.
+        info: crate::TableInfo,
+    },
+    /// To `table.range`.
+    Rows {
+        /// The rows.
+        rows: crate::TableRows,
+    },
+    /// Done, nothing to say (`run.cancel`, `result.export`, `table.close`).
     Done,
 }
 

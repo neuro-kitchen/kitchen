@@ -46,10 +46,24 @@ impl Tools {
         Self { python, rustc }
     }
 
-    /// The Python of a project's `.venv` when there is one, else [`Tools::detect`]'s.
+    /// The Python of a project's `.venv` when there is one, else [`Tools::detect`]'s. With uv on
+    /// (Settings › Python tools) and a `pyproject.toml` in `dir`, the environment is synced first
+    /// (`uv sync`, as `uv run` does), so scripts run with the packages the project names.
     pub fn for_project(dir: &Path) -> Self {
         let mut t = Self::detect();
         let venv = if cfg!(windows) { dir.join(".venv/Scripts/python.exe") } else { dir.join(".venv/bin/python") };
+        // Once per project and process; a failed sync leaves the environment as it was (its error
+        // shows when a script needs a package)
+        static SYNCED: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
+        if dir.join("pyproject.toml").is_file()
+            && kitchen_services::python_tools::find(kitchen_services::python_tools::PyTool::Uv).is_some()
+        {
+            let mut synced = SYNCED.lock().unwrap_or_else(|e| e.into_inner());
+            if !synced.iter().any(|d| d == dir) {
+                synced.push(dir.to_path_buf());
+                let _ = kitchen_services::env::sync_python(dir, "scripts", &[]);
+            }
+        }
         if venv.is_file() {
             t.python = venv;
         }
@@ -62,11 +76,13 @@ impl Tools {
 pub fn support_dir() -> Result<PathBuf, String> {
     static DIR: OnceLock<Result<PathBuf, String>> = OnceLock::new();
     DIR.get_or_init(|| {
-        let files: [(&str, &str); 4] = [
+        let files: [(&str, &str); 6] = [
             ("kitchen_pipeline.py", include_str!("../python/kitchen_pipeline.py")),
             ("kitchen_runtime.py", include_str!("../python/kitchen_runtime.py")),
             ("kitchen_probe.py", include_str!("../python/kitchen_probe.py")),
             ("kitchen_worker.py", include_str!("../python/kitchen_worker.py")),
+            ("kitchen_tables.py", include_str!("../python/kitchen_tables.py")),
+            ("kitchen_console.py", include_str!("../python/kitchen_console.py")),
         ];
         let all: String = files.iter().map(|(_, t)| *t).collect();
         let dir = std::env::temp_dir().join(format!("kitchen-pipeline-{}", &hash(all.as_bytes())[7..19]));
@@ -192,7 +208,10 @@ pub struct RustBuild {
 }
 
 /// What a Rust script's `run` gets: the harness, compiled around the script.
-pub const RUST_HARNESS: &str = include_str!("harness.rs");
+pub const RUST_HARNESS: &str = concat!(include_str!("harness.rs"), include_str!("harness_main.rs"));
+
+/// The harness's types alone (a Console cell brings its own `main`).
+pub const RUST_TYPES: &str = include_str!("harness.rs");
 
 impl RustBuild {
     /// Builds with `tools.rustc` into the user's cache folder.

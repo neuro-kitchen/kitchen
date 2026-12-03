@@ -8,8 +8,9 @@
 //! ([`CodeWorkspace::new`] takes them). Running a script is a job with a cancel button; what it
 //! ran is reported ([`CodeEvent::Finished`]) for the app to record in its session.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use gpui_kit::assets::IconName;
@@ -33,8 +34,14 @@ use crate::complete::{self, Vocabulary};
 use crate::external::{self, ExternalEditor, FileChange, Watched};
 use crate::header::Port;
 use crate::keys::{self, OpenExternal, RunScript, SaveScript, ToggleChanges, with_key};
-use crate::run::{RunOutput, Runner, default_runner};
+use crate::run::{AsyncRunner, RunOutput, Runner, default_runner};
 use crate::script::Script;
+use crate::store::{FileStore, ScriptStore};
+
+mod files;
+mod view;
+
+use files::git_marks;
 
 /// A script as a pipeline node: typed ports, run by its script.
 #[derive(Clone, Debug, PartialEq)]
@@ -75,8 +82,14 @@ pub type ContextFn = Rc<dyn Fn(&App) -> Value>;
 /// The Code workspace.
 pub struct CodeWorkspace {
     dir: PathBuf,
+    /// Where the scripts are kept (files; memory in the browser).
+    store: Rc<dyn ScriptStore>,
+    /// How decorated operations read (`@dspk.op`): such a script is a pipeline node too.
+    ops: Option<kitchen_scripts::Options>,
     port_types: Vec<String>,
     runner: Runner,
+    /// Runs instead of `runner` when set (a page whose scripts run on its server).
+    async_runner: Option<AsyncRunner>,
     context: ContextFn,
     scripts: Vec<Script>,
     selected: Option<usize>,
@@ -100,6 +113,16 @@ pub struct CodeWorkspace {
     watched: Option<Watched>,
     /// Written outside while edited here: the outside text, until the user picks one.
     conflict: Option<String>,
+    /// The text ruff formatted on save, shown in the editor at the next frame (it needs the window).
+    formatted: Option<String>,
+    /// That text once shown: its change event is not an edit.
+    shown_formatted: Option<String>,
+    /// ruff's and ty's problems from the last save (`python_check`).
+    tool_problems: Vec<(usize, String)>,
+    /// The language servers of this process (ty's, ruff's), one per folder.
+    servers: Arc<Mutex<crate::lsp::Servers>>,
+    /// The servers the open script is shown to.
+    attached: Vec<Arc<crate::lsp::LspClient>>,
     _watch: Option<Task<()>>,
     /// What the editor completes: the app's names and Python's.
     vocabulary: Rc<Vocabulary>,
@@ -115,6 +138,9 @@ pub struct CodeWorkspace {
     files_drag: Option<(f32, f32)>,
     /// Folders folded in the scripts list.
     folded: std::collections::BTreeSet<PathBuf>,
+    /// The Console under the editor, when the app has one; whether it shows.
+    repl: Option<Entity<crate::console::ConsoleView>>,
+    repl_open: bool,
     /// Each script's state in git (modified, new), read on every rescan.
     git: std::collections::HashMap<PathBuf, GitMark>,
 }
@@ -143,12 +169,30 @@ impl CodeWorkspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
+        Self::with_store(dir, Rc::new(FileStore), None, port_types, context, window, cx)
+    }
+
+    /// The scripts in `dir` of `store` (the browser's: [`MemoryStore`](crate::MemoryStore)); with
+    /// `ops`, decorated operations (`@dspk.op`) are pipeline nodes without a `node` header line.
+    pub fn with_store(
+        dir: impl Into<PathBuf>,
+        store: Rc<dyn ScriptStore>,
+        ops: Option<kitchen_scripts::Options>,
+        port_types: Vec<String>,
+        context: impl Fn(&App) -> Value + 'static,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let dir = dir.into();
-        let _ = std::fs::create_dir_all(&dir);
+        store.create_dir(&dir);
+        let watch = store.is_files();
         let mut ws = Self {
             dir,
+            store,
+            ops,
             port_types,
             runner: default_runner(),
+            async_runner: None,
             context: Rc::new(context),
             scripts: Vec::new(),
             selected: None,
@@ -165,6 +209,11 @@ impl CodeWorkspace {
             external_setting: None,
             watched: None,
             conflict: None,
+            formatted: None,
+            shown_formatted: None,
+            tool_problems: Vec::new(),
+            servers: Arc::default(),
+            attached: Vec::new(),
             _watch: None,
             vocabulary: Rc::new(Vocabulary::python()),
             console_open: true,
@@ -173,16 +222,20 @@ impl CodeWorkspace {
             files_w: 248.,
             files_drag: None,
             folded: Default::default(),
+            repl: None,
+            repl_open: false,
             git: Default::default(),
         };
-        ws._watch = Some(cx.spawn_in(window, async move |this, cx| {
-            loop {
-                cx.background_executor().timer(WATCH_EVERY).await;
-                if this.update_in(cx, |w, window, cx| w.check_outside(window, cx)).is_err() {
-                    break;
+        ws._watch = watch.then(|| {
+            cx.spawn_in(window, async move |this, cx| {
+                loop {
+                    cx.background_executor().timer(WATCH_EVERY).await;
+                    if this.update_in(cx, |w, window, cx| w.check_outside(window, cx)).is_err() {
+                        break;
+                    }
                 }
-            }
-        }));
+            })
+        });
         ws.rescan(cx);
         if !ws.scripts.is_empty() {
             ws.select(0, window, cx);
@@ -190,9 +243,21 @@ impl CodeWorkspace {
         ws
     }
 
+    /// Shows `console` under the editor (its button is in the tab bar).
+    pub fn set_console(&mut self, console: Entity<crate::console::ConsoleView>) {
+        self.repl = Some(console);
+        self.repl_open = true;
+    }
+
     /// Runs scripts with `runner` instead of the default.
     pub fn set_runner(&mut self, runner: Runner) {
         self.runner = runner;
+    }
+
+    /// Runs scripts with `runner`, awaited on the UI thread (a page's link to its server), instead
+    /// of a runner off it.
+    pub fn set_async_runner(&mut self, runner: AsyncRunner) {
+        self.async_runner = Some(runner);
     }
 
     /// The scripts found.
@@ -223,9 +288,13 @@ impl CodeWorkspace {
     /// Reads the folder again.
     pub fn rescan(&mut self, cx: &mut Context<Self>) {
         let selected = self.selected().map(|s| s.path.clone());
-        let mut scripts: Vec<Script> = Vec::new();
-        collect_scripts(&self.dir, 0, &mut scripts);
-        self.git = git_marks(&self.dir);
+        let mut scripts: Vec<Script> = self
+            .store
+            .list(&self.dir)
+            .iter()
+            .filter_map(|p| Script::read(p, self.store.as_ref(), self.ops.as_ref()))
+            .collect();
+        self.git = if self.store.is_files() { git_marks(&self.dir) } else { Default::default() };
         scripts.sort_by(|a, b| a.path.cmp(&b.path));
         self.selected = selected.and_then(|p| scripts.iter().position(|s| s.path == p));
         self.scripts = scripts;
@@ -233,19 +302,48 @@ impl CodeWorkspace {
         cx.notify();
     }
 
+    /// Opens the script at `path` (read again first, so a new one is found); `false` when it is
+    /// not one of the workspace's.
+    pub fn open_path(&mut self, path: &std::path::Path, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        self.rescan(cx);
+        match self.scripts.iter().position(|s| s.path == path) {
+            Some(i) => {
+                self.select(i, window, cx);
+                true
+            }
+            None => false,
+        }
+    }
+
     /// Opens script `i` in the editor.
     pub fn select(&mut self, i: usize, window: &mut Window, cx: &mut Context<Self>) {
         let Some(s) = self.scripts.get(i).cloned() else { return };
-        let text = std::fs::read_to_string(&s.path).unwrap_or_default();
+        let text = self.store.read(&s.path).unwrap_or_default();
         let language = s.language;
         let problems = s.meta.problems.clone();
         let editor = cx.new(|cx| CodeView::new(language, text.clone(), window, cx).editable(true).errors(problems));
-        let sub = cx.subscribe(&editor, |this, _, _: &CodeChanged, cx| {
+        let sub = cx.subscribe(&editor, |this, _, e: &CodeChanged, cx| {
+            if this.shown_formatted.as_deref() == Some(e.0.as_str()) {
+                this.shown_formatted = None;
+                return;
+            }
             this.dirty = true;
+            // The servers see each edit (their problems come back as you type)
+            if let Some(path) = this.selected().map(|s| s.path.clone()) {
+                let uri = crate::lsp::uri(&path);
+                for c in this.attached.clone() {
+                    let (uri, text) = (uri.clone(), e.0.clone());
+                    cx.background_spawn(async move {
+                        let _ = c.sync(&uri, &text);
+                    })
+                    .detach();
+                }
+            }
             this.refresh_changes(cx);
             cx.notify();
         });
         complete::attach(&editor, self.vocabulary.clone(), cx);
+        self.attach_servers(&s, &text, &editor, cx);
         self.tracking = Some(ChangeTracking::open(&s.path, &text, self.change_base));
         self.watched = Some(Watched::new(&s.path, &text));
         self.conflict = None;
@@ -255,6 +353,100 @@ impl CodeWorkspace {
         self.output = None;
         self.message = None;
         self.refresh_changes(cx);
+        cx.notify();
+    }
+
+    /// Shows a Python script to ty's and ruff's language servers when Settings › Python tools has
+    /// them on (desktop): started off the UI thread for the script's folder, then ty's answers
+    /// join the editor's completions, hover and definitions, and both servers' problems its marks.
+    fn attach_servers(&mut self, s: &Script, text: &str, editor: &Entity<CodeView>, cx: &mut Context<Self>) {
+        self.attached.clear();
+        if cfg!(target_family = "wasm") || s.language != CodeLanguage::Python {
+            return;
+        }
+        use kitchen_services::python_tools::{self, PyTool};
+        let tools = python_tools::current();
+        let mut wanted = Vec::new();
+        if tools.ty_server
+            && let Some(p) = python_tools::find(PyTool::Ty)
+        {
+            wanted.push(("ty", p));
+        }
+        if tools.ruff_server
+            && let Some(p) = python_tools::find(PyTool::Ruff)
+        {
+            wanted.push(("ruff", p));
+        }
+        let Some(root) = s.path.parent().map(Path::to_path_buf) else { return };
+        for (name, program) in wanted {
+            let (servers, root, path, text) = (self.servers.clone(), root.clone(), s.path.clone(), text.to_string());
+            let (editor, vocabulary) = (editor.downgrade(), self.vocabulary.clone());
+            cx.spawn(async move |this, cx| {
+                let uri = crate::lsp::uri(&path);
+                let u = uri.clone();
+                let started = cx
+                    .background_spawn(async move {
+                        let c = servers.lock().ok()?.get(name, &program, &root)?;
+                        c.sync(&u, &text).ok()?;
+                        Some(c)
+                    })
+                    .await;
+                let Some(client) = started else { return };
+                let shown = this.update(cx, |w, cx| {
+                    if w.selected().map(|s| &s.path) != Some(&path) {
+                        return false;
+                    }
+                    w.attached.push(client.clone());
+                    if name == "ty"
+                        && let Some(editor) = editor.upgrade()
+                    {
+                        let (app, app_hover) = complete::app_providers(vocabulary.clone());
+                        let provider = Rc::new(crate::lsp::ServerProvider {
+                            client: client.clone(),
+                            uri: uri.clone(),
+                            app,
+                            app_hover,
+                        });
+                        let input = editor.read(cx).editor().clone();
+                        input.update(cx, |ed, _| {
+                            let lsp = ed.lsp_mut();
+                            lsp.completion_provider = Some(provider.clone());
+                            lsp.hover_provider = Some(provider.clone());
+                            lsp.definition_provider = Some(provider);
+                        });
+                    }
+                    w.show_problems(cx);
+                    true
+                });
+                // The server's problems as they come (one listener per server)
+                let Some(published) = shown.unwrap_or(false).then(|| client.take_published()).flatten() else { return };
+                let published = Arc::new(Mutex::new(published));
+                loop {
+                    let p = published.clone();
+                    let got = cx.background_spawn(async move { p.lock().ok()?.recv().ok() }).await;
+                    if got.is_none() || this.update(cx, |w, cx| w.show_problems(cx)).is_err() {
+                        break;
+                    }
+                }
+            })
+            .detach();
+        }
+    }
+
+    /// The open script's problems in the editor: its header's, the last save's ruff and ty, and
+    /// what the language servers published.
+    fn show_problems(&mut self, cx: &mut Context<Self>) {
+        let Some(s) = self.selected().cloned() else { return };
+        let uri = crate::lsp::uri(&s.path);
+        let mut all = s.meta.problems.clone();
+        all.extend(self.tool_problems.iter().cloned());
+        for c in &self.attached {
+            all.extend(c.problems(&uri));
+        }
+        all.sort_by_key(|(line, _)| *line);
+        if let Some(editor) = self.editor() {
+            editor.update(cx, |e, cx| e.set_errors(all, cx));
+        }
         cx.notify();
     }
 
@@ -278,6 +470,9 @@ impl CodeWorkspace {
     /// Opens the script in the external editor, saved first so it sees what is shown here; the
     /// workspace follows the file while it is edited there.
     pub fn open_external(&mut self, cx: &mut Context<Self>) -> Result<(), String> {
+        if !self.store.is_files() {
+            return Err("Scripts here are not files: no external editor".into());
+        }
         if self.dirty {
             self.save(cx)?;
         }
@@ -400,9 +595,18 @@ impl CodeWorkspace {
     /// Writes the editor's text to the selected script, and reads its header again.
     pub fn save(&mut self, cx: &mut Context<Self>) -> Result<(), String> {
         let (Some(i), Some(editor)) = (self.selected, self.editor()) else { return Err("no script open".into()) };
-        let text = editor.read(cx).text(cx);
+        let mut text = editor.read(cx).text(cx);
         let path = self.scripts[i].path.clone();
-        std::fs::write(&path, &text).map_err(|e| format!("{}: {e}", path.display()))?;
+        let python = cfg!(not(target_family = "wasm")) && self.scripts[i].language == CodeLanguage::Python;
+        // ruff formats a Python script as it is saved (Settings › Python tools)
+        if python
+            && let Some(f) = crate::python_check::format(&path, &text)
+            && f != text
+        {
+            text = f.clone();
+            self.formatted = Some(f);
+        }
+        self.store.write(&path, &text)?;
         self.dirty = false;
         self.conflict = None;
         if let Some(w) = &mut self.watched {
@@ -413,9 +617,29 @@ impl CodeWorkspace {
         }
         self.refresh_changes(cx);
         self.rescan(cx);
+        self.tool_problems.clear();
         let problems = self.selected().map(|s| s.meta.problems.clone()).unwrap_or_default();
         editor.update(cx, |e, cx| e.set_errors(problems, cx));
         self.message = Some((false, format!("Saved {}", path.display())));
+        let uri = crate::lsp::uri(&path);
+        for c in &self.attached {
+            let _ = c.sync(&uri, &text).and_then(|_| c.saved(&uri));
+        }
+        // ruff's lint and ty's types, off the UI thread, then beside the header's problems
+        if python {
+            let (p, t) = (path.clone(), text.clone());
+            cx.spawn(async move |this, cx| {
+                let found = cx.background_spawn(async move { crate::python_check::problems(&p, &t) }).await;
+                let _ = this.update(cx, |w, cx| {
+                    if w.selected().map(|s| &s.path) != Some(&path) {
+                        return;
+                    }
+                    w.tool_problems = found;
+                    w.show_problems(cx);
+                });
+            })
+            .detach();
+        }
         Ok(())
     }
 
@@ -429,7 +653,7 @@ impl CodeWorkspace {
         let ext = if language == CodeLanguage::Rust { "rs" } else { "py" };
         let path = (1..1000)
             .map(|n| self.dir.join(format!("script_{n}.{ext}")))
-            .find(|p| !p.exists())
+            .find(|p| !self.store.exists(p))
             .ok_or("too many scripts")?;
         let text = match language {
             CodeLanguage::Rust => {
@@ -439,7 +663,7 @@ impl CodeWorkspace {
                 "# kitchen: command = My command\n# kitchen: hint = What it does\nimport json, sys\n\ninput = json.load(sys.stdin)\ncontext = input[\"context\"]\nprint(json.dumps({\"ok\": True}))\n"
             }
         };
-        std::fs::write(&path, text).map_err(|e| format!("{}: {e}", path.display()))?;
+        self.store.write(&path, text)?;
         self.rescan(cx);
         if let Some(i) = self.scripts.iter().position(|s| s.path == path) {
             self.select(i, window, cx);
@@ -466,9 +690,16 @@ impl CodeWorkspace {
         self.message = None;
         let input = json!({ "args": args, "context": (self.context)(cx) });
         let runner = self.runner.clone();
+        let pending = self
+            .async_runner
+            .as_ref()
+            .map(|r| r(&script, self.store.read(&script.path).unwrap_or_default(), input.clone()));
         let (s2, i2) = (script.clone(), input.clone());
         cx.spawn(async move |this, cx| {
-            let out = cx.background_executor().spawn(async move { runner(&s2, &i2) }).await;
+            let out = match pending {
+                Some(run) => run.await,
+                None => cx.background_executor().spawn(async move { runner(&s2, &i2) }).await,
+            };
             let cancelled = job.cancelled();
             drop(job);
             let _ = this.update(cx, |w, cx| {
@@ -589,810 +820,4 @@ impl CodeWorkspace {
 
 fn id_of(s: &Script) -> String {
     s.command_id().unwrap_or_else(|| s.name())
-}
-
-impl Render for CodeWorkspace {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let running = self.running.is_some();
-        let selected = self.selected().cloned();
-        let what = selected.as_ref().map(|s| match (&s.meta.command, &s.meta.node) {
-            (Some(c), Some((i, o))) => format!("Command \"{c}\" · node {} → {}", ports(i), ports(o)),
-            (Some(c), None) => format!("Command \"{c}\""),
-            (None, Some((i, o))) => format!("Node {} → {}", ports(i), ports(o)),
-            (None, None) => "A plain script (add `kitchen: command = …` or `node = …` to its header)".into(),
-        });
-        let is_node = selected.as_ref().is_some_and(|s| s.meta.node.is_some());
-
-        // The tab bar: the open script, then what the workspace does
-        let tab = selected.as_ref().map(|s| {
-            h_flex()
-                .flex_none()
-                .min_w_0()
-                .max_w(px(260.))
-                .px(px(theme::SM))
-                .h(px(24.))
-                .gap(px(6.))
-                .items_center()
-                .rounded(px(theme::RADIUS))
-                .bg(color::control())
-                .child(
-                    Icon::new(if s.language == CodeLanguage::Rust { IconName::FileCode } else { IconName::FileText })
-                        .xsmall()
-                        .text_color(color::accent_mark()),
-                )
-                .child(
-                    div()
-                        .min_w_0()
-                        .truncate()
-                        .text_xs()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(color::text())
-                        .child(format!("{}{}", s.name(), if self.dirty { " •" } else { "" })),
-                )
-        });
-        let tab_bar = h_flex()
-            .flex_none()
-            .h(px(34.))
-            .px(px(theme::SM))
-            .gap(px(theme::XS))
-            .items_center()
-            .border_b_1()
-            .border_color(color::border())
-            .bg(color::panel())
-            .children(tab)
-            .child(div().flex_1().min_w_0())
-            .when(selected.is_some(), |d| d.child(self.changes_controls(cx)))
-            .child(
-                Button::new("code-new-py")
-                    .ghost()
-                    .xsmall()
-                    .icon(IconName::FilePlus)
-                    .label("New .py")
-                    .tooltip("A new Python script")
-                    .on_click(cx.listener(|w, _, window, cx| {
-                        if let Err(e) = w.new_script(CodeLanguage::Python, window, cx) {
-                            w.message = Some((true, e));
-                        }
-                    })),
-            )
-            .child(
-                Button::new("code-new-rs")
-                    .ghost()
-                    .xsmall()
-                    .icon(IconName::FilePlus)
-                    .label("New .rs")
-                    .tooltip("A new Rust script (runs with rust-script)")
-                    .on_click(cx.listener(|w, _, window, cx| {
-                        if let Err(e) = w.new_script(CodeLanguage::Rust, window, cx) {
-                            w.message = Some((true, e));
-                        }
-                    })),
-            )
-            .when(selected.is_some(), |d| {
-                let save = Button::new("code-save")
-                    .xsmall()
-                    .icon(IconName::Save)
-                    .label("Save")
-                    .tooltip(with_key("Save", "save"))
-                    .disabled(!self.dirty)
-                    .on_click(cx.listener(|w, _, _, cx| {
-                        if let Err(e) = w.save(cx) {
-                            w.message = Some((true, e));
-                        }
-                    }));
-                d.child(if self.dirty { save.primary() } else { save.outline() })
-                    .child(
-                        Button::new("code-add-to-pipeline")
-                            .outline()
-                            .xsmall()
-                            .icon(IconName::Workflow)
-                            .label("Add to Pipeline")
-                            .tooltip(if is_node {
-                                "Add this step to the open pipeline"
-                            } else {
-                                "Declare `node = …` in its header first"
-                            })
-                            .disabled(!is_node)
-                            .on_click(cx.listener(|w, _, _, cx| {
-                                if let Err(e) = w.add_to_pipeline(cx) {
-                                    w.message = Some((true, e));
-                                }
-                            })),
-                    )
-                    .child(
-                        Button::new("code-run")
-                            .xsmall()
-                            .primary()
-                            .icon(IconName::Play)
-                            .label(if running { "Running…" } else { "Run" })
-                            .tooltip(with_key("Run", "run"))
-                            .disabled(running)
-                            .on_click(cx.listener(|w, _, _, cx| {
-                                if let Err(e) = w.run_selected(Value::Null, cx) {
-                                    w.message = Some((true, e));
-                                }
-                            })),
-                    )
-                    .child(
-                        Button::new("code-open-external")
-                            .ghost()
-                            .xsmall()
-                            .icon(IconName::ExternalLink)
-                            .tooltip(with_key(&format!("Open in {}", self.external_editor().name), "open_external"))
-                            .on_click(cx.listener(|w, _, _, cx| {
-                                if let Err(e) = w.open_external(cx) {
-                                    w.message = Some((true, e));
-                                }
-                            })),
-                    )
-            })
-            .child(
-                Button::new("code-toggle-output")
-                    .ghost()
-                    .xsmall()
-                    .label("Output")
-                    .selected(self.console_open)
-                    .tooltip("Show or hide the output")
-                    .on_click(cx.listener(|w, _, _, cx| {
-                        w.console_open = !w.console_open;
-                        cx.notify();
-                    })),
-            )
-            .child(
-                Button::new("code-toggle-scripts")
-                    .ghost()
-                    .xsmall()
-                    .icon(IconName::PanelRight)
-                    .selected(self.sidebar_open)
-                    .tooltip("Show or hide the scripts")
-                    .on_click(cx.listener(|w, _, _, cx| {
-                        w.sidebar_open = !w.sidebar_open;
-                        cx.notify();
-                    })),
-            );
-
-        let conflict = self.conflict.is_some().then(|| {
-            h_flex()
-                .flex_none()
-                .gap(px(theme::SM))
-                .px(px(theme::MD))
-                .py(px(theme::SM))
-                .items_center()
-                .bg(color::raised())
-                .border_b_1()
-                .border_color(color::warning())
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .text_sm()
-                        .child("Changed in another editor while edited here. Which text do you keep?"),
-                )
-                .child(
-                    Button::new("code-conflict-theirs")
-                        .small()
-                        .outline()
-                        .label("Use the file's")
-                        .on_click(cx.listener(|w, _, window, cx| w.resolve_conflict(true, window, cx))),
-                )
-                .child(
-                    Button::new("code-conflict-mine")
-                        .small()
-                        .outline()
-                        .label("Keep mine")
-                        .on_click(cx.listener(|w, _, window, cx| w.resolve_conflict(false, window, cx))),
-                )
-        });
-
-        // The output drawer: what the script is (its header), then its last run
-        let console = self.console_open.then(|| {
-            v_flex()
-                .flex_none()
-                .h(px(160.))
-                .w_full()
-                .border_t_1()
-                .border_color(color::border())
-                .bg(color::panel())
-                .child(
-                    h_flex()
-                        .flex_none()
-                        .h(px(28.))
-                        .px(px(theme::MD))
-                        .gap(px(theme::SM))
-                        .items_center()
-                        .border_b_1()
-                        .border_color(color::border())
-                        .child(
-                            div()
-                                .flex_none()
-                                .text_xs()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(color::text_muted())
-                                .child("OUTPUT"),
-                        )
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .truncate()
-                                .text_xs()
-                                .text_color(color::accent_mark())
-                                .child(what.clone().unwrap_or_default()),
-                        )
-                        .child(
-                            Button::new("code-close-output")
-                                .ghost()
-                                .xsmall()
-                                .icon(IconName::Close)
-                                .tooltip("Hide the output")
-                                .on_click(cx.listener(|w, _, _, cx| {
-                                    w.console_open = false;
-                                    cx.notify();
-                                })),
-                        ),
-                )
-                .child(
-                    v_flex()
-                        .id("code-output")
-                        .flex_1()
-                        .min_h_0()
-                        .overflow_y_scroll()
-                        .px(px(theme::MD))
-                        .py(px(theme::XS))
-                        .gap(px(2.))
-                        .children(self.message.clone().map(|(err, m)| {
-                            div().text_xs().text_color(if err { color::danger() } else { color::text_muted() }).child(m)
-                        }))
-                        .when(running, |d| d.child(div().text_xs().text_color(color::warning()).child("Running…")))
-                        .children(self.output.clone().map(|o| {
-                            v_flex()
-                                .gap(px(2.))
-                                .child(
-                                    div()
-                                        .text_xs()
-                                        .text_color(if o.ok { color::success() } else { color::danger() })
-                                        .child(if o.ok { "Finished" } else { "Failed" }),
-                                )
-                                .children(o.result.map(|r| {
-                                    div()
-                                        .text_xs()
-                                        .font_family(theme::fonts::MONO)
-                                        .text_color(color::text())
-                                        .child(format!("Result: {r}"))
-                                }))
-                                .children(
-                                    o.stdout
-                                        .lines()
-                                        .map(|l| {
-                                            div()
-                                                .text_xs()
-                                                .font_family(theme::fonts::MONO)
-                                                .text_color(color::text_muted())
-                                                .child(l.to_string())
-                                        })
-                                        .collect::<Vec<_>>(),
-                                )
-                                .children(
-                                    o.stderr
-                                        .lines()
-                                        .map(|l| {
-                                            div()
-                                                .text_xs()
-                                                .font_family(theme::fonts::MONO)
-                                                .text_color(color::danger())
-                                                .child(l.to_string())
-                                        })
-                                        .collect::<Vec<_>>(),
-                                )
-                        }))
-                        .when(self.message.is_none() && self.output.is_none() && !running, |d| {
-                            d.child(div().text_xs().text_color(color::text_muted()).child(if selected.is_some() {
-                                "Run the script to see its output here."
-                            } else {
-                                "Select a script on the right, or start one with New .py or New .rs."
-                            }))
-                        }),
-                )
-        });
-
-        let body = match &self.editor {
-            Some((editor, _)) => div().flex_1().min_h_0().w_full().child(editor.clone()).into_any_element(),
-            None => div()
-                .flex_1()
-                .min_h_0()
-                .child(EmptyState::new(
-                    IconName::SquareTerminal,
-                    "No script",
-                    format!(
-                        "Scripts in {} become commands and pipeline nodes. Start one with New .py or New .rs.",
-                        self.dir.display()
-                    ),
-                ))
-                .into_any_element(),
-        };
-
-        let sidebar = self.sidebar_open.then(|| self.files_pane(cx));
-        let left = self.files_left;
-        let (files_left, files_right) = if left { (sidebar, None) } else { (None, sidebar) };
-
-        h_flex()
-            .id("code-workspace")
-            .key_context(keys::CONTEXT)
-            .on_action(cx.listener(|w, _: &ToggleChanges, _, cx| w.toggle_changes(cx)))
-            .on_action(cx.listener(|w, _: &SaveScript, _, cx| {
-                if let Err(e) = w.save(cx) {
-                    w.message = Some((true, e));
-                }
-            }))
-            .on_action(cx.listener(|w, _: &OpenExternal, _, cx| {
-                if let Err(e) = w.open_external(cx) {
-                    w.message = Some((true, e));
-                }
-            }))
-            .on_action(cx.listener(|w, _: &RunScript, _, cx| {
-                if let Err(e) = w.run_selected(Value::Null, cx) {
-                    w.message = Some((true, e));
-                }
-            }))
-            .size_full()
-            .p(px(theme::PANE_GAP))
-            .gap(px(theme::PANE_GAP))
-            .bg(color::chrome())
-            .on_mouse_move(cx.listener(|w, e: &gpui_kit::MouseMoveEvent, _, cx| {
-                if let Some((x0, w0)) = w.files_drag {
-                    if e.pressed_button.is_none() {
-                        w.files_drag = None;
-                        return;
-                    }
-                    let dx = e.position.x.as_f32() - x0;
-                    w.files_w = (if w.files_left { w0 + dx } else { w0 - dx }).clamp(180., 520.);
-                    cx.notify();
-                }
-            }))
-            .on_mouse_up(gpui_kit::MouseButton::Left, cx.listener(|w, _, _, _| w.files_drag = None))
-            .children(files_left)
-            .child(
-                v_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .h_full()
-                    .rounded(px(theme::RADIUS_LG))
-                    .overflow_hidden()
-                    .bg(color::canvas())
-                    .child(tab_bar)
-                    .children(conflict)
-                    .child(body)
-                    .children(console),
-            )
-            .children(files_right)
-    }
-}
-
-/// Scripts under `dir`, in its folders too (not hidden ones or build output), a few levels deep.
-fn collect_scripts(dir: &std::path::Path, depth: usize, out: &mut Vec<Script>) {
-    let Ok(entries) = std::fs::read_dir(dir) else { return };
-    for e in entries.flatten() {
-        let path = e.path();
-        let name = e.file_name().to_string_lossy().into_owned();
-        if name.starts_with('.') || name == "target" || name == "__pycache__" {
-            continue;
-        }
-        if path.is_dir() {
-            if depth < 4 {
-                collect_scripts(&path, depth + 1, out);
-            }
-        } else if let Some(s) = Script::load(&path) {
-            out.push(s);
-        }
-    }
-}
-
-/// The git state of every changed file under `dir` (none when it is not in a repository).
-fn git_marks(dir: &std::path::Path) -> std::collections::HashMap<PathBuf, GitMark> {
-    let mut out = std::collections::HashMap::new();
-    let git = |args: &[&str]| {
-        std::process::Command::new("git").arg("-C").arg(dir).args(args).output().ok().filter(|o| o.status.success())
-    };
-    let Some(root) = git(&["rev-parse", "--show-toplevel"]) else { return out };
-    let root = PathBuf::from(String::from_utf8_lossy(&root.stdout).trim());
-    let Some(st) = git(&["status", "--porcelain=v1", "--untracked-files=all", "--", "."]) else { return out };
-    for line in String::from_utf8_lossy(&st.stdout).lines() {
-        if line.len() < 4 {
-            continue;
-        }
-        let (code, path) = line.split_at(3);
-        let mark = if code.starts_with("??") || code.starts_with('A') { GitMark::New } else { GitMark::Modified };
-        let path = path.rsplit(" -> ").next().unwrap_or(path).trim_matches('"');
-        out.insert(root.join(path), mark);
-    }
-    out
-}
-
-/// A row of the scripts tree.
-enum TreeRow {
-    Folder { path: PathBuf, name: String, depth: usize, folded: bool },
-    File { index: usize, depth: usize },
-}
-
-impl CodeWorkspace {
-    /// The scripts folder as rows: folders first, then files, each folder's rows under it unless
-    /// it is folded.
-    fn tree_rows(&self) -> Vec<TreeRow> {
-        use std::collections::BTreeMap;
-        #[derive(Default)]
-        struct Dir {
-            dirs: BTreeMap<String, Dir>,
-            files: Vec<usize>,
-        }
-        let mut root = Dir::default();
-        for (i, s) in self.scripts.iter().enumerate() {
-            let rel = s.path.strip_prefix(&self.dir).unwrap_or(&s.path);
-            let parts: Vec<String> = rel
-                .parent()
-                .map(|p| p.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect())
-                .unwrap_or_default();
-            let mut d = &mut root;
-            for p in parts {
-                d = d.dirs.entry(p).or_default();
-            }
-            d.files.push(i);
-        }
-        fn walk(
-            d: &Dir,
-            at: &std::path::Path,
-            depth: usize,
-            folded: &std::collections::BTreeSet<PathBuf>,
-            scripts: &[Script],
-            out: &mut Vec<TreeRow>,
-        ) {
-            for (name, sub) in &d.dirs {
-                let path = at.join(name);
-                let f = folded.contains(&path);
-                out.push(TreeRow::Folder { path: path.clone(), name: name.clone(), depth, folded: f });
-                if !f {
-                    walk(sub, &path, depth + 1, folded, scripts, out);
-                }
-            }
-            let mut files = d.files.clone();
-            files.sort_by_key(|&i| scripts[i].name().to_lowercase());
-            out.extend(files.into_iter().map(|index| TreeRow::File { index, depth }));
-        }
-        let mut out = Vec::new();
-        walk(&root, &self.dir, 1, &self.folded, &self.scripts, &mut out);
-        out
-    }
-
-    /// The scripts pane (Zed's project panel): the folder as a tree, folders fold, each file with
-    /// its language's icon and what it is; it sits left or right of the editor and resizes.
-    fn files_pane(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        const INDENT: f32 = 14.;
-        let root_name = self
-            .dir
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_else(|| self.dir.display().to_string());
-        let root_folded = self.folded.contains(&self.dir);
-        let lang_color = |l: CodeLanguage| if l == CodeLanguage::Rust { theme::data(5) } else { theme::data(4) };
-        let guide = |depth: usize| {
-            h_flex().flex_none().h_full().children((1..depth).map(|_| {
-                div().flex_none().w(px(INDENT)).h_full().border_l_1().border_color(color::border().opacity(0.6))
-            }))
-        };
-        let mut rows: Vec<gpui_kit::AnyElement> = Vec::new();
-        let dir = self.dir.clone();
-        rows.push(
-            h_flex()
-                .id("code-tree-root")
-                .h(px(24.))
-                .px(px(theme::XS))
-                .gap(px(theme::XS))
-                .items_center()
-                .rounded(px(theme::RADIUS_SM))
-                .hover(|d| d.bg(color::hover()))
-                .cursor_pointer()
-                .on_click(cx.listener(move |w, _, _, cx| {
-                    if !w.folded.remove(&dir) {
-                        w.folded.insert(dir.clone());
-                    }
-                    cx.notify();
-                }))
-                .child(
-                    Icon::new(if root_folded { IconName::ChevronRight } else { IconName::ChevronDown })
-                        .xsmall()
-                        .text_color(color::text_muted()),
-                )
-                .child(
-                    div()
-                        .min_w_0()
-                        .truncate()
-                        .text_sm()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(color::text())
-                        .child(root_name),
-                )
-                .into_any_element(),
-        );
-        if !root_folded {
-            for row in self.tree_rows() {
-                match row {
-                    TreeRow::Folder { path, name, depth, folded } => {
-                        let p = path.clone();
-                        rows.push(
-                            h_flex()
-                                .id(SharedString::from(format!("code-tree-dir-{}", path.display())))
-                                .h(px(24.))
-                                .pr(px(theme::XS))
-                                .items_center()
-                                .rounded(px(theme::RADIUS_SM))
-                                .hover(|d| d.bg(color::hover()))
-                                .cursor_pointer()
-                                .on_click(cx.listener(move |w, _, _, cx| {
-                                    if !w.folded.remove(&p) {
-                                        w.folded.insert(p.clone());
-                                    }
-                                    cx.notify();
-                                }))
-                                .child(div().flex_none().w(px(theme::XS)))
-                                .child(guide(depth))
-                                .child(
-                                    Icon::new(if folded { IconName::ChevronRight } else { IconName::ChevronDown })
-                                        .xsmall()
-                                        .text_color(color::text_muted()),
-                                )
-                                .child(
-                                    Icon::new(if folded { IconName::Folder } else { IconName::FolderOpen })
-                                        .small()
-                                        .text_color(color::text_muted()),
-                                )
-                                .child(
-                                    div()
-                                        .ml(px(theme::XS))
-                                        .min_w_0()
-                                        .truncate()
-                                        .text_sm()
-                                        .text_color(color::text())
-                                        .child(name),
-                                )
-                                .into_any_element(),
-                        );
-                    }
-                    TreeRow::File { index, depth } => {
-                        let s = &self.scripts[index];
-                        let kind = match (&s.meta.command, &s.meta.node) {
-                            (Some(_), Some(_)) => "command · node",
-                            (Some(_), None) => "command",
-                            (None, Some(_)) => "node",
-                            (None, None) => "",
-                        };
-                        let selected = self.selected == Some(index);
-                        let file = s.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-                        // Zed's colours: unsaved here, changed since the commit, new
-                        let unsaved = selected && self.dirty;
-                        let mark = self.git.get(&s.path).copied();
-                        let name_color = match mark {
-                            Some(GitMark::Modified) => color::warning(),
-                            Some(GitMark::New) => color::success(),
-                            None => color::text(),
-                        };
-                        let badge = mark.map(|m| match m {
-                            GitMark::Modified => ("M", color::warning()),
-                            GitMark::New => ("U", color::success()),
-                        });
-                        rows.push(
-                            h_flex()
-                                .id(SharedString::from(format!("script-{}", s.name())))
-                                .h(px(24.))
-                                .pr(px(theme::SM))
-                                .items_center()
-                                .rounded(px(theme::RADIUS_SM))
-                                .when(selected, |d| {
-                                    d.bg(color::selection()).border_l_2().border_color(color::selection_edge())
-                                })
-                                .when(!selected, |d| d.hover(|d| d.bg(color::hover())))
-                                .cursor_pointer()
-                                .on_click(cx.listener(move |w, _, window, cx| w.select(index, window, cx)))
-                                .child(div().flex_none().w(px(theme::XS)))
-                                .child(guide(depth))
-                                .child(div().flex_none().w(px(16.)))
-                                .child(
-                                    Icon::new(if s.language == CodeLanguage::Rust {
-                                        IconName::FileCode
-                                    } else {
-                                        IconName::FileText
-                                    })
-                                    .small()
-                                    .text_color(lang_color(s.language)),
-                                )
-                                .child(
-                                    div()
-                                        .ml(px(theme::XS))
-                                        .flex_1()
-                                        .min_w_0()
-                                        .truncate()
-                                        .text_sm()
-                                        .text_color(name_color)
-                                        .child(file),
-                                )
-                                .when(!kind.is_empty(), |d| {
-                                    d.child(
-                                        div()
-                                            .flex_none()
-                                            .max_w(px(96.))
-                                            .truncate()
-                                            .text_xs()
-                                            .text_color(color::text_muted())
-                                            .child(kind),
-                                    )
-                                })
-                                .when(unsaved, |d| {
-                                    d.child(
-                                        div()
-                                            .flex_none()
-                                            .ml(px(theme::XS))
-                                            .size(px(7.))
-                                            .rounded_full()
-                                            .bg(color::accent_mark()),
-                                    )
-                                })
-                                .children(badge.map(|(l, c)| {
-                                    div()
-                                        .flex_none()
-                                        .ml(px(theme::XS))
-                                        .w(px(12.))
-                                        .text_xs()
-                                        .font_weight(FontWeight::SEMIBOLD)
-                                        .text_color(c)
-                                        .child(l)
-                                }))
-                                .into_any_element(),
-                        );
-                    }
-                }
-            }
-        }
-        if self.scripts.is_empty() {
-            rows.push(
-                div()
-                    .px(px(theme::SM))
-                    .py(px(theme::SM))
-                    .text_xs()
-                    .text_color(color::text_muted())
-                    .child("No scripts yet: New .py or New .rs.")
-                    .into_any_element(),
-            );
-        }
-        let left = self.files_left;
-        let edge = div()
-            .absolute()
-            .top_0()
-            .bottom_0()
-            .when(left, |d| d.right(px(-3.)))
-            .when(!left, |d| d.left(px(-3.)))
-            .w(px(6.))
-            .cursor_col_resize()
-            .on_mouse_down(
-                gpui_kit::MouseButton::Left,
-                cx.listener(|w, e: &gpui_kit::MouseDownEvent, _, cx| {
-                    w.files_drag = Some((e.position.x.as_f32(), w.files_w));
-                    cx.stop_propagation();
-                }),
-            );
-        let me = cx.entity().downgrade();
-        v_flex()
-            .id("code-scripts-pane")
-            .relative()
-            .flex_none()
-            .w(px(self.files_w))
-            // Right-click: where the pane sits, and the rest of its actions
-            .context_menu(move |m: PopupMenu, _, _| {
-                let (a, b, c) = (me.clone(), me.clone(), me.clone());
-                m.item(PopupMenuItem::new(if left { "Move to the right" } else { "Move to the left" }).on_click(
-                    move |_, _, cx| {
-                        let _ = a.update(cx, |w, cx| {
-                            w.files_left = !w.files_left;
-                            cx.notify();
-                        });
-                    },
-                ))
-                .item(PopupMenuItem::new("Look for scripts again").on_click(move |_, _, cx| {
-                    let _ = b.update(cx, |w, cx| w.rescan(cx));
-                }))
-                .separator()
-                .item(PopupMenuItem::new("Hide the scripts").on_click(move |_, _, cx| {
-                    let _ = c.update(cx, |w, cx| {
-                        w.sidebar_open = false;
-                        cx.notify();
-                    });
-                }))
-            })
-            .h_full()
-            .rounded(px(theme::RADIUS_LG))
-            .bg(color::panel())
-            .child(
-                h_flex()
-                    .flex_none()
-                    .h(px(34.))
-                    .pl(px(theme::MD))
-                    .pr(px(theme::XS))
-                    .gap(px(2.))
-                    .items_center()
-                    .border_b_1()
-                    .border_color(color::border())
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .text_xs()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(color::text_muted())
-                            .child(format!("SCRIPTS  {}", self.scripts.len())),
-                    )
-                    .child(
-                        Button::new("code-scripts-refresh")
-                            .ghost()
-                            .xsmall()
-                            .icon(IconName::RotateCcw)
-                            .tooltip("Look for scripts again")
-                            .on_click(cx.listener(|w, _, _, cx| w.rescan(cx))),
-                    ),
-            )
-            .child(
-                v_flex()
-                    .id("code-scripts")
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .p(px(theme::XS))
-                    .gap(px(1.))
-                    .children(rows),
-            )
-            .child(edge)
-    }
-}
-
-impl CodeWorkspace {
-    /// The change marks' toggle, and while on, what they compare against with the count.
-    fn changes_controls(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let on = self.show_changes;
-        let has_commit = self.tracking.as_ref().is_some_and(|t| t.has_commit());
-        h_flex()
-            .gap(px(theme::XS))
-            .items_center()
-            .child(
-                Button::new("code-changes")
-                    .small()
-                    .ghost()
-                    .icon(IconName::GitCompare)
-                    .label(self.changes_text.clone().unwrap_or_else(|| "Changes".into()))
-                    .selected(on)
-                    .tooltip(with_key("Mark changed lines, git style", "toggle_changes"))
-                    .on_click(cx.listener(|w, _, _, cx| w.toggle_changes(cx))),
-            )
-            .when(on, |row| {
-                row.children(ChangeBase::ALL.into_iter().map(|base| {
-                    let unavailable = base == ChangeBase::Commit && !has_commit;
-                    Button::new(SharedString::from(format!("code-changes-{base:?}")))
-                        .xsmall()
-                        .ghost()
-                        .label(base.title())
-                        .selected(self.change_base == base)
-                        .disabled(unavailable)
-                        .tooltip(if unavailable { "Not in a git repository with a commit" } else { base.title() })
-                        .on_click(cx.listener(move |w, _, _, cx| {
-                            if let Err(e) = w.set_change_base(base, cx) {
-                                w.message = Some((true, e));
-                            }
-                        }))
-                }))
-            })
-    }
-}
-
-fn ports(p: &[Port]) -> String {
-    if p.is_empty() {
-        "nothing".into()
-    } else {
-        p.iter().map(|p| format!("{}:{}", p.name, p.ty)).collect::<Vec<_>>().join(", ")
-    }
 }

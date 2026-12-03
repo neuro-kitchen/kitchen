@@ -19,10 +19,18 @@ default = []
 # exists only off wasm and the feature does nothing there.
 polars = ["dep:polars", "dep:polars-arrow", "arrow/ffi"]
 
+# Tables larger than memory: columns in memory-mapped Arrow files. Native only.
+mapped = ["dep:memmap2", "dep:fs4", "arrow/ipc", "arrow/csv"]
+
+# JSON Schemas of the steps, for documents that keep them
+schema = ["dep:schemars"]
+
 [dependencies]
-arrow.workspace = true
+# IPC on every target: rows sent to a screen (`ipc`)
+arrow = { workspace = true, features = ["ipc"] }
 parquet.workspace = true
 bytes.workspace = true
+schemars = { workspace = true, optional = true }
 serde.workspace = true
 thiserror.workspace = true
 
@@ -30,6 +38,8 @@ thiserror.workspace = true
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 parquet = { workspace = true, features = ["zstd"] }
 polars = { workspace = true, optional = true }
+memmap2 = { workspace = true, optional = true }
+fs4 = { workspace = true, optional = true }
 polars-arrow = { workspace = true, optional = true }
 
 [dev-dependencies]

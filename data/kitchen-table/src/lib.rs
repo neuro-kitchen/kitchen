@@ -7,6 +7,10 @@
 //!   [`Table::values`], [`Table::labels`], [`Table::groups`].
 //! - [`TableView`]: the table as a screen reads it: each cell's text and number, the filters
 //!   people type (`> 10`, `10..50`, `= Tumor`, plain text), search, sort; CSV out and in.
+//! - [`Table::summary`]: each column's missing and distinct values, and its histogram or most common
+//!   values ([`ColumnSummary`]), as the table widget draws it.
+//! - [`Step`]: what is done to a table, as data (filter, sort, fill, derive, group), run by any
+//!   [`Engine`] ([`Table::apply`]).
 //! - [`order()`]: the row order a view asks for (sorted by a column, optionally only the rows with
 //!   one value of a text column), as indices.
 //! - [`parquet`]: Parquet in and out; a column's role, unit and label travel in the file.
@@ -53,17 +57,27 @@
 pub use ::polars;
 pub use arrow;
 
+pub mod columns;
+pub mod engine;
+pub mod ipc;
+#[cfg(all(feature = "mapped", not(target_arch = "wasm32")))]
+pub mod mapped;
 mod order;
 pub mod parquet;
 #[cfg(all(feature = "polars", not(target_arch = "wasm32")))]
 mod polars_engine;
+mod step;
+mod summary;
 mod table;
 mod view;
 
 pub use self::parquet::Compression;
+pub use engine::{ArrowEngine, Engine, default_engine, engines};
 pub use order::{Only, order, rows_in_order};
 #[cfg(all(feature = "polars", not(target_arch = "wasm32")))]
 pub use polars_engine::{from_polars, series_from_arrow, series_to_arrow, to_polars};
+pub use step::{Aggregate, ArithOp, FilterCmp, Reduce, Step};
+pub use summary::{ColumnShape, ColumnSummary, SummarySpec, histogram};
 pub use table::{ColumnData, ColumnMeta, Group, META_LABEL, META_ROLE, META_UNIT, Role, SortKey, Stats, Table};
 pub use view::{TableView, cell, parse_csv, short_num, split_csv};
 
@@ -109,6 +123,9 @@ pub enum TableError {
     /// A file that could not be created or opened.
     #[error("{0}: {1}")]
     Io(String, std::io::Error),
+    /// The work was asked to stop.
+    #[error("cancelled")]
+    Cancelled,
     /// Polars refused the operation.
     #[error("polars: {0}")]
     Polars(String),
