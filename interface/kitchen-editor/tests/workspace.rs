@@ -128,3 +128,43 @@ fn scripts_become_commands_and_nodes(cx: &mut TestAppContext) {
     assert_eq!(cx.update(|cx| ws.read(cx).output().and_then(|o| o.result.clone())), Some(json!({"ok": true})));
     let _ = std::fs::remove_dir_all(gallery::dir());
 }
+
+#[gpui_kit::test]
+fn a_document_is_shown_view_only_and_the_script_keeps_its_edits(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let (window, g) = open(cx);
+    cx.update(|cx| g.shell.update(cx, |s, cx| assert!(s.set_workspace("code", cx))));
+    let ws = g.code.clone();
+    cx.update_window(window, |_, window, cx| ws.update(cx, |w, cx| w.select(0, window, cx))).unwrap();
+    frame(cx, window);
+    let editor = cx.update(|cx| ws.read(cx).editor().unwrap());
+    cx.update_window(window, |_, window, cx| editor.update(cx, |e, cx| e.set_text("# edited", window, cx))).unwrap();
+    frame(cx, window);
+
+    cx.update(|cx| {
+        ws.update(cx, |w, cx| {
+            assert!(!w.open_document("pipeline.json", cx));
+            w.set_document("pipeline.json", "{}", cx);
+            assert!(w.open_document("pipeline.json", cx));
+        })
+    });
+    frame(cx, window);
+    cx.update(|cx| {
+        ws.update(cx, |w, cx| {
+            assert!(w.save(cx).unwrap_err().contains("view only"));
+            assert!(w.run_selected(json!(null), cx).unwrap_err().contains("view only"));
+            w.set_document("pipeline.json", r#"{"steps": 1}"#, cx);
+        })
+    });
+    frame(cx, window);
+    cx.update(|cx| assert_eq!(ws.read(cx).document(), Some(("pipeline.json", r#"{"steps": 1}"#))));
+
+    // Back to the script: the same editor, its text as it was left
+    cx.update_window(window, |_, window, cx| ws.update(cx, |w, cx| w.select(0, window, cx))).unwrap();
+    frame(cx, window);
+    cx.update(|cx| {
+        assert!(ws.read(cx).document().is_none());
+        assert_eq!(ws.read(cx).editor(), Some(editor.clone()));
+        assert_eq!(editor.read(cx).text(cx), "# edited");
+    });
+}

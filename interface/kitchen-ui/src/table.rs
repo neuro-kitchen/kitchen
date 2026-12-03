@@ -67,6 +67,8 @@ use crate::widgets::MenuSelect;
 
 /// The row marks' column (px).
 const MARK_W: f32 = 18.;
+mod update;
+
 /// The toolbar line's height (px).
 const TOOLBAR_H: f32 = 34.;
 

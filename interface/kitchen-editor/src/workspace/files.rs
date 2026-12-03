@@ -93,7 +93,7 @@ impl CodeWorkspace {
                 div().flex_none().w(px(INDENT)).h_full().border_l_1().border_color(color::border().opacity(0.6))
             }))
         };
-        let mut rows: Vec<gpui_kit::AnyElement> = Vec::new();
+        let mut rows: Vec<gpui_kit::AnyElement> = self.document_rows(cx);
         let dir = self.dir.clone();
         rows.push(
             h_flex()
@@ -179,10 +179,11 @@ impl CodeWorkspace {
                             (None, Some(_)) => "node",
                             (None, None) => "",
                         };
-                        let selected = self.selected == Some(index);
+                        let open = self.selected == Some(index);
+                        let selected = open && self.document.is_none();
                         let file = s.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
                         // Zed's colours: unsaved here, changed since the commit, new
-                        let unsaved = selected && self.dirty;
+                        let unsaved = open && self.dirty;
                         let mark = self.git.get(&s.path).copied();
                         let name_color = match mark {
                             Some(GitMark::Modified) => color::warning(),
