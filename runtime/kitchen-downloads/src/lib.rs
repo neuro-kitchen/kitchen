@@ -33,6 +33,23 @@ use sha2::{Digest, Sha256};
 
 use providers::{Provider, resolve};
 
+/// The HTTPS client for downloads: rustls with the aws-lc-rs provider (post-quantum key exchange
+/// first), so no process-wide provider has to be installed.
+#[cfg(not(target_family = "wasm"))]
+pub(crate) fn http() -> ureq::Agent {
+    use std::sync::{Arc, OnceLock};
+    static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
+    AGENT
+        .get_or_init(|| {
+            let tls = ureq::tls::TlsConfig::builder()
+                .provider(ureq::tls::TlsProvider::Rustls)
+                .unversioned_rustls_crypto_provider(Arc::new(rustls::crypto::aws_lc_rs::default_provider()))
+                .build();
+            ureq::Agent::config_builder().tls_config(tls).build().new_agent()
+        })
+        .clone()
+}
+
 /// A published file to fetch and verify.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Artifact {
@@ -315,7 +332,7 @@ pub fn fetch(
         _ => return Err(format!("{url}: downloads need a computer (the desktop app or a server), not a browser page")),
         #[cfg(not(target_family = "wasm"))]
         _ => {
-            let resp = ureq::get(&url).call().map_err(|e| format!("{url}: {e}"))?;
+            let resp = http().get(&url).call().map_err(|e| format!("{url}: {e}"))?;
             let total = resp
                 .headers()
                 .get("content-length")

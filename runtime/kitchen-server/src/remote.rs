@@ -135,7 +135,7 @@ fn client_tls(identity: &ClientIdentity, digest: [u8; 32]) -> ServerResult<rustl
     let tls = |e: rustls::Error| ServerError::Tls(e.to_string());
     let chain = vec![rustls::pki_types::CertificateDer::from(identity.certificate.clone())];
     let key = rustls::pki_types::PrivateKeyDer::Pkcs8(identity.private_key.clone().into());
-    let mut config = rustls::ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+    let mut config = rustls::ClientConfig::builder_with_provider(Arc::new(rustls::crypto::aws_lc_rs::default_provider()))
         .with_protocol_versions(&[&rustls::version::TLS13])
         .map_err(tls)?
         .with_root_certificates(rustls::RootCertStore::empty())

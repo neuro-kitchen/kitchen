@@ -132,7 +132,7 @@ pub fn fetch_manifest(program: &ReleasedProgram, version: &str) -> Result<Releas
     let url = format!("{}/{}", release_url(program, version), program.manifest_file);
     let text = match url.strip_prefix("file://") {
         Some(path) => std::fs::read_to_string(path).map_err(|e| format!("no manifest at {url}: {e}"))?,
-        None => ureq::get(&url)
+        None => crate::http().get(&url)
             .call()
             .map_err(|e| format!("no manifest at {url} (is v{version} released with {}?): {e}", program.name))?
             .into_body()

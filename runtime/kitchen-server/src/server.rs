@@ -78,7 +78,7 @@ fn client_verifier(authority: &Authority) -> ServerResult<Arc<dyn rustls::server
         .map_err(|e| ServerError::Tls(e.to_string()))?;
     rustls::server::WebPkiClientVerifier::builder_with_provider(
         Arc::new(roots),
-        Arc::new(rustls::crypto::ring::default_provider()),
+        Arc::new(rustls::crypto::aws_lc_rs::default_provider()),
     )
     .allow_unauthenticated()
     .build()
@@ -122,7 +122,7 @@ impl Server {
                         let (chain, key) =
                             authority.server_certificate(&sans).map_err(|e| ServerError::Tls(e.to_string()))?;
                         let mut crypto = rustls::ServerConfig::builder_with_provider(Arc::new(
-                            rustls::crypto::ring::default_provider(),
+                            rustls::crypto::aws_lc_rs::default_provider(),
                         ))
                         .with_safe_default_protocol_versions()
                         .map_err(|e| ServerError::Tls(e.to_string()))?
@@ -154,7 +154,7 @@ impl Server {
             .collect();
         let key = rustls::pki_types::PrivateKeyDer::Pkcs8(identity.private_key().secret_der().to_vec().into());
         let mut crypto =
-            rustls::ServerConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+            rustls::ServerConfig::builder_with_provider(Arc::new(rustls::crypto::aws_lc_rs::default_provider()))
                 .with_protocol_versions(&[&rustls::version::TLS13])
                 .map_err(|e| ServerError::Tls(e.to_string()))?
                 .with_client_cert_verifier(client_verifier(&authority)?)
