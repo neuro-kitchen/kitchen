@@ -83,6 +83,11 @@ All notable changes to kitchen are written here. The format follows
   (`Runtime::call_from_client`, `for_clients`). Hidden files (the server's keys, its store, scripts)
   are refused, and an export makes a new file only. Before, a client with control could name any file.
 
+### Fixed
+
+- **Large answers over WebTransport** (`kitchen-web`): the page copied everything received so far at
+  each piece of an answer, on its main thread (tens of MB froze it for seconds); now it does not.
+
 ## [0.0.12] - 2026-12-01
 
 ### Added
