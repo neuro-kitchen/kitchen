@@ -20,3 +20,4 @@ tar.workspace = true
 # TLS does not build for wasm32)
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
 ureq.workspace = true
+rustls.workspace = true

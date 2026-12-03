@@ -6,6 +6,14 @@ All notable changes to kitchen are written here. The format follows
 
 ## [Unreleased]
 
+## [0.0.15] - 2026-12-03
+
+### Changed
+
+- **TLS on aws-lc-rs** (`kitchen-network`, `kitchen-server`, `kitchen-downloads`): rustls, QUIC,
+  WebTransport and downloads use the aws-lc-rs provider instead of ring, with post-quantum key
+  exchange (X25519MLKEM768) first. ring stays in the browser build only.
+
 ## [0.0.14] - 2026-12-03
 
 ### Added
