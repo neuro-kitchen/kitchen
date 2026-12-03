@@ -38,6 +38,7 @@ use crate::run::{AsyncRunner, RunOutput, Runner, default_runner};
 use crate::script::Script;
 use crate::store::{FileStore, ScriptStore};
 
+mod documents;
 mod files;
 mod view;
 
@@ -92,6 +93,9 @@ pub struct CodeWorkspace {
     async_runner: Option<AsyncRunner>,
     context: ContextFn,
     scripts: Vec<Script>,
+    /// The app's view-only documents, and which is open in place of the script.
+    documents: Vec<documents::Document>,
+    document: Option<usize>,
     selected: Option<usize>,
     editor: Option<(Entity<CodeView>, Subscription)>,
     /// The editor's text differs from the file.
@@ -195,6 +199,8 @@ impl CodeWorkspace {
             async_runner: None,
             context: Rc::new(context),
             scripts: Vec::new(),
+            documents: Vec::new(),
+            document: None,
             selected: None,
             editor: None,
             dirty: false,
@@ -318,6 +324,11 @@ impl CodeWorkspace {
     /// Opens script `i` in the editor.
     pub fn select(&mut self, i: usize, window: &mut Window, cx: &mut Context<Self>) {
         let Some(s) = self.scripts.get(i).cloned() else { return };
+        // Back from a document to the script that stayed open, its edits kept
+        if self.document.take().is_some() && self.selected == Some(i) && self.editor.is_some() {
+            cx.notify();
+            return;
+        }
         let text = self.store.read(&s.path).unwrap_or_default();
         let language = s.language;
         let problems = s.meta.problems.clone();
@@ -470,6 +481,7 @@ impl CodeWorkspace {
     /// Opens the script in the external editor, saved first so it sees what is shown here; the
     /// workspace follows the file while it is edited there.
     pub fn open_external(&mut self, cx: &mut Context<Self>) -> Result<(), String> {
+        self.not_a_document("open a script first")?;
         if !self.store.is_files() {
             return Err("Scripts here are not files: no external editor".into());
         }
@@ -594,6 +606,7 @@ impl CodeWorkspace {
 
     /// Writes the editor's text to the selected script, and reads its header again.
     pub fn save(&mut self, cx: &mut Context<Self>) -> Result<(), String> {
+        self.not_a_document("nothing to save")?;
         let (Some(i), Some(editor)) = (self.selected, self.editor()) else { return Err("no script open".into()) };
         let mut text = editor.read(cx).text(cx);
         let path = self.scripts[i].path.clone();
@@ -673,6 +686,7 @@ impl CodeWorkspace {
 
     /// Runs the selected script (saved first) with `args`, off the UI thread, as a job.
     pub fn run_selected(&mut self, args: Value, cx: &mut Context<Self>) -> Result<(), String> {
+        self.not_a_document("open a script to run it")?;
         if self.dirty {
             self.save(cx)?;
         }

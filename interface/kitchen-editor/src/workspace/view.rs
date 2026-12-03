@@ -11,7 +11,10 @@ impl Render for CodeWorkspace {
             editor.update(cx, |e, cx| e.set_text(text, window, cx));
         }
         let running = self.running.is_some();
-        let selected = self.selected().cloned();
+        let document = self.document_view(window, cx);
+        let document_name = self.document().map(|(name, _)| SharedString::from(name.to_string()));
+        // A document in front: no script's buttons
+        let selected = self.selected().cloned().filter(|_| document.is_none());
         let what = selected.as_ref().map(|s| match (&s.meta.command, &s.meta.node) {
             (Some(c), Some((i, o))) => format!("Command \"{c}\" · node {} → {}", ports(i), ports(o)),
             (Some(c), None) => format!("Command \"{c}\""),
@@ -57,6 +60,19 @@ impl Render for CodeWorkspace {
             .border_color(color::border())
             .bg(color::panel())
             .children(tab)
+            .children(document_name.map(|name| {
+                h_flex()
+                    .flex_none()
+                    .px(px(theme::SM))
+                    .h(px(24.))
+                    .gap(px(6.))
+                    .items_center()
+                    .rounded(px(theme::RADIUS))
+                    .bg(color::control())
+                    .child(Icon::new(IconName::Workflow).xsmall().text_color(color::accent_mark()))
+                    .child(div().text_xs().font_weight(FontWeight::SEMIBOLD).text_color(color::text()).child(name))
+                    .child(div().text_xs().text_color(color::text_muted()).child("view only"))
+            }))
             .child(div().flex_1().min_w_0())
             .when(selected.is_some(), |d| d.child(self.changes_controls(cx)))
             .child(
@@ -182,7 +198,7 @@ impl Render for CodeWorkspace {
                     })),
             );
 
-        let conflict = self.conflict.is_some().then(|| {
+        let conflict = (self.conflict.is_some() && document.is_none()).then(|| {
             h_flex()
                 .flex_none()
                 .gap(px(theme::SM))
@@ -319,6 +335,8 @@ impl Render for CodeWorkspace {
                         .when(self.message.is_none() && self.output.is_none() && !running, |d| {
                             d.child(div().text_xs().text_color(color::text_muted()).child(if selected.is_some() {
                                 "Run the script to see its output here."
+                            } else if document.is_some() {
+                                "This document follows the app and is view only."
                             } else {
                                 "Select a script on the right, or start one with New .py or New .rs."
                             }))
@@ -326,8 +344,9 @@ impl Render for CodeWorkspace {
                 )
         });
 
-        let body = match &self.editor {
-            Some((editor, _)) => div().flex_1().min_h_0().w_full().child(editor.clone()).into_any_element(),
+        let shown = document.clone().or_else(|| self.editor());
+        let body = match &shown {
+            Some(editor) => div().flex_1().min_h_0().w_full().child(editor.clone()).into_any_element(),
             None => div()
                 .flex_1()
                 .min_h_0()
