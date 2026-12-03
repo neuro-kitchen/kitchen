@@ -6,6 +6,8 @@ All notable changes to kitchen are written here. The format follows
 
 ## [Unreleased]
 
+## [0.0.13] - 2026-12-02
+
 ### Added
 
 - **Tables by rows** (`kitchen-client`, `kitchen-wire`): `table.open` (a table the folder holds, the
@@ -16,28 +18,11 @@ All notable changes to kitchen are written here. The format follows
 - **Tables a page at a time** (`kitchen-ui`): `TableView::set_source` shows rows a `RowSource` gives
   (a server's, a large table's), 256 at a time off the UI thread, keeping those near the screen;
   sorting and the toolbar's filter go to the source, summaries come from the app.
-
 - **Bigger than memory** (`kitchen-table`, feature `mapped`): a Parquet file opens with nothing
   converted and a column's file is written when first used; free disk space is checked before
   converting (`need_space`); `mapped::open_with` fills column files from any reader in pieces; steps
   on a mapped table run in batches into a `step-<hash>` folder, reused, with the Arrow engine's answers.
   A `Table` reads a mapped column on first use (`is_loaded`, `in_batches`).
-
-### Security
-
-- A paired client names only files in the served folder: run sources, previews, exports, tables
-  (`Runtime::call_from_client`, `for_clients`). Hidden files (the server's keys, its store, scripts)
-  are refused, and an export makes a new file only. Before, a client with control could name any file.
-
-### Changed
-
-- `Table::batch`, `to_batch` and `into_batch` return `TableResult<RecordBatch>`: a column may be read
-  from disk.
-
-## [0.0.13] - 2026-12-01
-
-### Added
-
 - **Tables larger than memory** (`kitchen-table`, feature `mapped`): columns in memory-mapped Arrow
   files, opened on threads of their own with progress and cancel (`mapped::open` gives a `Task`: a
   future, or joined); `Cache` keeps their folder under a limit.
@@ -87,8 +72,16 @@ All notable changes to kitchen are written here. The format follows
 
 ### Changed
 
+- `Table::batch`, `to_batch` and `into_batch` return `TableResult<RecordBatch>`: a column may be read
+  from disk.
 - `RecipeEntry` has two more fields: build it with `RecipeEntry::new(...)`.
 - clippy 1.100's suggestions applied (no behaviour change).
+
+### Security
+
+- A paired client names only files in the served folder: run sources, previews, exports, tables
+  (`Runtime::call_from_client`, `for_clients`). Hidden files (the server's keys, its store, scripts)
+  are refused, and an export makes a new file only. Before, a client with control could name any file.
 
 ## [0.0.12] - 2026-12-01
 
