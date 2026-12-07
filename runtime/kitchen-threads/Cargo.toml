@@ -1,0 +1,20 @@
+[package]
+name = "kitchen-threads"
+description = "The threads neuro-kitchen's data work is split over: rayon's on a desktop or a server, a pool of web workers in a page built with threads, one thread elsewhere"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+publish.workspace = true
+repository = "https://github.com/neuro-kitchen/kitchen"
+
+# From dsp-kitchen `dspk::view::pool` (0.0.15).
+
+[dependencies]
+rayon.workspace = true
+
+# Only a page built with threads (+atomics, on the nightly its build pins) has workers
+[target.'cfg(all(target_family = "wasm", target_feature = "atomics"))'.dependencies]
+wasm_thread.workspace = true
+tracing.workspace = true

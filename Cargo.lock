@@ -5029,6 +5029,7 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "tracing",
+ "x509-parser",
 ]
 
 [[package]]
@@ -5140,6 +5141,15 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "kitchen-threads"
+version = "0.0.15"
+dependencies = [
+ "rayon",
+ "tracing",
+ "wasm_thread",
 ]
 
 [[package]]
