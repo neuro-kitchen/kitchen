@@ -49,11 +49,4 @@ crates = ["xtask"]
 # step 3d; the check fails if one is added without being listed here.
 exceptions = []
 max_file_lines = 1000
-# Pre-existing files over 1000 lines, scheduled to be split (the check fails once a file shrinks below 1000).
-line_exceptions = [
-    "interface/kitchen-shell/src/frame.rs",
-    "interface/kitchen-ui/examples/gallery/view.rs",
-    "interface/kitchen-ui/src/widgets/diff_view.rs",
-    "interface/kitchen-ui/src/diff.rs",
-    "interface/kitchen-pipeline/src/canvas.rs",
-]
+line_exceptions = []
