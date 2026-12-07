@@ -11,7 +11,7 @@ license = "MIT OR Apache-2.0"
 [[layers]]
 name = "data"
 # data/: types, ops, results, pipelines; tables; depends on nothing of ours
-crates = ["kitchen-contract", "kitchen-table"]
+crates = ["kitchen-contract", "kitchen-dataframe"]
 
 [[layers]]
 name = "runtime"
@@ -34,7 +34,7 @@ crates = [
 [[layers]]
 name = "interface"
 # interface/: reaches the runtime only through its client (from phase 2, step 4)
-crates = ["kitchen-ui", "kitchen-views", "kitchen-shell", "kitchen-editor", "kitchen-pipeline", "kitchen-chat"]
+crates = ["kitchen-ui", "kitchen-table", "kitchen-views", "kitchen-shell", "kitchen-editor", "kitchen-pipeline", "kitchen-chat"]
 
 [[layers]]
 name = "tools"
@@ -45,3 +45,12 @@ crates = ["xtask"]
 # Upward dependencies that exist, each with why and the step that removes it. None since phase 2,
 # step 3d; the check fails if one is added without being listed here.
 exceptions = []
+max_file_lines = 1000
+# Pre-existing files over 1000 lines, scheduled to be split (the check fails once a file shrinks below 1000).
+line_exceptions = [
+    "interface/kitchen-shell/src/frame.rs",
+    "interface/kitchen-ui/examples/gallery/view.rs",
+    "interface/kitchen-ui/src/widgets/diff_view.rs",
+    "interface/kitchen-ui/src/diff.rs",
+    "interface/kitchen-pipeline/src/canvas.rs",
+]

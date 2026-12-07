@@ -8,6 +8,7 @@
 
 mod config;
 mod layers;
+mod lines;
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -17,7 +18,8 @@ fn main() -> ExitCode {
     let root = workspace_root();
     let result = match args.first().map(String::as_str) {
         Some("check-layers") => layers::check(&root),
-        _ => Err("usage: cargo xtask check-layers".into()),
+        Some("check-lines") => lines::check(&root),
+        _ => Err("usage: cargo xtask <check-layers | check-lines>".into()),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,

@@ -29,6 +29,12 @@ pub struct Rules {
     /// Upward dependencies known and scheduled to go: each names why and when it goes.
     #[serde(default)]
     pub exceptions: Vec<Exception>,
+    /// Maximum lines per Rust source file (default 1000).
+    #[serde(default)]
+    pub max_file_lines: Option<usize>,
+    /// Pre-existing files over `max_file_lines`, scheduled to be split.
+    #[serde(default)]
+    pub line_exceptions: Vec<String>,
 }
 
 #[derive(Debug, Deserialize)]
