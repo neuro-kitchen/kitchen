@@ -47,7 +47,7 @@ are free.
 - [Principles](spec/00-principles.md), then the spec: [types](spec/01-types.md),
   [ops](spec/02-ops.md), [results](spec/03-results.md), [pipelines](spec/04-pipelines.md),
   [confirmation](spec/05-confirmation.md), [runtime API](spec/06-runtime-api.md),
-  [versioning](spec/07-versioning.md).
+  [versioning](spec/07-versioning.md), [scenes](spec/08-scenes.md) (draft).
 - [Examples](examples/): a missing plot, a different interface, a pipeline as a button, and the
   hard cases (dsp-kitchen's windows, lucem's tiles, previews, curation).
 - [Roadmap](roadmap.md): the standard first, then garnish and the orchestrator, then neuro-convert,
