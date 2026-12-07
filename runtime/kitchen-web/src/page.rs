@@ -215,8 +215,11 @@ impl Runtime for PageLink {
         self.send(kitchen_wire::encode_request(caller, &request).encode_to_vec(), Waiter::Thread(slot.clone()))?;
         let mut answer = slot.answer.lock().unwrap_or_else(|e| e.into_inner());
         loop {
-            if let Some(answer) = answer.take() {
-                return decode(answer);
+            if let Some(arrived) = answer.take() {
+                // Decoded here, on the asking worker, with the slot's lock let go (an answer can be
+                // tens of MB; as dsp-kitchen's web client, f801c20f)
+                drop(answer);
+                return decode(arrived);
             }
             answer = slot.arrived.wait(answer).unwrap_or_else(|e| e.into_inner());
         }

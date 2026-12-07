@@ -178,7 +178,9 @@ if (!window.crossOriginIsolated && app.threads !== false && "serviceWorker" in n
   }
 }
 
-for (const src of app.scripts ?? []) await import(new URL(src, location.href).href);
+// kitchen's own page scripts (the server link, files), then the app's; a module loads once, so an
+// app that still lists one is not harmed
+for (const src of ["./kitchen-transport.js", "./files.js", ...(app.scripts ?? [])]) await import(new URL(src, location.href).href);
 
 const skipButton = $(".skip");
 skipButton.hidden = false;
