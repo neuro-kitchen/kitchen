@@ -15,6 +15,7 @@
 
 pub mod archetype;
 pub mod components;
+pub mod envelope;
 pub mod ids;
 pub mod manifest;
 pub mod query;
@@ -22,6 +23,7 @@ pub mod selection;
 
 pub use archetype::Archetype;
 pub use components::{Component, Interpolation};
+pub use envelope::Envelope;
 pub use ids::{EntityId, EntityPath, InstanceKey, RowId};
 pub use manifest::{EntityEntry, Problem, SCENE_VERSION, Scene, SceneError, Storage, TimeSource};
 pub use query::{Resolution, SceneQuery};

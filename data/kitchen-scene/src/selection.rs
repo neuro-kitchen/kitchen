@@ -53,8 +53,10 @@ impl Selection {
 
     /// `items` added (a lasso), keeping order and skipping ones already there.
     pub fn extend(&mut self, items: impl IntoIterator<Item = Selected>) {
+        // A lasso brings thousands: membership through a set, not a scan per item
+        let mut seen: BTreeSet<Selected> = self.items.iter().copied().collect();
         for item in items {
-            if !self.items.contains(&item) {
+            if seen.insert(item) {
                 self.items.push(item);
             }
         }

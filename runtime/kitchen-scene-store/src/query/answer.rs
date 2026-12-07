@@ -6,6 +6,9 @@ use std::sync::Arc;
 use kitchen_dataframe::Table;
 use kitchen_time::TimeRange;
 
+/// A min/max envelope (kitchen-scene's: the views draw the same type).
+pub use kitchen_scene::Envelope;
+
 /// The answer to a [`kitchen_scene::SceneQuery`].
 #[derive(Clone, Debug)]
 pub enum Answer {
@@ -19,20 +22,6 @@ pub enum Answer {
     Frames(Frames),
     /// Nothing there: the time asked for is outside the entity, or it is empty.
     Nothing,
-}
-
-/// A min/max envelope of `channels` over `columns` columns.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Envelope {
-    pub channels: Vec<usize>,
-    pub columns: usize,
-    /// The samples it covers, and their reference times.
-    pub samples: Range<u64>,
-    pub time: TimeRange,
-    /// `channels.len() × columns`, row by row; NaN where nothing is known yet.
-    pub values: Vec<[f32; 2]>,
-    /// Whether every column is known (otherwise a pyramid is still building: ask again).
-    pub complete: bool,
 }
 
 /// Samples of `channels`, channel-major.
