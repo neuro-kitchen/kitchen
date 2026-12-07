@@ -38,3 +38,6 @@ limit is split, or listed in `line_exceptions` until a split pass handles it.
 - **Kernels in `kernels/`**, one per file. Variants go in their own file, behind a selector
   ([Ops](../ops/)).
 - **A file under 1000 lines**, a folder per screen, a folder per op family.
+
+The rules for speed, threads, reading, GPUs, drawing and the browser, with the note each comes
+from, are on [Performance and data rules](../../learn/performance-and-data/).

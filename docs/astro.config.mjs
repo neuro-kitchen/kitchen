@@ -21,7 +21,7 @@ export default defineConfig({
       lastUpdated: true,
       customCss: ['@fontsource-variable/ibm-plex-sans', '@fontsource/ibm-plex-mono/400.css', './src/styles/theme.css'],
       sidebar: [
-        { label: 'Learn', items: ['learn/what-kitchen-is', 'learn/architecture', 'learn/using-kitchen'] },
+        { label: 'Learn', items: ['learn/what-kitchen-is', 'learn/architecture', 'learn/using-kitchen', 'learn/performance-and-data'] },
         {
           label: 'Building an app',
           items: [
@@ -35,6 +35,7 @@ export default defineConfig({
             'apps/rules',
           ],
         },
+        { label: 'Views and plots', items: ['views/overview'] },
         { label: 'Reference', items: ['reference/crates', 'reference/standard', 'reference/checks'] },
       ],
     }),
