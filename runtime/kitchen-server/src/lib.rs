@@ -20,9 +20,11 @@
 //! [`Remote`] is the other side, for a program: the [`kitchen_client::Runtime`] trait over a
 //! session, so a desktop app, a test or a notebook calls a server as it calls its own runtime.
 
+pub mod admin;
 mod frames;
 pub mod http;
 mod remote;
+pub mod remotes;
 mod server;
 
 pub use http::{CALL_PATH, PAIR_FINISH_PATH, PAIR_START_PATH, WELCOME_PATH};

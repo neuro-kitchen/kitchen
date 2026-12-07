@@ -318,6 +318,9 @@ fn page(path: &str, state: &State) -> Response<Reply> {
     headers.insert("cross-origin-embedder-policy", HeaderValue::from_static("require-corp"));
     headers.insert("cross-origin-resource-policy", HeaderValue::from_static("same-origin"));
     headers.insert("x-content-type-options", HeaderValue::from_static("nosniff"));
+    // A pairing link's code is in the page's fragment (never sent); no address of the page leaves
+    // it either, in a Referer
+    headers.insert("referrer-policy", HeaderValue::from_static("no-referrer"));
     headers.insert("cache-control", HeaderValue::from_static("no-cache"));
     response
 }
