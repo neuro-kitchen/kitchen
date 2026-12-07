@@ -67,7 +67,7 @@ publish = false
 [workspace.dependencies]
 web-time = "1.1.0"
 # UI: GPUI through gpui-kit (re-exports gpui, gpui-base, gpui-component, the icon assets)
-gpui-kit = "0.11.0"
+gpui-kit = "0.12.0"
 # Line diffs (DiffView)
 similar = "3.2.1"
 # Local times of day (the timeline)
