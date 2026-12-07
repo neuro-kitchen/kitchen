@@ -77,6 +77,23 @@ pub fn service() -> Service {
     SERVICE.get().copied().unwrap_or(Service::DEFAULT)
 }
 
+/// Whether [`set_service`] has been called in this process.
+pub fn is_service_set() -> bool {
+    SERVICE.get().is_some()
+}
+
+/// The project's service, asserting in debug builds that [`set_service`] was called first so a
+/// missing startup call surfaces immediately rather than negotiating [`Service::DEFAULT`]'s ALPN
+/// and failing a TLS handshake.
+#[cfg(not(target_family = "wasm"))]
+pub(crate) fn require_service() -> Service {
+    debug_assert!(
+        SERVICE.get().is_some(),
+        "kitchen_network::set_service() must be called before building TLS settings"
+    );
+    service()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

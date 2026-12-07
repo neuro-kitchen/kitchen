@@ -172,6 +172,9 @@ pub struct Authority {
     ca_pem: String,
     ca_der: CertificateDer<'static>,
     ca_key: KeyPair,
+    /// The CA's name, as its certificate says (issued certificates must name it exactly, whatever
+    /// service this process set).
+    ca_name: DistinguishedName,
 }
 
 impl std::fmt::Debug for Authority {
@@ -194,11 +197,15 @@ impl Authority {
                 let ca_der = CertificateDer::from_pem_slice(ca_pem.as_bytes())
                     .map_err(|e| NetError::Tls(format!("{}: {e}", cert_path.display())))?
                     .into_owned();
-                Ok(Self { dir: dir.to_path_buf(), ca_pem, ca_der, ca_key })
+                let ca_name = common_name(&ca_common_name(&ca_der).ok_or_else(|| {
+                    NetError::Tls(format!("{}: a CA certificate without a common name", cert_path.display()))
+                })?);
+                Ok(Self { dir: dir.to_path_buf(), ca_pem, ca_der, ca_key, ca_name })
             }
             (false, false) => {
                 let ca_key = KeyPair::generate().map_err(tls)?;
-                let mut params = ca_params();
+                let mut params = ca_params(common_name(&service().authority_name()));
+                let ca_name = params.distinguished_name.clone();
                 let year = this_year();
                 (params.not_before, params.not_after) =
                     (date_time_ymd(year - 1, 1, 1), date_time_ymd(year + CA_YEARS, 1, 1));
@@ -206,7 +213,7 @@ impl Authority {
                 write_private(&key_path, ca_key.serialize_pem().as_bytes(), true)?;
                 let ca_pem = cert.pem();
                 std::fs::write(&cert_path, &ca_pem)?;
-                Ok(Self { dir: dir.to_path_buf(), ca_pem, ca_der: cert.der().clone(), ca_key })
+                Ok(Self { dir: dir.to_path_buf(), ca_pem, ca_der: cert.der().clone(), ca_key, ca_name })
             }
             _ => Err(NetError::Tls(format!(
                 "{} holds only one of {CA_CERT_FILE} and {CA_KEY_FILE}: restore the other or remove both",
@@ -225,7 +232,7 @@ impl Authority {
     }
 
     fn issuer(&self) -> Issuer<'static, &KeyPair> {
-        Issuer::new(ca_params(), &self.ca_key)
+        Issuer::new(ca_params(self.ca_name.clone()), &self.ca_key)
     }
 
     /// A new server certificate for `names` (host names or addresses clients use), signed by the
@@ -414,14 +421,20 @@ pub(crate) fn replace_private(path: &Path, bytes: &[u8]) -> NetResult<()> {
     Ok(())
 }
 
-/// The CA's parameters. Issuing rebuilds them from here, so they must not depend on anything
-/// but constants (the issued certificates name this issuer).
-fn ca_params() -> CertificateParams {
+/// The CA's parameters, named `name`. Issuing rebuilds them from here with the name its
+/// certificate holds (the issued certificates name this issuer).
+fn ca_params(name: DistinguishedName) -> CertificateParams {
     let mut p = CertificateParams::default();
-    p.distinguished_name = common_name(&service().authority_name());
+    p.distinguished_name = name;
     p.is_ca = IsCa::Ca(BasicConstraints::Constrained(0));
     p.key_usages = vec![KeyUsagePurpose::KeyCertSign, KeyUsagePurpose::CrlSign, KeyUsagePurpose::DigitalSignature];
     p
+}
+
+/// The common name of a CA certificate's subject.
+fn ca_common_name(der: &[u8]) -> Option<String> {
+    let (_, cert) = x509_parser::parse_x509_certificate(der).ok()?;
+    cert.subject().iter_common_name().next()?.as_str().ok().map(str::to_string)
 }
 
 fn common_name(name: &str) -> DistinguishedName {
@@ -529,6 +542,33 @@ mod tests {
         assert_eq!(again.authorize(&id.certificate), None, "revoked: refused, read fresh");
         assert!(auth.enroll("alice", Permission::Read).is_ok(), "a revoked name can be enrolled again");
         assert_eq!(auth.clients().unwrap().len(), 2);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn certificates_name_the_authority_as_its_certificate_does() {
+        // A CA made under another project's name (dspk's, before this process set any service)
+        let dir = scratch("ca-name");
+        std::fs::create_dir_all(&dir).unwrap();
+        let key = KeyPair::generate().unwrap();
+        let mut params = ca_params(common_name("dspk serve authority"));
+        let year = this_year();
+        (params.not_before, params.not_after) = (date_time_ymd(year - 1, 1, 1), date_time_ymd(year + 1, 1, 1));
+        let ca = params.self_signed(&key).unwrap();
+        std::fs::write(dir.join(CA_KEY_FILE), key.serialize_pem()).unwrap();
+        std::fs::write(dir.join(CA_CERT_FILE), ca.pem()).unwrap();
+
+        let auth = Authority::open_or_create(&dir).unwrap();
+        let alice = ClientIdentity::from_pem(auth.enroll("alice", Permission::Read).unwrap().pem.as_bytes()).unwrap();
+        let mut roots = rustls::RootCertStore::empty();
+        roots.add(CertificateDer::from(auth.ca_certificate().to_vec())).unwrap();
+        let provider = std::sync::Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+        let verifier =
+            rustls::server::WebPkiClientVerifier::builder_with_provider(std::sync::Arc::new(roots), provider)
+                .build()
+                .unwrap();
+        let now = rustls::pki_types::UnixTime::now();
+        assert!(verifier.verify_client_cert(&CertificateDer::from(alice.certificate.clone()), &[], now).is_ok());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

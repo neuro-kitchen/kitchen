@@ -11,7 +11,7 @@ use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
 
 use crate::auth::{Authority, ClientIdentity};
-use crate::service::service;
+use crate::service::require_service;
 use crate::{NetError, NetResult};
 
 /// Requests (view streams) a client may have open at once; one more for its control stream.
@@ -127,7 +127,7 @@ fn server_config_for(
     anonymous: bool,
     pairing: bool,
 ) -> NetResult<ServerTls> {
-    let service = service();
+    let service = require_service();
     let protocols: &[&[u8]] = if pairing { &[service.alpn, service.pair_alpn] } else { &[service.alpn] };
     server_config_for_protocols(authority, identity, anonymous || pairing, protocols)
 }
@@ -167,7 +167,7 @@ pub fn server_config_for_protocols(
 }
 
 fn finish_server(crypto: rustls::ServerConfig, certificate: Vec<u8>) -> NetResult<ServerTls> {
-    finish_server_for(crypto, certificate, &[service().alpn])
+    finish_server_for(crypto, certificate, &[require_service().alpn])
 }
 
 fn finish_server_for(
@@ -183,9 +183,7 @@ fn finish_server_for(
 }
 
 /// The certificate chain and key `identity` names (a new self-signed one, or PEM files).
-pub(crate) fn identity_chain(
-    identity: &ServerIdentity,
-) -> NetResult<(Vec<CertificateDer<'static>>, PrivateKeyDer<'static>)> {
+pub fn identity_chain(identity: &ServerIdentity) -> NetResult<(Vec<CertificateDer<'static>>, PrivateKeyDer<'static>)> {
     Ok(match identity {
         ServerIdentity::SelfSigned { names } => {
             let generated = rcgen::generate_simple_self_signed(names.clone()).map_err(tls_error)?;
@@ -213,13 +211,13 @@ pub fn client_config(trust: &ServerTrust) -> NetResult<quinn::ClientConfig> {
 /// The QUIC client configuration for `trust`, presenting `identity` (an enrollment file, or a
 /// pairing's identity) when given.
 pub fn client_config_with(trust: &ServerTrust, identity: Option<&ClientIdentity>) -> NetResult<quinn::ClientConfig> {
-    client_config_for_protocol(trust, identity, service().alpn)
+    client_config_for_protocol(trust, identity, require_service().alpn)
 }
 
 /// The configuration of a pairing connection: encrypted, the server not yet trusted (SPAKE2
 /// with the code then decides who is who), no client certificate.
 pub fn pairing_client_config() -> NetResult<quinn::ClientConfig> {
-    client_config_for_protocol(&ServerTrust::DangerAcceptAnyCertificate, None, service().pair_alpn)
+    client_config_for_protocol(&ServerTrust::DangerAcceptAnyCertificate, None, require_service().pair_alpn)
 }
 
 /// A client configuration for one application `protocol` (a project's own, e.g. dsp-kitchen's

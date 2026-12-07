@@ -63,6 +63,11 @@ pub enum WebHello {
     /// A computer that presented a client certificate the server's authority issued (mutual
     /// TLS): it is who its certificate says.
     Certificate {},
+    /// A computer pairing with a one-time code for a certificate, on the session itself (no
+    /// pairing port of its own): the server answers [`PairReply::Spake`], the computer sends a
+    /// [`PairKey`] (the public half of a key it made; the private half never leaves it), the
+    /// server answers [`PairReply::Paired`] and lets the session in as the client it enrolled.
+    PairCertificate { pair: PairHello },
 }
 
 /// The server's answer once it knows who the page is.
@@ -225,6 +230,144 @@ impl ClientPairingToken {
             }
             PairReply::Error { reason } => Err(NetError::Server(reason)),
             _ => Err(NetError::Server("the server answered out of turn".into())),
+        }
+    }
+}
+/// A pairing link: everything a computer or a page needs to pair, in one line an app prints (on
+/// the terminal itself, never in a log):
+///
+/// `https://host:port/#pair=42-8317-2956&cert=<sha-256 hex>&at=host:port`
+///
+/// - `host:port` before `#`: the server's page (or its session, when it serves no page);
+/// - `pair`: the one-time code;
+/// - `cert` (optional): the SHA-256 of the server's WebTransport certificate, so a computer knows
+///   which server it must be (a page came over that server and needs none);
+/// - `at` (optional): where computers pair and connect, when not at the page's address (an app
+///   whose sessions have a port of their own).
+///
+/// A browser opens it (the page signs in and takes the code out of the address bar and its history
+/// at once); a computer's program asks for it (so the code is in neither a shell's history nor the
+/// process list). What follows `#` is never sent to a server, so the code reaches no log or proxy,
+/// and no Referer carries it. Never hand it to the system as an address of an app's own scheme
+/// (`app://…`): any program can claim a scheme and read the code.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PairLink {
+    /// `host:port` of the page (or the session).
+    pub page: String,
+    /// The one-time code (`42-8317-2956`).
+    pub code: String,
+    /// The SHA-256 of the server's WebTransport certificate.
+    pub certificate_sha256: Option<Vec<u8>>,
+    /// Where computers pair and connect, when not at `page`.
+    pub at: Option<String>,
+}
+
+impl PairLink {
+    /// A link to the server at `page` (`host:port`) with `code`.
+    pub fn new(page: impl Into<String>, code: impl Into<String>) -> Self {
+        Self { page: page.into(), code: code.into(), certificate_sha256: None, at: None }
+    }
+
+    /// With the server's certificate hash.
+    pub fn certificate(mut self, sha256: &[u8]) -> Self {
+        self.certificate_sha256 = Some(sha256.to_vec());
+        self
+    }
+
+    /// With the address computers pair and connect at.
+    pub fn at(mut self, addr: impl Into<String>) -> Self {
+        self.at = Some(addr.into());
+        self
+    }
+
+    /// Where a computer pairs and connects: `at`, else the page's address.
+    pub fn session_addr(&self) -> &str {
+        self.at.as_deref().unwrap_or(&self.page)
+    }
+
+    /// Reads a link (spaces around it, and `http://` for a loopback page, are accepted).
+    pub fn parse(text: &str) -> NetResult<Self> {
+        let bad = |why: &str| NetError::Protocol(format!("not a pairing link: {why}"));
+        let text = text.trim();
+        let rest = text
+            .strip_prefix("https://")
+            .or_else(|| text.strip_prefix("http://"))
+            .ok_or_else(|| bad("it starts with https://"))?;
+        let (place, fragment) = rest.split_once('#').ok_or_else(|| bad("no #pair=… part"))?;
+        let page = place.split('/').next().unwrap_or_default();
+        if !is_host_port(page) {
+            return Err(bad("no host:port"));
+        }
+        let field = |name: &str| fragment.split('&').find_map(|p| p.strip_prefix(name)).map(str::to_string);
+        let code = field("pair=").ok_or_else(|| bad("no pairing code (pair=…)"))?;
+        parse_code(&code).ok_or_else(|| bad("its code is not a pairing code"))?;
+        let certificate_sha256 =
+            field("cert=").map(|h| hex32(&h).ok_or_else(|| bad("cert= is not 64 hex digits"))).transpose()?;
+        let at = field("at=");
+        if at.as_deref().is_some_and(|a| !is_host_port(a)) {
+            return Err(bad("at= is not host:port"));
+        }
+        Ok(Self { page: page.to_string(), code, certificate_sha256, at })
+    }
+}
+
+impl std::fmt::Display for PairLink {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "https://{}/#pair={}", self.page, self.code)?;
+        if let Some(h) = &self.certificate_sha256 {
+            f.write_str("&cert=")?;
+            for b in h {
+                write!(f, "{b:02x}")?;
+            }
+        }
+        if let Some(at) = &self.at {
+            write!(f, "&at={at}")?;
+        }
+        Ok(())
+    }
+}
+
+fn is_host_port(s: &str) -> bool {
+    s.rsplit_once(':').is_some_and(|(host, port)| !host.is_empty() && port.parse::<u16>().is_ok())
+}
+
+fn hex32(s: &str) -> Option<Vec<u8>> {
+    (s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit()))
+        .then(|| (0..32).map(|i| u8::from_str_radix(&s[i * 2..i * 2 + 2], 16).ok()).collect::<Option<Vec<u8>>>())
+        .flatten()
+}
+
+#[cfg(test)]
+mod link_tests {
+    use super::*;
+
+    #[test]
+    fn a_pairing_link_reads_back() {
+        let hash = [0xab; 32];
+        let link = PairLink::new("10.0.0.5:4443", "42-8317-2956").certificate(&hash);
+        let text = link.to_string();
+        assert_eq!(text, format!("https://10.0.0.5:4443/#pair=42-8317-2956&cert={}", "ab".repeat(32)));
+        assert_eq!(PairLink::parse(&format!("  {text}\n")).unwrap(), link);
+        assert_eq!(link.session_addr(), "10.0.0.5:4443");
+        // A page's own link, and one whose sessions have a port of their own
+        let page = PairLink::parse("https://lab:8443/#pair=42-8317-2956").unwrap();
+        assert_eq!((page.certificate_sha256, page.at), (None, None));
+        let at = PairLink::new("lab:8443", "42-8317-2956").at("lab:4433");
+        assert_eq!(PairLink::parse(&at.to_string()).unwrap().session_addr(), "lab:4433");
+    }
+
+    #[test]
+    fn a_bad_pairing_link_is_refused() {
+        let cert = "ab".repeat(32);
+        for bad in [
+            format!("lucem://h:1/#pair=42-8317-2956&cert={cert}"),
+            format!("https://h/#pair=42-8317-2956&cert={cert}"),
+            "https://h:1/".to_string(),
+            format!("https://h:1/#pair=nope&cert={cert}"),
+            "https://h:1/#pair=42-8317-2956&cert=abcd".to_string(),
+            "https://h:1/#pair=42-8317-2956&at=nowhere".to_string(),
+        ] {
+            assert!(PairLink::parse(&bad).is_err(), "{bad}");
         }
     }
 }
