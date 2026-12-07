@@ -6,6 +6,39 @@ All notable changes to kitchen are written here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Computers pair on the session** (`kitchen-network`, `kitchen-server`): `WebHello::PairCertificate`
+  and `Remote::pair_certificate`: SPAKE2 with the code, the computer's own key, a certificate the
+  authority signs, and the same session let in as the new client. No pairing port.
+- **Pairing links** (`kitchen-network::pair::PairLink`): one line with the address, the code and the
+  certificate's hash (`https://host:port/#pair=…&cert=…[&at=…]`); the code stays after `#`, never
+  sent to a server.
+- **Admin commands' core** (`kitchen-server::admin`): `show_secret` (a terminal or a new private file,
+  never a log), `ask_secret`, `computer_name`, `Running` (`serve.json`: where a running server is, for
+  a whole link; `keep`/`RunningGuard` and `remove` clean it up on shutdown) and `pairing_text`.
+- **Paired servers** (`kitchen-server::remotes`): kept per app in `~/.config/<app>/servers/`, pairing
+  by link, enrolled identity files, one shared session per address.
+- **Page sign-in** (`kitchen-web::sign_in`): the link's code (taken out of the address bar), the kept
+  token, then the app's form or `prompt()`.
+- **Page files** (`kitchen-web` `web/files.js`): picking files and folders, drops
+  (`kitchenFiles`); staged and loaded by the start page with `kitchen-transport.js`.
+- **Threads on every target** (`kitchen-threads`, from dsp-kitchen's view pool): rayon on a desktop or
+  a server, a pool of web workers in a page built with threads, one thread elsewhere; `run`, `join`,
+  `map`, `threads`.
+
+### Changed
+
+- **An authority issues under its CA's own name** (`kitchen-network`): read from `ca.pem`, not from
+  the service this process set, so a CA made before `set_service` (or by another build) still
+  chains its clients' certificates.
+- **TLS configs require `set_service` in debug builds** (`kitchen-network`): building QUIC TLS
+  settings before `set_service` now triggers a debug assertion instead of silently negotiating the
+  default `"kitchen"` ALPN.
+- **Pages are served with `Referrer-Policy: no-referrer`** (`kitchen-server`).
+- **A page's answers are decoded with the waiting slot's lock let go** (`kitchen-web`, from
+  dsp-kitchen); `tests/framed.test.mjs` checks a large answer never holds the page for 100 ms.
+
 ## [0.0.15] - 2026-12-03
 
 ### Changed
