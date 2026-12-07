@@ -170,3 +170,32 @@ prost-reflect = "0.16.5"
 kitchen-tools = { path = "runtime/kitchen-tools", version = "0.0.15" }
 # The status bar's CPU and memory meters
 sysinfo = { version = "0.40.4", default-features = false, features = ["system"] }
+
+# Shared build profiles across kitchen, dsp-kitchen, and lucem so one kache compiler cache serves
+# every workspace without recompiling dependencies (GPUI, wgpu, Arrow, Parquet, rustls).
+[profile.validate]
+inherits = "release"
+opt-level = 1
+codegen-units = 256
+incremental = true
+debug-assertions = true
+overflow-checks = true
+debug = "line-tables-only"
+
+[profile.validate.package."*"]
+opt-level = 3
+debug-assertions = false
+overflow-checks = false
+
+[profile.dev]
+debug = "line-tables-only"
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 3
+
+[profile.dev.package.wgpu-core]
+debug-assertions = false
+
+[profile.dev.package.wgpu-types]
+debug-assertions = false

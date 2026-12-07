@@ -5,6 +5,9 @@
 [project]
 license = "MIT OR Apache-2.0"
 
+[build]
+profile = "validate"
+
 # Compute, below every layer here, is its own repository (neuro-kitchen/kitchen-compute,
 # decision 0018): any layer may depend on it.
 
