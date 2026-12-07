@@ -12,6 +12,8 @@ is the map.
 |---|---|---|
 | `kitchen-contract` | The standard as Rust types: types and formats, parameters, op descriptions, the catalog, pipelines and their check, documents, content ids and run records. No I/O, no drawing. JSON Schemas generated into `standard/schemas/` | `OpSpec`, `Catalog`, `Pipeline`, `Type`, `ParamSpec`, `ContentId`, `RunRecord` |
 | `kitchen-dataframe` | One table on Arrow arrays with each column's role, unit and label. The table view (cell text, typed filters, search, sort, CSV), summaries, steps as data, Parquet. Arrow kernels everywhere; Polars on native behind `polars` | `Table`, `TableView`, `ColumnMeta`, `Role`, `Step` |
+| `kitchen-time` | Time for the views: timelines, each source's time index, alignments fitted from sync pulses, frame times, time bindings | `TimeIndex`, `Alignment`, `FrameTimes`, `TimeBinding`, `ClockState` |
+| `kitchen-scene` | The scene: entity paths and UUIDv7 ids, instances, components and archetypes, the `scene.json` manifest, queries, the selection, envelopes | `Scene`, `EntityEntry`, `SceneQuery`, `Selection`, `Envelope` |
 
 ## runtime/
 
@@ -29,6 +31,7 @@ is the map.
 | `kitchen-threads` | Data work split over rayon, or over web workers in a page built with threads | `run`, `join`, `threads` |
 | `kitchen-downloads` | Verified downloads and the model cache; released programs | `Hub`, `Artifact`, `programs` |
 | `kitchen-tools` | Separate programs over JSON lines: the plugin protocol and manager, the tool protocol | `ToolClient`, `serve_stdio`, `plugin` |
+| `kitchen-scene-store` | A scene's data answered at the views' resolution: raw `.bin` and Zarr read fast, min/max pyramids, rows and frames by time; apps add their readers as `DenseSource`s | `Store`, `Answer`, `DenseSource`, `lod::pyramid::Pyramid` |
 
 ## interface/
 
@@ -36,7 +39,8 @@ is the map.
 |---|---|---|
 | `kitchen-ui` | Design tokens, the app's accent, widgets, the parameter editor, code, diff and text views, the chat pane, the timeline, icons | `theme::use_look`, `Look`, `param_editor` |
 | `kitchen-table` | The table surface: virtualized rows, column summaries, paged sources, colour rules, row thumbnails | `RowSource`, `DataFrameRows` |
-| `kitchen-views` | The dock, one clock per workspace, clocks aligned by sync pulses, video with overlays | `container`, `clock` |
+| `kitchen-plot` | Live charts: layers in the data's units, every statistics, xy, series and spatial builder, CPU drawing off the UI thread, zoom, pan, lasso, picks; `ChartView` behind `gpui` | `Chart`, `charts::*`, `draw`, `PointIndex`, `gpui::ChartView` |
+| `kitchen-views` | The dock, one clock and one selection per workspace, the time panel, plot views, frame views with overlays, blueprints, video | `container`, `Clock`, `SelectionModel`, `TimePanel`, `PlotView`, `FrameView`, `Blueprint` |
 | `kitchen-shell` | The frame: commands and search, title, menu and status bars, jobs, Settings, the Changes panel, the file picker, `keybindings.toml` | `ShellSpec`, `Shell`, `command::Registry`, `keys` |
 | `kitchen-editor` | The Code workspace: scripts that become commands and ops, change marks, external editors, completions, the Console | `CodeWorkspace` |
 | `kitchen-pipeline` | The Pipeline workspace: the canvas, the inspector, the toolbar | `PipelineHost`, `PipelineWorkspace` |

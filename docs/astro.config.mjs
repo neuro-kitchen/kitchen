@@ -35,7 +35,10 @@ export default defineConfig({
             'apps/rules',
           ],
         },
-        { label: 'Views and plots', items: ['views/overview'] },
+        {
+          label: 'Views and plots',
+          items: ['views/overview', 'views/time', 'views/scenes', 'views/charts', 'views/time-panel', 'views/frames', 'views/linking'],
+        },
         { label: 'Reference', items: ['reference/crates', 'reference/standard', 'reference/checks'] },
       ],
     }),
