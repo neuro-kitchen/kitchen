@@ -8,6 +8,11 @@ All notable changes to kitchen are written here. The format follows
 
 ### Added
 
+- **Dedicated table surface (`interface/kitchen-table`) and renamed `data/kitchen-dataframe`**:
+  `data/kitchen-table` is renamed to `data/kitchen-dataframe` (and gains `parse_filters`); the
+  interactive GPUI table moves out of `kitchen-ui` into `interface/kitchen-table` with modular
+  files (<350 lines each), `DataFrameRows`, row/cell color rules (`RowColorizer`), header context
+  menu, and async cached row thumbnails (`ThumbnailProvider`, `ThumbnailState`).
 - **Computers pair on the session** (`kitchen-network`, `kitchen-server`): `WebHello::PairCertificate`
   and `Remote::pair_certificate`: SPAKE2 with the code, the computer's own key, a certificate the
   authority signs, and the same session let in as the new client. No pairing port.
