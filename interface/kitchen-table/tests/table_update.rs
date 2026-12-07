@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use gpui_kit::{AppContext as _, TestAppContext};
-use kitchen_ui::table::{Column, Selection, TableData, TableOptions, TableView, Toolbar};
+use kitchen_table::{Column, Selection, TableData, TableOptions, TableView, Toolbar};
 
 fn data(labels: &[&str], rates: &[f64]) -> Arc<TableData> {
     Arc::new(TableData::new(
@@ -30,7 +30,6 @@ fn newer_values_keep_the_sort_the_filter_and_the_selection(cx: &mut TestAppConte
     cx.run_until_parked();
     table.read_with(cx, |t, _| assert_eq!(t.shown_rows(), vec![2, 1, 0]));
 
-    // A label changed: still sorted, still selected
     table.update(cx, |t, cx| t.update_data(data(&["good", "mua", "noise"], &[5., 2., 3.]), cx));
     cx.run_until_parked();
     table.read_with(cx, |t, _| {
@@ -39,7 +38,6 @@ fn newer_values_keep_the_sort_the_filter_and_the_selection(cx: &mut TestAppConte
         assert_eq!(t.selected_rows(), vec![2]);
     });
 
-    // A filter whose value is gone clears; a row that is gone leaves the selection
     table.update(cx, |t, cx| {
         t.set_filter(Some("noise".into()), cx);
         t.update_data(data(&["good", "mua"], &[5., 2.]), cx);
@@ -51,7 +49,6 @@ fn newer_values_keep_the_sort_the_filter_and_the_selection(cx: &mut TestAppConte
         assert_eq!(t.shown_rows(), vec![0, 1]);
     });
 
-    // Other columns: a new table
     table.update(cx, |t, cx| {
         t.update_data(Arc::new(TableData::new("x", vec![Column::numbers("a", vec![Some(1.)])])), cx);
     });

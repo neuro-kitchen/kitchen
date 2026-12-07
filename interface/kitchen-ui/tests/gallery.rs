@@ -166,7 +166,7 @@ fn page_id(page: view::Page) -> &'static str {
 #[gpui_kit::test]
 fn the_units_table_filters_selects_and_lists_similar_units(cx: &mut TestAppContext) {
     use gpui_kit::Modifiers;
-    use kitchen_ui::table::TableEvent;
+    use kitchen_table::TableEvent;
     let (window, gallery) = open(cx);
     cx.update_window(window, |_, window, cx| window.click("page-table", cx)).unwrap();
     frame(cx, window);
@@ -212,18 +212,18 @@ fn the_units_table_filters_selects_and_lists_similar_units(cx: &mut TestAppConte
     frame(cx, window);
     assert_eq!(cx.update(|cx| units.read(cx).summaries().map(|s| s.len())), Some(6));
     for (density, lines, dark) in [
-        (kitchen_ui::table::Density::Comfortable, kitchen_ui::table::Lines::Grid, true),
-        (kitchen_ui::table::Density::Compact, kitchen_ui::table::Lines::None, false),
+        (kitchen_table::Density::Comfortable, kitchen_table::Lines::Grid, true),
+        (kitchen_table::Density::Compact, kitchen_table::Lines::None, false),
     ] {
         cx.update(|cx| {
             theme::use_look(theme::look().with_dark(dark), cx);
             units.update(cx, |t, cx| {
-                let style = kitchen_ui::table::TableStyle {
+                let style = kitchen_table::TableStyle {
                     density,
                     lines,
-                    header: kitchen_ui::table::HeaderStyle::Plain,
+                    header: kitchen_table::HeaderStyle::Plain,
                     numbers_sans: true,
-                    bar: kitchen_ui::table::BarColor::Accent,
+                    bar: kitchen_table::BarColor::Accent,
                     ..Default::default()
                 };
                 t.set_style(style, cx)

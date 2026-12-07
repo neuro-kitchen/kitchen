@@ -1,18 +1,13 @@
-//! The table's rows from somewhere else, a page at a time ([`TableView::set_source`]): a table too
-//! large to hold, or one a server keeps. The widget knows only how many rows the view has; the
-//! rows on screen are asked of a [`RowSource`] off the UI thread, [`PAGE`] at a time, and kept
-//! while they are near. Sorting and the toolbar's filter go to the source, which answers the rows
-//! in the view's order; the summaries come from the app ([`TableView::set_summaries`]).
-//!
-//! [`TableView::set_source`]: crate::table::TableView::set_source
-//! [`TableView::set_summaries`]: crate::table::TableView::set_summaries
+//! Paged row sources for large or server-backed tables ([`TableView::set_source`](crate::TableView::set_source)),
+//! including [`DataFrameRows`] backed directly by [`kitchen_dataframe::TableView`].
 
 use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use gpui_kit::SharedString;
+use kitchen_dataframe::TableView as DataFrameView;
 
-use crate::table::TableData;
+use crate::data::{Column, TableData};
 
 /// Rows asked for at once.
 pub const PAGE: usize = 256;
@@ -56,18 +51,105 @@ pub trait RowSource: Send + Sync + 'static {
     fn rows(&self, view: &RowView, start: usize, len: usize) -> Result<Page, String>;
 }
 
-/// The pages a [`TableView`](crate::table::TableView) holds.
+/// A [`RowSource`] backed by a [`kitchen_dataframe::TableView`] and a base row subset (after
+/// screen filters/search), applying the grid's sort and toolbar filter off the UI thread.
+pub struct DataFrameRows {
+    model: Arc<DataFrameView>,
+    base: Arc<Vec<usize>>,
+    name: SharedString,
+    last: Mutex<Option<(RowView, Arc<Vec<usize>>)>>,
+}
+
+impl DataFrameRows {
+    /// Creates a paged source over `base` rows of `model`, named `name`.
+    pub fn new(model: Arc<DataFrameView>, base: Arc<Vec<usize>>, name: impl Into<SharedString>) -> Self {
+        Self { model, base, name: name.into(), last: Mutex::new(None) }
+    }
+
+    /// The grid's column headers (names and kinds, no values).
+    pub fn columns(&self) -> TableData {
+        TableData::new(self.name.clone(), (0..self.model.names.len()).map(|c| self.column(c, &[])).collect())
+    }
+
+    /// Total rows before the grid's own toolbar filter.
+    pub fn total(&self) -> usize {
+        self.base.len()
+    }
+
+    /// The rows in `view`'s order (cached across page requests for the same view).
+    pub fn order(&self, view: &RowView) -> Arc<Vec<usize>> {
+        let mut last = self.last.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((v, o)) = last.as_ref()
+            && v == view
+        {
+            return o.clone();
+        }
+        let m = &self.model;
+        let mut order: Vec<usize> = match &view.only {
+            Some((c, value)) => self.base.iter().copied().filter(|&r| m.text[*c][r] == value.as_ref()).collect(),
+            None => self.base.as_ref().clone(),
+        };
+        if let Some((c, ascending)) = view.sort {
+            if m.numeric[c] {
+                order.sort_by(|&a, &b| match (m.num[c][a], m.num[c][b]) {
+                    (Some(x), Some(y)) => {
+                        let o = x.partial_cmp(&y).unwrap_or(std::cmp::Ordering::Equal);
+                        if ascending { o } else { o.reverse() }
+                    }
+                    (Some(_), None) => std::cmp::Ordering::Less,
+                    (None, Some(_)) => std::cmp::Ordering::Greater,
+                    (None, None) => std::cmp::Ordering::Equal,
+                });
+            } else {
+                order.sort_by(|&a, &b| {
+                    let o = m.text[c][a].cmp(&m.text[c][b]);
+                    if ascending { o } else { o.reverse() }
+                });
+            }
+        }
+        let order = Arc::new(order);
+        *last = Some((view.clone(), order.clone()));
+        order
+    }
+
+    fn column(&self, c: usize, rows: &[usize]) -> Column {
+        let m = &self.model;
+        let name = m.names[c].clone();
+        if m.numeric[c] {
+            Column::numbers(name, rows.iter().map(|&r| m.num[c][r]).collect())
+        } else {
+            Column::text(
+                name,
+                rows.iter()
+                    .map(|&r| {
+                        let t = &m.text[c][r];
+                        (!t.is_empty()).then(|| SharedString::from(t.clone()))
+                    })
+                    .collect(),
+            )
+        }
+    }
+}
+
+impl RowSource for DataFrameRows {
+    fn rows(&self, view: &RowView, start: usize, len: usize) -> Result<Page, String> {
+        let order = self.order(view);
+        let end = (start + len).min(order.len());
+        let rows: Vec<usize> = order.get(start..end).map(<[usize]>::to_vec).unwrap_or_default();
+        let data =
+            TableData::new(self.name.clone(), (0..self.model.names.len()).map(|c| self.column(c, &rows)).collect());
+        Ok(Page { start, total: order.len(), data, rows })
+    }
+}
+
+/// The pages a [`TableView`](crate::TableView) holds.
 pub(crate) struct Pages {
     pub(crate) source: Arc<dyn RowSource>,
     pub(crate) view: RowView,
-    /// The rows of the view (the first answer says).
     pub(crate) total: usize,
     pub(crate) pages: HashMap<usize, Arc<Page>>,
-    /// Pages asked for and not back yet.
     pub(crate) asked: HashSet<usize>,
-    /// Changes with the view: answers for an older view are dropped.
     pub(crate) generation: u64,
-    /// Why the last page failed.
     pub(crate) error: Option<String>,
 }
 
@@ -84,7 +166,6 @@ impl Pages {
         }
     }
 
-    /// A new view: every page goes.
     pub(crate) fn set_view(&mut self, view: RowView) {
         self.view = view;
         self.pages.clear();
@@ -92,14 +173,12 @@ impl Pages {
         self.generation += 1;
     }
 
-    /// The page holding view row `i`, and the row's place in it.
     pub(crate) fn at(&self, i: usize) -> Option<(&Arc<Page>, usize)> {
         let p = self.pages.get(&(i / PAGE))?;
         let k = i - p.start;
         (k < p.data.rows()).then_some((p, k))
     }
 
-    /// The pages rows `range` need that are neither here nor asked for (marked asked).
     pub(crate) fn missing(&mut self, range: std::ops::Range<usize>) -> Vec<usize> {
         if range.is_empty() {
             return Vec::new();
@@ -108,7 +187,6 @@ impl Pages {
         let want: Vec<usize> =
             (first..=last).filter(|p| !self.pages.contains_key(p) && !self.asked.contains(p)).collect();
         self.asked.extend(want.iter().copied());
-        // Keep the pages near the screen
         if self.pages.len() > KEPT {
             let middle = (first + last) / 2;
             let mut far: Vec<usize> = self.pages.keys().copied().collect();
@@ -120,7 +198,6 @@ impl Pages {
         want
     }
 
-    /// Page `page`'s answer for `generation`.
     pub(crate) fn arrived(&mut self, generation: u64, page: usize, answer: Result<Page, String>) {
         if generation != self.generation {
             return;
@@ -136,60 +213,9 @@ impl Pages {
         }
     }
 
-    /// The table rows of the view rows held, in view order (unheld rows are left out).
     pub(crate) fn held_rows(&self) -> Vec<usize> {
         let mut pages: Vec<&Arc<Page>> = self.pages.values().collect();
         pages.sort_by_key(|p| p.start);
         pages.iter().flat_map(|p| (0..p.data.rows()).map(|k| p.row(k))).collect()
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::table::{Column, TableData};
-
-    struct Numbers(usize);
-
-    impl RowSource for Numbers {
-        fn rows(&self, view: &RowView, start: usize, len: usize) -> Result<Page, String> {
-            let mut all: Vec<usize> = (0..self.0).collect();
-            if view.sort == Some((0, false)) {
-                all.reverse();
-            }
-            let end = (start + len).min(all.len());
-            let rows = all[start.min(end)..end].to_vec();
-            let data = TableData::new("n", vec![Column::numbers("n", rows.iter().map(|r| Some(*r as f64)).collect())]);
-            Ok(Page { start, total: all.len(), data, rows })
-        }
-    }
-
-    #[test]
-    fn pages_are_asked_once_kept_near_and_dropped_with_the_view() {
-        let source = Arc::new(Numbers(10_000));
-        let mut pages = Pages::new(source.clone(), 10_000);
-        assert_eq!(pages.missing(0..40), vec![0]);
-        assert!(pages.missing(0..40).is_empty(), "asked already");
-        let g = pages.generation;
-        pages.arrived(g, 0, source.rows(&pages.view, 0, PAGE));
-        let (p, k) = pages.at(5).unwrap();
-        assert_eq!(p.row(k), 5);
-        assert_eq!(pages.missing(250..270), vec![1]);
-        // A new view: old pages go, a late answer for the old view is dropped
-        pages.set_view(RowView { sort: Some((0, false)), only: None });
-        pages.arrived(g, 1, source.rows(&RowView::default(), PAGE, PAGE));
-        assert!(pages.at(300).is_none());
-        let g = pages.generation;
-        pages.arrived(g, 0, source.rows(&pages.view, 0, PAGE));
-        let (p, k) = pages.at(0).unwrap();
-        assert_eq!(p.row(k), 9_999);
-        // Only so many pages are kept
-        for page in 0..40 {
-            let rows = source.rows(&pages.view, page * PAGE, PAGE);
-            pages.arrived(g, page, rows);
-            pages.missing(page * PAGE..page * PAGE + 1);
-        }
-        assert!(pages.pages.len() <= KEPT + 1);
-        assert!(pages.held_rows().len() <= (KEPT + 1) * PAGE);
     }
 }

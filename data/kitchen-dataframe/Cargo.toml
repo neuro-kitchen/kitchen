@@ -1,6 +1,6 @@
 [package]
-name = "kitchen-table"
-description = "One table for the neuro-kitchen apps: Arrow arrays with each column's role, unit and label; the table view (typed filters, search, sort, CSV), row order, Parquet; arrow compute kernels everywhere (wasm too), Polars on native"
+name = "kitchen-dataframe"
+description = "One dataframe for the neuro-kitchen apps: Arrow arrays with each column's role, unit and label; typed filters, search, sort, summaries, CSV, Parquet; arrow compute kernels everywhere (wasm too), Polars on native"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

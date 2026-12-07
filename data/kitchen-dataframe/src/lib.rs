@@ -27,13 +27,13 @@
 //!   feature does nothing there; a build without it is smaller and faster to compile (the
 //!   browser, a CLI, the sorters).
 //!
-//! The arrow crate is re-exported (`kitchen_table::arrow`), and Polars with the feature
-//! (`kitchen_table::polars`), so an app builds one of each.
+//! The arrow crate is re-exported (`kitchen_dataframe::arrow`), and Polars with the feature
+//! (`kitchen_dataframe::polars`), so an app builds one of each.
 //!
 //! # Example
 //!
 //! ```
-//! use kitchen_table::{ColumnData, ColumnMeta, Compression, Only, Role, Table, TableView};
+//! use kitchen_dataframe::{ColumnData, ColumnMeta, Compression, Only, Role, Table, TableView};
 //!
 //! let units = Table::from_columns(vec![
 //!     ("unit", ColumnData::U32(vec![0, 1, 2])),
@@ -43,12 +43,12 @@
 //! .with_meta("rate", ColumnMeta::role(Role::Measure).unit("Hz"))?;
 //!
 //! let good = Only { column: "label", value: "good" };
-//! assert_eq!(kitchen_table::order(&units, "unit", "rate", true, Some(good))?, [0, 2]);
+//! assert_eq!(kitchen_dataframe::order(&units, "unit", "rate", true, Some(good))?, [0, 2]);
 //! let view = TableView::of(&units);
 //! assert_eq!(view.order(&[(2, "> 2".into())], "", None), [0, 1]);
 //! let bytes = units.to_parquet(Compression::default())?;
 //! assert_eq!(Table::from_parquet(bytes)?.axis_label("rate"), "rate (Hz)");
-//! # Ok::<(), kitchen_table::TableError>(())
+//! # Ok::<(), kitchen_dataframe::TableError>(())
 //! ```
 
 #![warn(missing_docs)]
@@ -79,7 +79,7 @@ pub use polars_engine::{from_polars, series_from_arrow, series_to_arrow, to_pola
 pub use step::{Aggregate, ArithOp, FilterCmp, Reduce, Step};
 pub use summary::{ColumnShape, ColumnSummary, SummarySpec, histogram};
 pub use table::{ColumnData, ColumnMeta, Group, META_LABEL, META_ROLE, META_UNIT, Role, SortKey, Stats, Table};
-pub use view::{TableView, cell, parse_csv, short_num, split_csv};
+pub use view::{TableView, cell, parse_csv, parse_filters, short_num, split_csv};
 
 /// What can go wrong with a table.
 #[derive(Debug, thiserror::Error)]

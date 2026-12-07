@@ -6,9 +6,9 @@ members = [
     # ---- data/: the waist (types, ops, results, pipelines); depends on nothing of ours ----
     # The contract as Rust types: types, ops, results and run records, pipelines and their check
     "data/kitchen-contract",
-    # One table for every app: Arrow arrays with each column's role, unit and label; the table
-    # view, row order, Parquet; arrow kernels everywhere (wasm too), Polars on native
-    "data/kitchen-table",
+    # One dataframe for every app: Arrow arrays with each column's role, unit and label; filters,
+    # row order, summaries, Parquet; arrow kernels everywhere (wasm too), Polars on native
+    "data/kitchen-dataframe",
 
     # ---- runtime/: one back end for every app ----
     # The engine: runs a checked pipeline over the data each app walks, piece by piece
@@ -41,6 +41,8 @@ members = [
     # ---- interface/: reaches the runtime only through its client ----
     # Design tokens, widgets, the parameter editor, icon bundling and its test
     "interface/kitchen-ui",
+    # Interactive GPUI table surface: virtualized rows, summaries, color rules, row thumbnails
+    "interface/kitchen-table",
     # Views the apps share: the dock, one clock for every view, aligned clocks, video with keypoints
     "interface/kitchen-views",
     # The frame every app shares: commands and search, title, menu and status bars, jobs, Settings,
@@ -101,7 +103,8 @@ kitchen-shell = { path = "interface/kitchen-shell", version = "0.0.15" }
 kitchen-editor = { path = "interface/kitchen-editor", version = "0.0.15" }
 kitchen-pipeline = { path = "interface/kitchen-pipeline", version = "0.0.15" }
 kitchen-contract = { path = "data/kitchen-contract", version = "0.0.15" }
-kitchen-table = { path = "data/kitchen-table", version = "0.0.15" }
+kitchen-dataframe = { path = "data/kitchen-dataframe", version = "0.0.15" }
+kitchen-table = { path = "interface/kitchen-table", version = "0.0.15" }
 # Tables (kitchen-table): Arrow arrays and their compute kernels, Parquet. Default features off:
 # kitchen-table names what it uses. Parquet's codecs here are pure Rust (they build for wasm32);
 # kitchen-table adds zstd (C) off wasm.

@@ -21,13 +21,9 @@ similar.workspace = true
 jiff.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-# A kitchen-table table shown in the table widget (`TableData::from_table`); off by default, so the
-# widget's own build has no Arrow
-kitchen-table = { workspace = true, optional = true }
 
 [features]
 default = []
-kitchen-table = ["dep:kitchen-table"]
 
 # Code highlighting (CodeView, fenced code in TextView): tree-sitter with the Rust and Python
 # grammars (JSON comes with the base feature). Not in a browser: gpui-kit has no tree-sitter on
@@ -38,6 +34,7 @@ gpui-kit = { workspace = true, features = ["tree-sitter-rust", "tree-sitter-pyth
 [dev-dependencies]
 # Headless UI tests (`#[gpui_kit::test]`)
 gpui-kit = { workspace = true, features = ["test-support"] }
+kitchen-table.workspace = true
 
 [[example]]
 name = "gallery"

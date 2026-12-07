@@ -17,12 +17,12 @@ use gpui_kit::{
     ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Window, div,
     px,
 };
-use kitchen_ui::chat::{ChatContext, ChatEvent, ChatMessage, ChatPane, Location, ToolCall};
-use kitchen_ui::diff::{CONTEXT, Diff, DiffComment, LineKind, SnapshotRef};
-use kitchen_ui::table::{
+use kitchen_table::{
     Column, Density, Lines, Selection, SummaryStart, TableData, TableEvent, TableOptions, TableStyle, TableView,
     Toolbar,
 };
+use kitchen_ui::chat::{ChatContext, ChatEvent, ChatMessage, ChatPane, Location, ToolCall};
+use kitchen_ui::diff::{CONTEXT, Diff, DiffComment, LineKind, SnapshotRef};
 use kitchen_ui::theme::{self, color, palette::hsla_rgb};
 use kitchen_ui::widgets::{
     AccentChanged, AccentPicker, CodeChanged, CodeLanguage, CodeView, DiffEvent, DiffView, EmptyState, HunkDecision,

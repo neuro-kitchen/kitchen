@@ -213,6 +213,24 @@ impl Table {
     }
 }
 
+/// Parses a semicolon-separated filter line (`area > 10; class = Tumor`) into `(column, filter)`
+/// pairs for [`TableView::order`]. Clauses naming no column are ignored.
+pub fn parse_filters(model: &TableView, line: &str) -> Vec<(usize, String)> {
+    line.split(';')
+        .filter_map(|clause| {
+            let clause = clause.trim();
+            let (c, name) = model
+                .names
+                .iter()
+                .enumerate()
+                .filter(|(_, n)| clause.len() > n.len() && clause.starts_with(n.as_str()))
+                .max_by_key(|(_, n)| n.len())?;
+            let rest = clause[name.len()..].trim();
+            (!rest.is_empty()).then(|| (c, rest.to_string()))
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -260,5 +278,6 @@ mod tests {
         assert_eq!(Table::from_csv(&t.to_csv()).unwrap().values("x").unwrap(), [Some(2.0), None, Some(1.0)]);
         assert_eq!(split_csv(r#"a,"b ""c""",d"#), ["a", "b \"c\"", "d"]);
         assert_eq!(short_num(1234.56), "1234.6");
+        assert_eq!(parse_filters(&m, "x > 1; g = a; nothing 3"), vec![(0, "> 1".into()), (1, "= a".into())]);
     }
 }

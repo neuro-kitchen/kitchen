@@ -1,0 +1,24 @@
+[package]
+name = "kitchen-table"
+description = "Interactive GPUI table surface for neuro-kitchen apps: virtualized rows, column summaries, paging, row/cell color rules, and async cached row thumbnails"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+publish = true
+repository = "https://github.com/neuro-kitchen/kitchen"
+keywords = ["gui", "gpui", "table", "grid", "ui"]
+categories = ["gui"]
+
+[dependencies]
+gpui-kit.workspace = true
+image.workspace = true
+kitchen-dataframe.workspace = true
+kitchen-ui.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+smallvec.workspace = true
+
+[dev-dependencies]
+gpui-kit = { workspace = true, features = ["test-support"] }

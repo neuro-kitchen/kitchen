@@ -4975,6 +4975,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "kitchen-dataframe"
+version = "0.0.15"
+dependencies = [
+ "arrow",
+ "bytes",
+ "fs4",
+ "memmap2",
+ "parquet",
+ "polars",
+ "polars-arrow",
+ "schemars 1.2.3",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "kitchen-downloads"
 version = "0.0.15"
 dependencies = [
@@ -5130,17 +5147,13 @@ dependencies = [
 name = "kitchen-table"
 version = "0.0.15"
 dependencies = [
- "arrow",
- "bytes",
- "fs4",
- "memmap2",
- "parquet",
- "polars",
- "polars-arrow",
- "schemars 1.2.3",
+ "gpui-kit",
+ "image",
+ "kitchen-dataframe",
+ "kitchen-ui",
  "serde",
  "serde_json",
- "thiserror 2.0.21",
+ "smallvec",
 ]
 
 [[package]]
