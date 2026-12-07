@@ -1,0 +1,49 @@
+[package]
+name = "kitchen-scene-store"
+description = "The neuro-kitchen scene store: a scene's data opened on demand, answering views at the resolution they draw (min/max envelopes from pyramids, rows and frames by time); the standard's fast paths for dense signals (raw .bin, Zarr)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository = "https://github.com/neuro-kitchen/kitchen"
+readme = "README.md"
+publish = true
+
+[lib]
+test = false
+
+[dependencies]
+kitchen-scene.workspace = true
+kitchen-time.workspace = true
+kitchen-dataframe.workspace = true
+kitchen-threads.workspace = true
+rayon.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+# Pyramids in memory or in a file beside the recording; raw files read through a mapping
+memmap2.workspace = true
+# Pyramid files' recording ids
+getrandom.workspace = true
+# float16 samples in Zarr
+half.workspace = true
+
+[target.'cfg(not(target_family = "wasm"))'.dependencies]
+zarrs.workspace = true
+
+[target.'cfg(target_family = "wasm")'.dependencies]
+getrandom = { workspace = true, features = ["wasm_js"] }
+
+# The pyramid builder's thread, in a page built with threads
+[target.'cfg(all(target_family = "wasm", target_feature = "atomics"))'.dependencies]
+wasm_thread.workspace = true
+
+[dev-dependencies]
+kitchen-contract.workspace = true
+
+[[test]]
+name = "it"
+path = "tests/it/main.rs"
+
+[[example]]
+name = "pyramid"

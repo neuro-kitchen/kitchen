@@ -32,6 +32,7 @@ crates = [
     "kitchen-threads",
     "kitchen-downloads",
     "kitchen-tools",
+    "kitchen-scene-store",
 ]
 
 [[layers]]

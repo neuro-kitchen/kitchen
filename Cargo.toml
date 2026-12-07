@@ -34,7 +34,6 @@ members = [
     "runtime/kitchen-server",
     # The runtime API from a browser page: WebTransport or Connect, the engine worker
     "runtime/kitchen-web",
-    # The compute layer: run-time choice of a CubeCL runtime, device lifetime, launch geometry
     # The network layer: a server's certificate authority, pairing with a short code, TLS for QUIC
     "runtime/kitchen-network",
     # The threads data work is split over: rayon, or web workers in a page built with threads
@@ -43,6 +42,9 @@ members = [
     "runtime/kitchen-downloads",
     # Tools and plugins: separate programs over JSON lines, the manager; describe, validate, run
     "runtime/kitchen-tools",
+    # The scene store: a scene's data opened on demand, answering views at the resolution they
+    # draw (pyramids, envelopes, rows and frames by time); raw .bin and Zarr signals
+    "runtime/kitchen-scene-store",
 
     # ---- interface/: reaches the runtime only through its client ----
     # Design tokens, widgets, the parameter editor, icon bundling and its test
@@ -111,6 +113,7 @@ kitchen-pipeline = { path = "interface/kitchen-pipeline", version = "0.0.15" }
 kitchen-contract = { path = "data/kitchen-contract", version = "0.0.15" }
 kitchen-time = { path = "data/kitchen-time", version = "0.0.15" }
 kitchen-scene = { path = "data/kitchen-scene", version = "0.0.15" }
+kitchen-scene-store = { path = "runtime/kitchen-scene-store", version = "0.0.15" }
 kitchen-dataframe = { path = "data/kitchen-dataframe", version = "0.0.15" }
 kitchen-table = { path = "interface/kitchen-table", version = "0.0.15" }
 # Tables (kitchen-table): Arrow arrays and their compute kernels, Parquet. Default features off:
@@ -157,6 +160,8 @@ web-sys = "0.3.107"
 futures-channel = "0.3.34"
 futures-util = { version = "0.3.34", default-features = false, features = ["std", "async-await-macro"] }
 # Zarr (v2 and v3, sharded): stored results read by range (as dsp-kitchen reads its recordings)
+# float16 samples in Zarr stores (zarrs reads them as half::f16)
+half = "2.7.1"
 zarrs = { version = "0.23.14", default-features = false, features = ["blosc", "crc32c", "gzip", "sharding", "zstd", "filesystem"] }
 kitchen-store = { path = "runtime/kitchen-store", version = "0.0.15" }
 kitchen-services = { path = "runtime/kitchen-services", version = "0.0.15" }

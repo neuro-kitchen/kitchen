@@ -5064,6 +5064,38 @@ dependencies = [
 ]
 
 [[package]]
+name = "kitchen-scene"
+version = "0.0.15"
+dependencies = [
+ "getrandom 0.4.3",
+ "kitchen-contract",
+ "kitchen-time",
+ "schemars 1.2.3",
+ "serde",
+ "serde_json",
+ "web-time",
+]
+
+[[package]]
+name = "kitchen-scene-store"
+version = "0.0.15"
+dependencies = [
+ "getrandom 0.4.3",
+ "half",
+ "kitchen-contract",
+ "kitchen-dataframe",
+ "kitchen-scene",
+ "kitchen-threads",
+ "kitchen-time",
+ "memmap2",
+ "rayon",
+ "serde_json",
+ "tracing",
+ "wasm_thread",
+ "zarrs",
+]
+
+[[package]]
 name = "kitchen-scripts"
 version = "0.0.15"
 dependencies = [
@@ -5166,6 +5198,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "kitchen-time"
+version = "0.0.15"
+dependencies = [
+ "schemars 1.2.3",
+ "serde",
+ "serde_json",
+ "web-time",
+]
+
+[[package]]
 name = "kitchen-tools"
 version = "0.0.15"
 dependencies = [
@@ -5193,6 +5235,7 @@ version = "0.0.15"
 dependencies = [
  "gpui-kit",
  "image",
+ "kitchen-time",
  "kitchen-ui",
  "mp4",
  "openh264",
