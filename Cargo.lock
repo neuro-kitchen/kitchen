@@ -5064,6 +5064,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "kitchen-plot"
+version = "0.0.15"
+dependencies = [
+ "bytemuck",
+ "gpui-kit",
+ "image",
+ "kitchen-scene",
+ "kitchen-time",
+ "kitchen-ui",
+ "serde",
+ "serde_json",
+ "smallvec",
+]
+
+[[package]]
 name = "kitchen-scene"
 version = "0.0.15"
 dependencies = [
@@ -5235,11 +5250,14 @@ version = "0.0.15"
 dependencies = [
  "gpui-kit",
  "image",
+ "kitchen-plot",
+ "kitchen-scene",
  "kitchen-time",
  "kitchen-ui",
  "mp4",
  "openh264",
  "serde",
+ "serde_json",
  "smallvec",
 ]
 
