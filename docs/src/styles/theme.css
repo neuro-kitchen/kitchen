@@ -1,0 +1,36 @@
+/* kitchen's look: the family's neutral greys with a copper accent (the pans), as lucem's and
+   dsp-kitchen's sites take their accents from their own subjects. Starlight's dark theme is the
+   base (:root); light is :root[data-theme='light']. */
+
+:root {
+  --sl-font: 'IBM Plex Sans Variable', system-ui, sans-serif;
+  --sl-font-mono: 'IBM Plex Mono', ui-monospace, monospace;
+
+  --sl-color-accent-low: #3a2414;
+  --sl-color-accent: #e8a26a;
+  --sl-color-accent-high: #f7dcc4;
+  --sl-color-white: #ffffff;
+  --sl-color-gray-1: #ebe8e4;
+  --sl-color-gray-2: #bdb7b0;
+  --sl-color-gray-3: #8f8880;
+  --sl-color-gray-4: #48423c;
+  --sl-color-gray-5: #2f2b27;
+  --sl-color-gray-6: #211e1b;
+  --sl-color-black: #171513;
+  --sl-color-text-invert: #171513;
+}
+
+:root[data-theme='light'] {
+  --sl-color-accent-low: #f6e2d2;
+  --sl-color-accent: #9a4f1c;
+  --sl-color-accent-high: #5e2f0f;
+  --sl-color-white: #171513;
+  --sl-color-gray-1: #2a2622;
+  --sl-color-gray-2: #48423c;
+  --sl-color-gray-3: #6b645d;
+  --sl-color-gray-4: #a39d96;
+  --sl-color-gray-5: #d8d3cd;
+  --sl-color-gray-6: #eeebe7;
+  --sl-color-gray-7: #f7f5f2;
+  --sl-color-black: #ffffff;
+}
