@@ -9,6 +9,9 @@ members = [
     # One dataframe for every app: Arrow arrays with each column's role, unit and label; filters,
     # row order, summaries, Parquet; arrow kernels everywhere (wasm too), Polars on native
     "data/kitchen-dataframe",
+    # Time for the views: timelines, each source's time index, clocks aligned by sync pulses,
+    # frame times, a view's time binding
+    "data/kitchen-time",
 
     # ---- runtime/: one back end for every app ----
     # The engine: runs a checked pipeline over the data each app walks, piece by piece
@@ -103,6 +106,7 @@ kitchen-shell = { path = "interface/kitchen-shell", version = "0.0.15" }
 kitchen-editor = { path = "interface/kitchen-editor", version = "0.0.15" }
 kitchen-pipeline = { path = "interface/kitchen-pipeline", version = "0.0.15" }
 kitchen-contract = { path = "data/kitchen-contract", version = "0.0.15" }
+kitchen-time = { path = "data/kitchen-time", version = "0.0.15" }
 kitchen-dataframe = { path = "data/kitchen-dataframe", version = "0.0.15" }
 kitchen-table = { path = "interface/kitchen-table", version = "0.0.15" }
 # Tables (kitchen-table): Arrow arrays and their compute kernels, Parquet. Default features off:

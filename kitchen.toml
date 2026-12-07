@@ -14,7 +14,7 @@ profile = "validate"
 [[layers]]
 name = "data"
 # data/: types, ops, results, pipelines; tables; depends on nothing of ours
-crates = ["kitchen-contract", "kitchen-dataframe"]
+crates = ["kitchen-contract", "kitchen-dataframe", "kitchen-time"]
 
 [[layers]]
 name = "runtime"

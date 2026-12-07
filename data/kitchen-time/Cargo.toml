@@ -1,0 +1,28 @@
+[package]
+name = "kitchen-time"
+description = "Time for the neuro-kitchen views: timelines, each source's time index (a rate or timestamps), clocks aligned by sync pulses, frame times, and a view's time binding; plain data, nothing drawn"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository = "https://github.com/neuro-kitchen/kitchen"
+readme = "README.md"
+publish = true
+
+[lib]
+test = false
+
+[dependencies]
+serde.workspace = true
+# JSON Schemas of the types (the scene manifest embeds them)
+schemars.workspace = true
+# Wall-clock time that also works in a browser
+web-time.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[[test]]
+name = "it"
+path = "tests/it/main.rs"

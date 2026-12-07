@@ -17,7 +17,8 @@ pub mod ffmpeg;
 #[cfg(feature = "h264")]
 pub mod mp4;
 pub mod sequence;
-pub mod times;
+/// Frame times: kitchen-time's `frames`.
+pub use kitchen_time::frames as times;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;

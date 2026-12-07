@@ -20,6 +20,8 @@ h264 = ["dep:mp4", "dep:openh264"]
 [dependencies]
 gpui-kit.workspace = true
 kitchen-ui.workspace = true
+# Alignments and frame times (moved there; re-exported here as `sync` and `video::times`)
+kitchen-time.workspace = true
 serde.workspace = true
 # Image-sequence frames
 image.workspace = true
