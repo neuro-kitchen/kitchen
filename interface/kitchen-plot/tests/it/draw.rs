@@ -49,3 +49,8 @@ fn heat_ends_are_its_stops() {
     }
     assert_eq!(Palette::DARK.heat(0.0), Palette::DARK.background, "quiet reads as background");
 }
+
+#[test]
+fn rgb_ink_is_its_exact_colour() {
+    assert_eq!(Palette::DARK.ink(Ink::Rgb(0x123456)), kitchen_plot::Pixel::rgb(0x12, 0x34, 0x56));
+}

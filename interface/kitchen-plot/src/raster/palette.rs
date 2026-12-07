@@ -130,6 +130,7 @@ impl Palette {
             Ink::Grid => self.grid,
             Ink::Text => self.text,
             Ink::Series(i) => self.instance(i as u64),
+            Ink::Rgb(c) => Pixel::hex(c),
         }
     }
 

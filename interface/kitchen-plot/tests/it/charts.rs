@@ -13,6 +13,11 @@ fn statistics_charts_have_their_layers_and_categories() {
     let g = groups();
     let h = stat::histogram(&g, 20, None, "v").unwrap();
     assert!(h.y_fit && h.y.0 == 0.0 && h.layers.len() == 2);
+    let st = stat::histogram_stacked(&g, 20, None, "v").unwrap();
+    let (Layer::Bars(top), Layer::Bars(first)) = (&st.layers[0], &st.layers[1]) else { panic!("bars") };
+    assert_eq!(top.counts.iter().sum::<f32>(), 400.0, "the top layer is every value's total");
+    assert_eq!(first.counts.iter().sum::<f32>(), 200.0);
+    assert_eq!(top.ink, Ink::instance(1));
     let k = stat::kde(&g, "v").unwrap();
     assert_eq!(k.layers.len(), 4);
     let e = stat::ecdf(&g, "v").unwrap();

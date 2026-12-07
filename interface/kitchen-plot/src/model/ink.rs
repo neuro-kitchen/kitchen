@@ -16,6 +16,8 @@ pub enum Ink {
     Text,
     /// The `i`-th series colour (groups without instances: conditions, channels).
     Series(usize),
+    /// An exact colour, `0xRRGGBB` (a class the user coloured).
+    Rgb(u32),
 }
 
 impl Ink {
