@@ -20,3 +20,32 @@ fn frames_hand_over_their_bytes() {
     assert_eq!(f.to_rgba().len(), 4 * 3 * 4);
     assert_eq!(f.into_bgra().len(), 48);
 }
+
+/// Moved from dsp-kitchen's palette with it.
+#[test]
+fn instance_colours_are_less_colourful_on_dark_plots() {
+    use kitchen_plot::Pixel;
+    use kitchen_plot::raster::palette::INSTANCE_COLORS;
+    let spread = |c: Pixel| c.r.max(c.g).max(c.b) as f32 - c.r.min(c.g).min(c.b) as f32;
+    let top = |c: Pixel| if c.r >= c.g && c.r >= c.b { 0 } else if c.g >= c.b { 1 } else { 2 };
+    for (i, &want) in INSTANCE_COLORS.iter().enumerate() {
+        let (light, dark) = (Palette::LIGHT.instance(i as u64), Palette::DARK.instance(i as u64));
+        assert_eq!(light, want, "light plots keep the colours as they are");
+        if spread(light) > 8.0 {
+            let ratio = spread(dark) / spread(light);
+            assert!((0.70..=0.80).contains(&ratio), "instance {i}: chroma ×{ratio}");
+            assert_eq!(top(dark), top(light), "instance {i}: hue kept");
+        }
+    }
+}
+
+#[test]
+fn heat_ends_are_its_stops() {
+    for p in [Palette::DARK, Palette::LIGHT] {
+        assert_eq!(p.heat(0.0), p.heat[0].1);
+        assert_eq!(p.heat(1.0), p.heat[4].1);
+        assert_eq!(p.heat(2.0), p.heat(1.0));
+        assert_eq!(p.heat_table()[255], p.heat(1.0));
+    }
+    assert_eq!(Palette::DARK.heat(0.0), Palette::DARK.background, "quiet reads as background");
+}

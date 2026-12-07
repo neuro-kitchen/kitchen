@@ -12,7 +12,7 @@ use gpui_kit::{
 };
 use kitchen_ui::theme::color;
 
-use super::element::{lasso_path, x_axis, y_axis};
+use super::element::{hsla, lasso_path, x_axis, y_axis};
 use crate::axes::{Margins, labels};
 use crate::interact::{Hit, Lasso, PointIndex};
 use crate::model::ChartGrid;
@@ -32,8 +32,9 @@ pub enum Tool {
 pub enum ChartEvent {
     /// A lasso closed on cell 0: the points inside it, and its polygon in the data's units.
     Lasso { hits: Vec<Hit>, polygon: Vec<(f32, f32)> },
-    /// A click: the point under it (`None`: empty space); `add` with Shift or Ctrl.
-    Picked { hit: Option<Hit>, add: bool },
+    /// A click at `at` (data units): the point under it (`None`: empty space); `add` with Shift
+    /// or Ctrl.
+    Picked { hit: Option<Hit>, at: (f32, f32), add: bool },
     /// The visible range changed (zoom, pan, reset).
     Viewed(Range2),
 }
@@ -53,6 +54,8 @@ pub struct ChartView {
     pub(super) plot: Rc<Cell<Bounds<Pixels>>>,
     pub(super) image: Option<Arc<RenderImage>>,
     pub(super) drawn: Option<DrawKey>,
+    /// The app's plot colours (`None`: the theme's light or dark).
+    pub(super) palette: Option<crate::Palette>,
     pub(super) _draw: Option<Task<()>>,
     pub(super) _index: Option<Task<()>>,
 }
@@ -71,6 +74,7 @@ impl ChartView {
             plot: Rc::new(Cell::new(Bounds::default())),
             image: None,
             drawn: None,
+            palette: None,
             _draw: None,
             _index: None,
         };
@@ -114,6 +118,19 @@ impl ChartView {
         cx.notify();
     }
 
+    /// Draws in `palette` (an app whose plots stay dark in a light theme); `None`: the theme's.
+    pub fn set_palette(&mut self, palette: Option<crate::Palette>, cx: &mut Context<Self>) {
+        if self.palette != palette {
+            self.palette = palette;
+            cx.notify();
+        }
+    }
+
+    /// Whether a lasso is drawn (being drawn, or kept after it closed).
+    pub fn has_lasso(&self) -> bool {
+        self.lasso.is_some()
+    }
+
     /// Removes the lasso drawn (after the app used it).
     pub fn clear_lasso(&mut self, cx: &mut Context<Self>) {
         self.lasso = None;
@@ -123,7 +140,7 @@ impl ChartView {
 
 impl Render for ChartView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let palette = crate::Palette::of(kitchen_ui::theme::is_dark());
+        let palette = self.palette.unwrap_or_else(|| crate::Palette::of(kitchen_ui::theme::is_dark()));
         self.request_draw(palette, cx);
         let r = self.range();
         let axes = labels(&self.grid, &r);
@@ -175,7 +192,7 @@ impl Render for ChartView {
         };
         v_flex()
             .size_full()
-            .bg(color::canvas())
+            .bg(hsla(palette.background))
             .child(
                 h_flex()
                     .flex_1()

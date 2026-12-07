@@ -93,7 +93,7 @@ impl PlotView {
                 }
                 cx.emit(PlotEvent::Lasso { rows: rows_of(chart, hits), polygon: polygon.clone() });
             }
-            ChartEvent::Picked { hit, add } => {
+            ChartEvent::Picked { hit, add, .. } => {
                 let Some(entity) = self.entity else { return };
                 match hit.and_then(|h| instance_of(chart, h)) {
                     Some(k) => {

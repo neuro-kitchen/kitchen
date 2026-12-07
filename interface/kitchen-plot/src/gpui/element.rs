@@ -18,6 +18,11 @@ pub fn to_image(frame: crate::Frame) -> Option<Arc<RenderImage>> {
     Some(Arc::new(RenderImage::new(frames)))
 }
 
+/// A plot pixel as a GPUI colour.
+pub fn hsla(p: crate::Pixel) -> Hsla {
+    gpui_kit::rgb(((p.r as u32) << 16) | ((p.g as u32) << 8) | p.b as u32).into()
+}
+
 /// The y values, right-aligned in the left margin.
 pub fn y_axis(labels: Vec<Label>, margins: Margins, muted: Hsla) -> AnyElement {
     div()

@@ -10,7 +10,8 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use gpui_kit::Hsla;
-use kitchen_plot::{Palette, Pixel};
+use kitchen_plot::Palette;
+pub use kitchen_plot::gpui::hsla;
 use kitchen_scene::InstanceKey;
 
 use crate::video_view::Overlay;
@@ -44,11 +45,6 @@ pub fn look(k: InstanceKey, selected: &BTreeSet<InstanceKey>, palette: &Palette)
         color.a = 0.35;
     }
     Look { color, strong: on, faded }
-}
-
-/// A plot pixel as a GPUI colour.
-pub fn hsla(p: Pixel) -> Hsla {
-    gpui_kit::rgb(((p.r as u32) << 16) | ((p.g as u32) << 8) | p.b as u32).into()
 }
 
 /// `layer` as an overlay for this selection.

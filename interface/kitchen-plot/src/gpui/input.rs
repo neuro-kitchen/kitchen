@@ -61,8 +61,9 @@ impl ChartView {
         if let Some((start, r)) = self.press.take() {
             if (f.0 - start.0).hypot(f.1 - start.1) < CLICK {
                 let (sx, sy) = (r.x.1 - r.x.0, r.y.1 - r.y.0);
-                let hit = self.index.as_ref().and_then(|i| nearest(i, r.at(f), sx * PICK, sy * PICK));
-                cx.emit(ChartEvent::Picked { hit, add: e.modifiers.shift || e.modifiers.control });
+                let at = r.at(f);
+                let hit = self.index.as_ref().and_then(|i| nearest(i, at, sx * PICK, sy * PICK));
+                cx.emit(ChartEvent::Picked { hit, at, add: e.modifiers.shift || e.modifiers.control });
             } else {
                 cx.emit(ChartEvent::Viewed(self.range()));
             }

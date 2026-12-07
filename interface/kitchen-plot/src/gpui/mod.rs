@@ -8,5 +8,5 @@ pub mod input;
 pub mod render_task;
 pub mod view;
 
-pub use element::to_image;
+pub use element::{hsla, to_image};
 pub use view::{ChartEvent, ChartView, Tool};
