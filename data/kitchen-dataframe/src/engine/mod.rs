@@ -83,6 +83,7 @@ fn check(table: &Table, step: &Step) -> TableResult<()> {
             keys.iter().try_for_each(|k| there(k))?;
             aggregates.iter().try_for_each(|a| number(&a.column))
         }
+        Step::Sql { .. } => Ok(()),
     }
 }
 

@@ -19,6 +19,10 @@ default = []
 # exists only off wasm and the feature does nothing there.
 polars = ["dep:polars", "dep:polars-arrow", "arrow/ffi"]
 
+# SQL Steps (`Step::Sql`) by DataFusion, on Arrow. Off by default: a small binary is a rule, and
+# its size in a browser build is measured before an app turns it on. Native for now.
+sql = ["dep:datafusion", "dep:tokio"]
+
 # Tables larger than memory: columns in memory-mapped Arrow files. Native only.
 mapped = ["dep:memmap2", "dep:fs4", "arrow/ipc", "arrow/csv"]
 
@@ -38,6 +42,8 @@ thiserror.workspace = true
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 parquet = { workspace = true, features = ["zstd"] }
 polars = { workspace = true, optional = true }
+datafusion = { workspace = true, optional = true }
+tokio = { workspace = true, optional = true, default-features = false, features = ["rt"] }
 memmap2 = { workspace = true, optional = true }
 fs4 = { workspace = true, optional = true }
 polars-arrow = { workspace = true, optional = true }

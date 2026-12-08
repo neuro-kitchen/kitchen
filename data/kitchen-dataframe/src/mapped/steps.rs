@@ -62,6 +62,8 @@ pub(crate) fn apply(t: &Table, store: &Store, step: &Step) -> TableResult<Table>
         store.cache.table(&folder)
     };
     let mut out = match step {
+        // SQL reads the table in memory (DataFusion over the batches)
+        Step::Sql { .. } => return default_engine().apply(t, step),
         Step::DropNulls { .. } | Step::Filter { .. } => make(&|c| {
             let mask = mask(t, step)?;
             c.need(table_bytes(t)? * mask.true_count() as u64 / t.height().max(1) as u64 * 2)?;

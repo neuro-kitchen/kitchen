@@ -174,6 +174,12 @@ pub enum Step {
         /// The aggregates (none: only the keys).
         aggregates: Vec<Aggregate>,
     },
+    /// A SQL query over the table, named `t` (`SELECT class, count(*) FROM t GROUP BY class`),
+    /// by DataFusion (feature `sql`; without it the step is refused).
+    Sql {
+        /// The query.
+        query: String,
+    },
 }
 
 impl Step {

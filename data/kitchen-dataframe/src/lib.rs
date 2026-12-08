@@ -67,6 +67,7 @@ pub mod parquet;
 #[cfg(all(feature = "polars", not(target_arch = "wasm32")))]
 mod polars_engine;
 mod step;
+mod sql;
 mod summary;
 mod table;
 mod view;
@@ -132,6 +133,9 @@ pub enum TableError {
     /// Polars refused the operation.
     #[error("polars: {0}")]
     Polars(String),
+    /// A SQL Step was refused (not understood, or no SQL in this build).
+    #[error("sql: {0}")]
+    Sql(String),
 }
 
 /// Result of a table operation.

@@ -86,6 +86,7 @@ impl Engine for ArrowEngine {
     fn apply(&self, t: &Table, step: &Step) -> TableResult<Table> {
         check(t, step)?;
         match step {
+            Step::Sql { query } => crate::sql::run(t, query),
             Step::DropNulls { .. } | Step::Filter { .. } => t.filter(&kept(t, step)?),
             Step::FillNullMedian { column } => {
                 let mut out = t.clone();

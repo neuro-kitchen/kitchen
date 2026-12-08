@@ -40,6 +40,7 @@ impl Engine for PolarsEngine {
         // A column read as a value: numbers as finite numbers, the rest as they are
         let value_of = |c: &str| if t.is_numeric(c) { number(c) } else { col(c) };
         match step {
+            Step::Sql { query } => crate::sql::run(t, query),
             Step::DropNulls { column } => {
                 let columns = column.clone().map_or_else(|| t.names(), |c| vec![c]);
                 let keep = columns.iter().map(|c| value_of(c).is_not_null()).reduce(Expr::and);
