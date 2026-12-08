@@ -127,6 +127,7 @@ impl TableView {
     /// Shows rows from a paged [`RowSource`].
     pub fn set_source(&mut self, columns: TableData, total: usize, source: Arc<dyn RowSource>, cx: &mut Context<Self>) {
         self.data = Arc::new(columns);
+        self.natural = crate::fit::natural_widths(&self.data, &self.spec, 0.);
         self.sort = None;
         self.order = None;
         self.selected = None;
@@ -248,6 +249,7 @@ impl TableView {
         if !Arc::ptr_eq(&self.data, &data) || self.paged.is_some() {
             self.paged = None;
             self.data = data;
+            self.natural = crate::fit::natural_widths(&self.data, &self.spec, 0.);
             self.sort = None;
             self.order = None;
             self.selected = None;
@@ -284,6 +286,7 @@ impl TableView {
             self.order = None;
         }
         self.data = data;
+        self.natural = crate::fit::natural_widths(&self.data, &self.spec, 0.);
         self.selected_rows.retain(|&r| r < rows);
         self.anchor = self.anchor.filter(|&r| r < rows);
         self.bar_ranges = self.data.columns.iter().map(bar_range).collect();

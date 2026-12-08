@@ -12,7 +12,10 @@ use gpui_kit::{
 use kitchen_ui::theme::{self, color, fonts};
 
 use crate::options::{HeaderStyle, SummaryStart, TableEvent};
-use crate::{MARK_W, TableView};
+use crate::{MARK_W, TableView, fit};
+
+/// The narrowest a column is while the summary shows (its histogram stays readable, px).
+const SUMMARY_FLOOR: f32 = 112.;
 
 impl TableView {
     pub(crate) fn row_numbers(&self) -> bool {
@@ -35,26 +38,21 @@ impl TableView {
         index + self.mark_width() + self.thumbnail_width()
     }
 
-    /// Column widths: the minimum (or hand-set width), spare pane width shared out.
+    /// Column widths: a hand-set width, else the column's content (its longest value or header)
+    /// between the floor and [`fit::MAX_FITTED`]; no spare width shared out. With the summary
+    /// open, the floor leaves room for its histograms.
     pub(crate) fn widths(&self) -> Vec<f32> {
         let n = self.data.columns.len();
-        let lead = self.lead_width();
-        let min = if self.options.compact && n > 0 {
-            ((self.width.get() - lead) / n as f32).clamp(24., self.spec.min_column_width)
+        let floor = if self.spec.summary && self.options.summary != SummaryStart::Off {
+            self.spec.min_column_width.max(SUMMARY_FLOOR)
         } else {
             self.spec.min_column_width
         };
-        let base: Vec<f32> = (0..n).map(|j| self.manual.get(&j).copied().unwrap_or(min)).collect();
-        let free = self.width.get() - lead - base.iter().sum::<f32>();
-        let auto = (0..n).filter(|j| !self.manual.contains_key(j)).count();
-        base.iter()
-            .enumerate()
-            .map(
-                |(j, &w)| {
-                    if free > 0. && auto > 0 && !self.manual.contains_key(&j) { w + free / auto as f32 } else { w }
-                },
-            )
-            .collect()
+        let natural: Vec<f32> = (0..n)
+            .map(|j| self.natural.get(j).copied().unwrap_or(floor).clamp(floor, fit::MAX_FITTED.max(floor)))
+            .collect();
+        let manual = |j: usize| self.manual.get(&j).copied();
+        fit::layout(&natural, &manual, self.width.get() - self.lead_width(), self.options.compact)
     }
 
     pub(crate) fn header(&self, widths: &[f32], cx: &mut Context<Self>) -> impl IntoElement + use<> {

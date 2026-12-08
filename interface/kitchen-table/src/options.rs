@@ -20,7 +20,7 @@ pub struct TableSpec {
     pub bins: usize,
     /// A row's height (px).
     pub row_height: f32,
-    /// The narrowest a column starts (px); spare width is shared out.
+    /// The narrowest a column is (px): columns fit their content above it (see [`crate::fit`]).
     pub min_column_width: f32,
     /// The row numbers' column (px).
     pub index_width: f32,
@@ -46,7 +46,7 @@ impl Default for TableSpec {
             role_tags: true,
             bins: 24,
             row_height: 24.,
-            min_column_width: 140.,
+            min_column_width: 56.,
             index_width: 52.,
             summary_height: 128.,
             top_values: 3,

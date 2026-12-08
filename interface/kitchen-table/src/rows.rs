@@ -162,6 +162,14 @@ impl TableView {
                             this.click_row(i, m.shift, m.control || m.platform, cx);
                         }))
                     })
+                    // Right-click on a row (or its thumbnail): the table's menu (summary, thumbnails)
+                    .on_mouse_down(
+                        MouseButton::Right,
+                        cx.listener(|this, _: &gpui_kit::MouseDownEvent, _, cx| {
+                            this.menu_open = !this.menu_open;
+                            cx.notify();
+                        }),
+                    )
                     .children(index_w.map(|w| {
                         div()
                             .flex_none()
@@ -303,7 +311,7 @@ impl Render for TableView {
             .rounded(px(theme::RADIUS_LG))
             .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, _, cx| {
                 if let Some((j, x0, w0)) = this.drag {
-                    this.manual.insert(j, (w0 + e.position.x.as_f32() - x0).max(64.));
+                    this.manual.insert(j, (w0 + e.position.x.as_f32() - x0).max(32.));
                     cx.notify();
                 }
             }))

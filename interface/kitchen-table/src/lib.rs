@@ -14,6 +14,7 @@ use gpui_kit::{App, EventEmitter, SharedString, Task, UniformListScrollHandle};
 pub mod colors;
 pub mod compute;
 pub mod data;
+pub mod fit;
 mod header;
 pub mod options;
 mod rows;
@@ -66,6 +67,8 @@ pub struct TableView {
     pub(crate) anchor: Option<usize>,
     pub(crate) selected: Option<usize>,
     pub(crate) manual: HashMap<usize, f32>,
+    /// Each column's width fitted to its content ([`fit::natural_widths`], before the floor).
+    pub(crate) natural: Vec<f32>,
     pub(crate) scroll: UniformListScrollHandle,
     pub(crate) width: Rc<Cell<f32>>,
     pub(crate) drag: Option<(usize, f32, f32)>,
@@ -101,6 +104,7 @@ impl TableView {
             anchor: None,
             selected: None,
             manual: HashMap::new(),
+            natural: Vec::new(),
             scroll: UniformListScrollHandle::new(),
             width: Rc::new(Cell::new(0.)),
             drag: None,
