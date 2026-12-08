@@ -1,32 +1,31 @@
 //! The part of a recording to work on, chosen the same way everywhere (sorting, analysis,
-//! export, a pipeline run): **Whole**, **Visible** (what the app shows now), **Epoch** (one of
-//! the recording's epochs, by its label, with its start and end) or **Custom** (a start and a
-//! duration). The app registers what there is to choose from ([`RangeInput::set_epochs`],
-//! [`RangeInput::set_window`], [`RangeInput::set_duration`]); nothing here knows a format.
-//! Times are seconds from the recording's start.
+//! export, a pipeline run): a start and a duration, filled by **Whole**, **Visible** (the window
+//! shown now) or one of the recording's epochs (a list, by label, with start and end). Typing a
+//! time makes it custom. The app registers what there is to choose
+//! ([`RangeInput::set_epochs`], [`RangeInput::set_window`], [`RangeInput::set_duration`]);
+//! nothing here knows a format. Times are seconds from the recording's start.
 
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::{Disableable as _, Selectable as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AppContext as _, Context, Entity, EventEmitter, Hsla, InteractiveElement as _, IntoElement, ParentElement as _,
-    Render, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, px,
+    AppContext as _, Context, Entity, EventEmitter, Hsla, IntoElement, ParentElement as _, Render, SharedString,
+    Styled as _, Subscription, Window, div, px,
 };
 
-use crate::theme::{self, color, fonts};
+use crate::theme::{self, color};
+use crate::widgets::MenuSelect;
 
-/// How the range is chosen.
+/// What filled the times.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RangeMode {
+pub enum RangePreset {
     /// The whole recording.
     Whole,
-    /// What the app shows now.
+    /// What the app shows now (follows the view until the times are typed).
     Visible,
-    /// One of the recording's epochs.
-    Epoch,
-    /// A start and a duration typed in.
-    Custom,
+    /// The recording's epoch at this index.
+    Epoch(usize),
 }
 
 /// An epoch to choose from (the app's: its label, kind and colour, its times).
@@ -49,13 +48,16 @@ pub struct RangeChanged;
 
 /// The chooser (a view: hold it as an entity, read [`RangeInput::range`]).
 pub struct RangeInput {
-    mode: RangeMode,
+    preset: Option<RangePreset>,
     epochs: Vec<RangeEpoch>,
-    epoch: usize,
     window: Option<(f64, f64)>,
     duration: Option<f64>,
     start: Entity<InputState>,
     length: Entity<InputState>,
+    /// Times to put in the fields at the next draw (set where there is no window).
+    pending: Option<(f64, Option<f64>)>,
+    /// The fields are being filled (their change is not the user's).
+    filling: bool,
     _subs: Vec<Subscription>,
 }
 
@@ -67,43 +69,67 @@ pub fn clock(s: f64) -> String {
     if m >= 1.0 { format!("{}:{:04.1}", m as u64, s - m * 60.0) } else { format!("{s:.1} s") }
 }
 
+fn trim(v: f64) -> String {
+    let t = format!("{v:.3}");
+    t.trim_end_matches('0').trim_end_matches('.').to_string()
+}
+
 impl RangeInput {
-    /// Custom, from the start, `default_length` seconds long (empty: to the end).
+    /// Custom, from the start, `default_length` seconds long (none: to the end).
     pub fn new(default_length: Option<f64>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let start = cx.new(|cx| InputState::new(window, cx).default_value("0"));
         let length = cx.new(|cx| {
-            InputState::new(window, cx)
-                .placeholder("to the end")
-                .default_value(default_length.map(|l| l.to_string()).unwrap_or_default())
+            InputState::new(window, cx).placeholder("to the end").default_value(default_length.map(trim).unwrap_or_default())
         });
-        let changed = |_: &mut Self, _: Entity<InputState>, e: &InputEvent, cx: &mut Context<Self>| {
+        let changed = |this: &mut Self, _: Entity<InputState>, e: &InputEvent, cx: &mut Context<Self>| {
             if matches!(e, InputEvent::Change) {
+                if !this.filling {
+                    this.preset = None;
+                }
                 cx.emit(RangeChanged);
                 cx.notify();
             }
         };
         let subs = vec![cx.subscribe(&start, changed), cx.subscribe(&length, changed)];
-        Self { mode: RangeMode::Custom, epochs: Vec::new(), epoch: 0, window: None, duration: None, start, length, _subs: subs }
+        Self {
+            preset: None,
+            epochs: Vec::new(),
+            window: None,
+            duration: None,
+            start,
+            length,
+            pending: None,
+            filling: false,
+            _subs: subs,
+        }
     }
 
-    /// The recording's epochs (Epoch lists them).
+    /// The recording's epochs (the list offers them).
     pub fn set_epochs(&mut self, epochs: Vec<RangeEpoch>, cx: &mut Context<Self>) {
         if self.epochs != epochs {
+            if matches!(self.preset, Some(RangePreset::Epoch(i)) if i >= epochs.len()) {
+                self.preset = None;
+            }
             self.epochs = epochs;
-            self.epoch = self.epoch.min(self.epochs.len().saturating_sub(1));
             cx.notify();
         }
     }
 
-    /// What the app shows now (Visible).
+    /// What the app shows now (Visible; followed while it is the choice).
     pub fn set_window(&mut self, window: Option<(f64, f64)>, cx: &mut Context<Self>) {
         if self.window != window {
             self.window = window;
+            if self.preset == Some(RangePreset::Visible) {
+                match window {
+                    Some((a, b)) => self.pending = Some((a, Some(b - a))),
+                    None => self.preset = None,
+                }
+            }
             cx.notify();
         }
     }
 
-    /// The recording's length (Whole, and Custom's open end).
+    /// The recording's length (shown with the whole recording and an open end).
     pub fn set_duration(&mut self, duration: Option<f64>, cx: &mut Context<Self>) {
         if self.duration != duration {
             self.duration = duration;
@@ -111,165 +137,149 @@ impl RangeInput {
         }
     }
 
-    /// How the range is chosen now.
-    pub fn mode(&self) -> RangeMode {
-        self.mode
+    /// Puts `start` and `end` (none: to the end) in the fields, as typed (a saved choice read back).
+    pub fn set_times(&mut self, start: f64, end: Option<f64>, cx: &mut Context<Self>) {
+        self.preset = None;
+        self.pending = Some((start, end.map(|e| (e - start).max(0.0))));
+        cx.notify();
     }
 
-    /// Chooses the range by `mode`.
-    pub fn set_mode(&mut self, mode: RangeMode, cx: &mut Context<Self>) {
-        self.mode = mode;
+    /// What filled the times (none: typed).
+    pub fn preset(&self) -> Option<RangePreset> {
+        self.preset
+    }
+
+    /// Fills the times from `preset`.
+    pub fn pick(&mut self, preset: RangePreset, window: &mut Window, cx: &mut Context<Self>) {
+        let times = match preset {
+            RangePreset::Whole => Some((0.0, None)),
+            RangePreset::Visible => self.window.map(|(a, b)| (a, Some(b - a))),
+            RangePreset::Epoch(i) => self.epochs.get(i).map(|e| (e.start, Some(e.end - e.start))),
+        };
+        let Some(times) = times else { return };
+        self.fill(times, window, cx);
+        self.preset = Some(preset);
         cx.emit(RangeChanged);
         cx.notify();
     }
 
-    /// Start and end (seconds; no end: to the end of the recording), or why the choice is not one.
+    fn fill(&mut self, (a, d): (f64, Option<f64>), window: &mut Window, cx: &mut Context<Self>) {
+        self.filling = true;
+        self.start.update(cx, |i, cx| i.set_value(trim(a), window, cx));
+        self.length.update(cx, |i, cx| i.set_value(d.map(trim).unwrap_or_default(), window, cx));
+        self.filling = false;
+    }
+
+    /// Start and end (seconds; no end: to the end of the recording), or why the times are not.
     pub fn range(&self, cx: &gpui_kit::App) -> Result<(f64, Option<f64>), String> {
         let num = |e: &Entity<InputState>, what: &str| -> Result<Option<f64>, String> {
             let t = e.read(cx).value().trim().to_string();
             if t.is_empty() {
                 return Ok(None);
             }
-            t.parse::<f64>().map(Some).map_err(|_| format!("{what}: {t:?} is not a number of seconds"))
+            t.parse::<f64>()
+                .ok()
+                .filter(|v| v.is_finite() && *v >= 0.0)
+                .map(Some)
+                .ok_or_else(|| format!("{what}: {t:?} is not a number of seconds"))
         };
-        match self.mode {
-            RangeMode::Whole => Ok((0.0, None)),
-            RangeMode::Visible => self.window.map(|(a, b)| (a, Some(b))).ok_or_else(|| "Nothing is shown yet".to_string()),
-            RangeMode::Epoch => {
-                self.epochs.get(self.epoch).map(|e| (e.start, Some(e.end))).ok_or_else(|| "No epoch to choose".to_string())
-            }
-            RangeMode::Custom => {
-                let a = num(&self.start, "Start")?.unwrap_or(0.0).max(0.0);
-                Ok((a, num(&self.length, "Duration")?.map(|d| a + d)))
-            }
-        }
+        let a = num(&self.start, "Start")?.unwrap_or(0.0);
+        Ok((a, num(&self.length, "Duration")?.map(|d| a + d)))
     }
 
     /// One line for summaries: `Stimulus 1 · 2:00.0 – 3:00.0 (60.0 s)`.
     pub fn label(&self, cx: &gpui_kit::App) -> String {
         let Ok((a, b)) = self.range(cx) else { return "—".into() };
-        let what = match self.mode {
-            RangeMode::Whole => "whole · ".to_string(),
-            RangeMode::Visible => "visible · ".to_string(),
-            RangeMode::Epoch => self.epochs.get(self.epoch).map(|e| format!("{} · ", e.name)).unwrap_or_default(),
-            RangeMode::Custom => String::new(),
+        let what = match self.preset {
+            Some(RangePreset::Whole) => "whole · ".to_string(),
+            Some(RangePreset::Visible) => "visible · ".to_string(),
+            Some(RangePreset::Epoch(i)) => self.epochs.get(i).map(|e| format!("{} · ", e.name)).unwrap_or_default(),
+            None => String::new(),
         };
         match b.or(self.duration) {
             Some(b) => format!("{what}{} – {} ({:.1} s)", clock(a), clock(b), b - a),
             None => format!("{what}{} – end", clock(a)),
         }
     }
-
-    fn summary(&self, text: &str, a: f64, b: Option<f64>) -> impl IntoElement {
-        h_flex()
-            .gap(px(theme::SM))
-            .px(px(theme::SM))
-            .py(px(theme::XS))
-            .rounded(px(theme::RADIUS))
-            .bg(color::control())
-            .text_sm()
-            .child(div().flex_1().min_w_0().truncate().child(text.to_string()))
-            .child(div().flex_none().font_family(fonts::MONO).text_xs().child(match b {
-                Some(b) => format!("{} – {}", clock(a), clock(b)),
-                None => format!("{} – end", clock(a)),
-            }))
-    }
 }
 
 impl Render for RangeInput {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let mode_button = |m: RangeMode, label: &'static str, off: Option<&'static str>, cx: &mut Context<Self>| {
-            Button::new(SharedString::from(format!("range-{label}")))
-                .ghost()
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if let Some(times) = self.pending.take() {
+            self.fill(times, window, cx);
+            cx.emit(RangeChanged);
+        }
+        let me = cx.entity().downgrade();
+        let button = |id: &'static str, label: &'static str, p: RangePreset, off: Option<&'static str>| {
+            let me = me.clone();
+            Button::new(id)
                 .xsmall()
-                .flex_1()
+                .ghost()
                 .label(label)
-                .selected(self.mode == m)
+                .selected(self.preset == Some(p))
                 .disabled(off.is_some())
                 .when_some(off, |b, why| b.tooltip(why))
-                .on_click(cx.listener(move |this, _, _, cx| this.set_mode(m, cx)))
+                .on_click(move |_, window, cx| {
+                    let _ = me.update(cx, |r, cx| r.pick(p, window, cx));
+                })
         };
-        let modes = h_flex()
+        let whole = button("range-whole", "Whole", RangePreset::Whole, None);
+        let visible = button("range-visible", "Visible", RangePreset::Visible, self.window.is_none().then_some("Nothing is shown yet"));
+        let at = match self.preset {
+            Some(RangePreset::Epoch(i)) => Some(i),
+            _ => None,
+        };
+        let names: Vec<SharedString> = self
+            .epochs
+            .iter()
+            .map(|e| format!("{} ({}) · {} – {}", e.name, e.kind, clock(e.start), clock(e.end)).into())
+            .collect();
+        let me2 = me.clone();
+        let epochs = MenuSelect::new("range-epoch", names, at, move |i, window, cx| {
+            let _ = me2.update(cx, |r, cx| r.pick(RangePreset::Epoch(i), window, cx));
+        })
+        .placeholder(if self.epochs.is_empty() { "No epochs" } else { "Epoch…" });
+        let field = |label: &'static str, input: &Entity<InputState>| {
+            v_flex()
+                .flex_1()
+                .gap(px(2.))
+                .child(div().text_xs().text_color(color::text_muted()).child(label))
+                .child(Input::new(input).small().suffix(div().text_xs().text_color(color::text_muted()).child("s")))
+        };
+        let swatch = match self.preset {
+            Some(RangePreset::Epoch(i)) => self.epochs.get(i).map(|e| e.color),
+            _ => None,
+        };
+        v_flex()
             .w_full()
-            .gap(px(2.))
-            .p(px(2.))
-            .rounded(px(theme::RADIUS))
-            .bg(color::control())
-            .child(mode_button(RangeMode::Whole, "Whole", None, cx))
-            .child(mode_button(RangeMode::Visible, "Visible", self.window.is_none().then_some("Nothing is shown yet"), cx))
-            .child(mode_button(RangeMode::Epoch, "Epoch", self.epochs.is_empty().then_some("This recording has no epochs"), cx))
-            .child(mode_button(RangeMode::Custom, "Custom", None, cx));
-        let body = match self.mode {
-            RangeMode::Whole => self.summary("The whole recording", 0.0, self.duration).into_any_element(),
-            RangeMode::Visible => {
-                let (a, b) = self.window.unwrap_or((0.0, 0.0));
-                v_flex()
+            .gap(px(theme::SM))
+            .child(
+                h_flex()
                     .gap(px(theme::XS))
-                    .child(self.summary("What is shown now", a, Some(b)))
-                    .child(div().text_xs().text_color(color::text_muted()).child("Follows the view until it runs; the run keeps these times."))
-                    .into_any_element()
-            }
-            RangeMode::Epoch => v_flex()
-                .id("range-epochs")
-                .max_h(px(180.))
-                .overflow_y_scroll()
-                .gap(px(1.))
-                .p(px(2.))
-                .rounded(px(theme::RADIUS))
-                .border_1()
-                .border_color(color::border())
-                .children(self.epochs.iter().enumerate().map(|(i, e)| {
-                    h_flex()
-                        .id(SharedString::from(format!("range-epoch-{i}")))
-                        .gap(px(theme::SM))
-                        .px(px(theme::SM))
-                        .py(px(3.))
-                        .items_center()
-                        .rounded(px(theme::RADIUS_SM))
-                        .cursor_pointer()
-                        .hover(|d| d.bg(color::hover()))
-                        .when(i == self.epoch, |d| d.bg(color::control()))
-                        .child(div().flex_none().size(px(8.)).rounded(px(2.)).bg(e.color))
-                        .child(div().flex_1().min_w_0().truncate().text_sm().child(e.name.clone()))
-                        .child(div().flex_none().text_xs().text_color(color::text_muted()).child(e.kind.clone()))
-                        .child(
-                            div()
-                                .flex_none()
-                                .font_family(fonts::MONO)
-                                .text_xs()
-                                .text_color(color::text_muted())
-                                .child(format!("{} – {}", clock(e.start), clock(e.end))),
-                        )
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.epoch = i;
-                            cx.emit(RangeChanged);
-                            cx.notify();
-                        }))
-                }))
-                .into_any_element(),
-            RangeMode::Custom => {
-                let field = |label: &'static str, input: &Entity<InputState>| {
-                    v_flex()
-                        .flex_1()
-                        .gap(px(2.))
-                        .child(div().text_xs().text_color(color::text_muted()).child(label))
-                        .child(Input::new(input).small().suffix(div().text_xs().text_color(color::text_muted()).child("s")))
-                };
-                h_flex().gap(px(theme::SM)).child(field("Start", &self.start)).child(field("Duration", &self.length)).into_any_element()
-            }
-        };
-        v_flex().w_full().gap(px(theme::SM)).child(modes).child(body)
+                    .items_center()
+                    .child(whole)
+                    .child(visible)
+                    .children(swatch.map(|c| div().flex_none().size(px(8.)).rounded(px(2.)).bg(c)))
+                    .child(div().flex_1().min_w_0().child(epochs)),
+            )
+            .child(h_flex().gap(px(theme::SM)).child(field("Start", &self.start)).child(field("Duration", &self.length)))
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::clock;
+    use super::{clock, trim};
 
     #[test]
     fn clock_reads_minutes_past_one() {
         assert_eq!(clock(12.0), "12.0 s");
         assert_eq!(clock(75.5), "1:15.5");
         assert_eq!(clock(600.0), "10:00.0");
+    }
+
+    #[test]
+    fn times_are_written_short() {
+        assert_eq!(trim(60.0), "60");
+        assert_eq!(trim(1.25), "1.25");
     }
 }

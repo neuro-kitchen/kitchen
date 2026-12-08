@@ -27,6 +27,7 @@ pub mod param_editor;
 pub mod range_input;
 pub mod theme;
 pub mod timeline;
+pub mod when;
 pub mod widgets;
 
 pub use param_editor::{Commit, ParamEditor, Params};
