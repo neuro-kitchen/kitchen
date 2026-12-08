@@ -19,7 +19,8 @@ pub(crate) struct Unwritten {
     pub last: bool,
 }
 
-/// Every unwritten output port, those at the end of the graph first.
+/// Every unwritten output port, those at the end of the graph first; then the sources no output
+/// writes (a pipeline can write its input as it is: a copy, a format change).
 pub(crate) fn unwritten(p: &Pipeline, catalog: &Catalog) -> Vec<Unwritten> {
     let mut out = Vec::new();
     for (id, node) in &p.nodes {
@@ -38,6 +39,18 @@ pub(crate) fn unwritten(p: &Pipeline, catalog: &Catalog) -> Vec<Unwritten> {
         }
     }
     out.sort_by_key(|u| !u.last);
+    for name in p.sources.keys() {
+        let is = |e: &kitchen_contract::Endpoint| e.node == *name && e.port.is_none();
+        if p.outputs.values().any(is) {
+            continue;
+        }
+        out.push(Unwritten {
+            item: ItemId::Source(name.clone()),
+            port: 0,
+            label: format!("{name} (source)"),
+            last: false,
+        });
+    }
     out
 }
 
@@ -65,8 +78,10 @@ mod tests {
     fn unwritten_outputs_put_the_end_of_the_graph_first() {
         let mut c = Catalog::new([Type::new("image")]);
         for (id, title) in [("blur", "Blur"), ("threshold", "Threshold")] {
-            c.add(OpSpec::new(id, title).input(PortSpec::new("image", "image")).output(PortSpec::new("image", "image")))
-                .unwrap();
+            c.add(
+                OpSpec::new(id, title).input(PortSpec::new("image", "image")).output(PortSpec::new("image", "image")),
+            )
+            .unwrap();
         }
         let mut g = Graph::new(Pipeline::new("t"));
         let a = ItemId::Node(g.add_node(c.get("blur").unwrap(), (0., 0.)));
@@ -77,5 +92,16 @@ mod tests {
         assert_eq!(seen, [("Threshold → image", true), ("Blur → image", false)]);
         g.add_output(&b, 0, &c).unwrap();
         assert_eq!(unwritten(&g.pipeline, &c).len(), 1);
+    }
+
+    #[test]
+    fn a_source_alone_can_be_written() {
+        let c = Catalog::new([Type::new("image")]);
+        let mut g = Graph::new(Pipeline::new("t"));
+        let s = g.add_source("img", Type::new("image"), (0., 0.));
+        let u = unwritten(&g.pipeline, &c);
+        assert_eq!(u.iter().map(|u| u.label.as_str()).collect::<Vec<_>>(), ["img (source)"]);
+        g.add_output(&ItemId::Source(s), 0, &c).unwrap();
+        assert!(unwritten(&g.pipeline, &c).is_empty());
     }
 }

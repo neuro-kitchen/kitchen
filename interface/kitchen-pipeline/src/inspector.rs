@@ -22,7 +22,7 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
-use gpui_kit::component::{Icon, Sizable as _, h_flex, v_flex};
+use gpui_kit::component::{Disableable as _, Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
@@ -210,13 +210,21 @@ impl Inspector {
                 })
         });
         let can_write = crate::outputs::unwritten(p, d.catalog());
-        let add_output = (!can_write.is_empty()).then(|| {
+        let add_output = {
             let (doc, canvas, items) = (self.doc.clone(), self.canvas.downgrade(), can_write.clone());
             Button::new("pipeline-add-output")
                 .outline()
                 .small()
                 .icon(Icon::new(IconName::LogOut))
                 .label("Add output")
+                .disabled(items.is_empty())
+                .tooltip(if items.is_empty() && p.nodes.is_empty() && p.sources.is_empty() {
+                    "Nothing to write yet: add a source or an operation"
+                } else if items.is_empty() {
+                    "Everything is written: each result already has an output"
+                } else {
+                    "Write a result (or a source as it is) as an output of the pipeline"
+                })
                 .dropdown_menu(move |mut m: PopupMenu, _, _| {
                     for u in &items {
                         let (doc, canvas, u) = (doc.clone(), canvas.clone(), u.clone());
@@ -226,17 +234,18 @@ impl Inspector {
                     }
                     m
                 })
-        });
+        };
         // "nothing is written": one click writes the result at the end of the graph
-        let write_last = (p.outputs.is_empty()).then(|| can_write.first().cloned()).flatten().map(|u| {
-            let (doc, canvas) = (self.doc.clone(), self.canvas.downgrade());
-            Button::new("pipeline-write-last")
-                .primary()
-                .xsmall()
-                .icon(Icon::new(IconName::LogOut))
-                .label(format!("Write {}", u.label))
-                .on_click(move |_, _, cx| crate::outputs::write(&doc, &canvas, &u, cx))
-        });
+        let write_last =
+            (p.outputs.is_empty()).then(|| can_write.first().filter(|u| u.last).cloned()).flatten().map(|u| {
+                let (doc, canvas) = (self.doc.clone(), self.canvas.downgrade());
+                Button::new("pipeline-write-last")
+                    .primary()
+                    .xsmall()
+                    .icon(Icon::new(IconName::LogOut))
+                    .label(format!("Write {}", u.label))
+                    .on_click(move |_, _, cx| crate::outputs::write(&doc, &canvas, &u, cx))
+            });
         let doc = self.doc.clone();
         let run = Button::new("pipeline-run")
             .primary()
@@ -302,7 +311,14 @@ impl Inspector {
                 div().text_sm().font_family(fonts::MONO).child(format!("{n_nodes} nodes · {n_links} edges")),
             )))
             .child(
-                h_flex().gap(px(theme::SM)).flex_wrap().child(add_op).children(add_source).children(add_output).child(run).children(recipe),
+                h_flex()
+                    .gap(px(theme::SM))
+                    .flex_wrap()
+                    .child(add_op)
+                    .children(add_source)
+                    .child(add_output)
+                    .child(run)
+                    .children(recipe),
             )
             .when(!quick.is_empty(), |d| {
                 d.child(
