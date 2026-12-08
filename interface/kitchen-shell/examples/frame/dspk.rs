@@ -105,12 +105,15 @@ pub fn kinds() -> Vec<FileKind> {
 }
 
 /// Opens the stand-in in a window.
-pub fn open(options: WindowOptions, meters: bool, cx: &mut App) -> (AnyWindowHandle, Dspk) {
+pub fn open(
+    options: WindowOptions,
+    meters: bool,
+    cx: &mut App,
+) -> gpui_kit::Task<gpui_kit::Result<(AnyWindowHandle, Dspk)>> {
     let opened = Rc::new(RefCell::new(Vec::new()));
     let ran = Rc::new(RefCell::new(Vec::new()));
-    let mut registry_out = None;
     let (o, r) = (opened.clone(), ran.clone());
-    let (window, shell) = gpui_kit::open_window(options, cx, |window, cx| {
+    let build = move |window: &mut gpui_kit::Window, cx: &mut App| {
         let registry = Registry::new(
             [
                 ("file.recent.clear", "Clear recent"),
@@ -190,13 +193,12 @@ pub fn open(options: WindowOptions, meters: bool, cx: &mut App) -> (AnyWindowHan
         spec.edit_menu = vec![MenuItem::command("edit.undo"), MenuItem::command("edit.redo")];
         spec.help_menu = vec![MenuItem::Label("dsp-kitchen (stand-in)".into())];
         spec.meters = meters;
-        registry_out = Some(registry);
-        cx.new(|cx| Shell::new(spec, window, cx))
+        (cx.new(|cx| Shell::new(spec, window, cx)), registry)
+    };
+    kitchen_ui::window::open(options, cx, build, move |window, shell, registry, cx| {
+        for bad in registry.bind_keys(None, cx) {
+            eprintln!("key not bound: {bad}");
+        }
+        (window, Dspk { shell, registry, opened, ran })
     })
-    .expect("failed to open the window");
-    let registry = registry_out.expect("built");
-    for bad in registry.bind_keys(None, cx) {
-        eprintln!("key not bound: {bad}");
-    }
-    (window, Dspk { shell, registry, opened, ran })
 }

@@ -29,11 +29,13 @@ pub fn open(cx: &mut TestAppContext) -> (AnyWindowHandle, app::Gallery) {
 
 /// The gallery in a `width` × `height` test window (no meters).
 pub fn open_sized(cx: &mut TestAppContext, width: f32, height: f32) -> (AnyWindowHandle, app::Gallery) {
-    cx.update(|cx| {
+    let opening = cx.update(|cx| {
         gpui_kit::init(cx);
         theme::use_look(Look::new(Palette::LIME), cx);
         let bounds = Bounds { origin: Point::default(), size: size(px(width), px(height)) };
         let options = WindowOptions { window_bounds: Some(WindowBounds::Windowed(bounds)), ..Default::default() };
         app::open(options, false, cx)
-    })
+    });
+    cx.run_until_parked();
+    kitchen_ui::window::ready(opening).expect("open the gallery")
 }

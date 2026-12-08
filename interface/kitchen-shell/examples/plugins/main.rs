@@ -47,11 +47,11 @@ fn main() {
             ..Default::default()
         };
         let m = manager.clone();
-        gpui_kit::open_window(options, cx, |_, cx| {
+        gpui_kit::open_window(options, cx, move |_, cx| {
             let page = cx.new(|cx| PluginsPage::new(m, cx));
             cx.new(|_| Page(page))
         })
-        .expect("failed to open the gallery window");
+        .detach();
         cx.activate(true);
     });
 }

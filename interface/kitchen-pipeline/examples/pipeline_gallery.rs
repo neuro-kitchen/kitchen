@@ -256,14 +256,17 @@ pub fn workspace(
 }
 
 /// The workspace in the shared frame, in a window.
+#[allow(clippy::type_complexity)]
 pub fn open(
     options: WindowOptions,
     cx: &mut App,
-) -> (AnyWindowHandle, Entity<Shell>, Entity<PipelineWorkspace>, Registry, Rc<DspkLike>) {
+) -> gpui_kit::Task<gpui_kit::Result<(AnyWindowHandle, Entity<Shell>, Entity<PipelineWorkspace>, Registry, Rc<DspkLike>)>>
+{
     let registry = Registry::new(Vec::new());
     let host = Rc::new(DspkLike::default());
-    let mut ws = None;
-    let (window, shell) = gpui_kit::open_window(options, cx, |window, cx| {
+    let (r, h) = (registry.clone(), host.clone());
+    let build = move |window: &mut Window, cx: &mut App| {
+        let (registry, host) = (r, h);
         let pipeline = workspace(&registry, host.clone(), window, cx);
         let spec = ShellSpec::new(
             "dspk-like",
@@ -273,11 +276,9 @@ pub fn open(
                 WorkspaceSpec::pipeline(pipeline.clone()).menus(PipelineWorkspace::menu_specs()),
             ],
         );
-        ws = Some(pipeline);
-        cx.new(|cx| Shell::new(spec, window, cx))
-    })
-    .expect("failed to open the window");
-    (window, shell, ws.expect("the window was built"), registry, host)
+        (cx.new(|cx| Shell::new(spec, window, cx)), pipeline)
+    };
+    kitchen_ui::window::open(options, cx, build, move |window, shell, ws, _| (window, shell, ws, registry, host))
 }
 
 /// The app's own view, empty here.
@@ -304,13 +305,18 @@ fn main() {
             window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(px(1280.), px(800.)), cx))),
             ..Default::default()
         };
-        let (_, shell, _, registry, _) = open(options, cx);
-        for b in registry.bind_keys(None, cx) {
-            eprintln!("key not bound: {b}");
-        }
-        shell.update(cx, |s, cx| {
-            s.set_workspace("pipeline", cx);
-        });
+        let opening = open(options, cx);
+        cx.spawn(async move |cx| -> gpui_kit::Result<()> {
+            let (_, shell, _, registry, _) = opening.await?;
+            cx.update(|cx| {
+                for b in registry.bind_keys(None, cx) {
+                    eprintln!("key not bound: {b}");
+                }
+                shell.update(cx, |s, cx| s.set_workspace("pipeline", cx));
+            });
+            Ok(())
+        })
+        .detach();
         cx.activate(true);
     });
 }

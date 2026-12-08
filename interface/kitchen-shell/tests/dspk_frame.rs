@@ -15,7 +15,7 @@ fn frame(cx: &mut TestAppContext, window: AnyWindowHandle) {
 }
 
 fn open(cx: &mut TestAppContext, width: f32) -> (AnyWindowHandle, dspk::Dspk) {
-    let (window, d) = cx.update(|cx| {
+    let opening = cx.update(|cx| {
         gpui_kit::init(cx);
         theme::use_look(Look::new(Palette::LIME), cx);
         let bounds = Bounds { origin: Point::default(), size: size(px(width), px(800.)) };
@@ -25,6 +25,8 @@ fn open(cx: &mut TestAppContext, width: f32) -> (AnyWindowHandle, dspk::Dspk) {
             cx,
         )
     });
+    cx.run_until_parked();
+    let (window, d) = kitchen_ui::window::ready(opening).expect("open the window");
     frame(cx, window);
     (window, d)
 }

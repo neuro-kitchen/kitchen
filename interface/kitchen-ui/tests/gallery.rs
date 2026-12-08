@@ -21,14 +21,15 @@ fn frame(cx: &mut TestAppContext, window: AnyWindowHandle) {
 
 /// Opens the gallery in a test window, in the light theme.
 fn open(cx: &mut TestAppContext) -> (AnyWindowHandle, gpui_kit::Entity<view::Gallery>) {
-    let (window, gallery) = cx.update(|cx| {
+    let opening = cx.update(|cx| {
         gpui_kit::init(cx);
         theme::use_look(view::initial_look(false), cx);
         let bounds = Bounds { origin: Point::default(), size: size(px(1440.), px(860.)) };
         let options = WindowOptions { window_bounds: Some(WindowBounds::Windowed(bounds)), ..Default::default() };
         gpui_kit::open_window(options, cx, |window, cx| cx.new(|cx| view::Gallery::new(window, cx)))
-            .expect("open test window")
     });
+    cx.run_until_parked();
+    let (window, gallery) = kitchen_ui::window::ready(opening).expect("open test window");
     frame(cx, window);
     (window, gallery)
 }
@@ -371,7 +372,7 @@ fn large_two_thousand_line_diff_renders_via_virtualized_list_in_both_themes(cx: 
         .collect();
     let diff = Diff::code(&old, &new, 2);
 
-    let (window, view) = cx.update(|cx| {
+    let opening = cx.update(|cx| {
         gpui_kit::init(cx);
         theme::use_look(view::initial_look(false), cx);
         let bounds = Bounds { origin: Point::default(), size: size(px(1280.), px(800.)) };
@@ -379,8 +380,9 @@ fn large_two_thousand_line_diff_renders_via_virtualized_list_in_both_themes(cx: 
         gpui_kit::open_window(options, cx, |_, cx| {
             cx.new(|_| DiffView::new("big-diff", diff).title("large_pipeline.rs").reviewable(true))
         })
-        .expect("open large diff test window")
     });
+    cx.run_until_parked();
+    let (window, view) = kitchen_ui::window::ready(opening).expect("open large diff test window");
     frame(cx, window);
     assert!(cx.update(|cx| view.read(cx).is_virtualized()), "2,000-line diff uses uniform_list virtualization");
 

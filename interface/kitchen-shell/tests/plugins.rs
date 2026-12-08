@@ -72,12 +72,14 @@ fn the_settings_page_lists_and_removes_plugins(cx: &mut TestAppContext) {
     demo_plugins::write_all(&kind.user_dir);
     let manager = Manager::new(kind, None);
     cx.executor().allow_parking();
-    let (window, page) = cx.update(|cx| {
+    let opening = cx.update(|cx| {
         gpui_kit::init(cx);
         let bounds = Bounds { origin: Point::default(), size: size(px(900.), px(700.)) };
         let options = WindowOptions { window_bounds: Some(WindowBounds::Windowed(bounds)), ..Default::default() };
-        gpui_kit::open_window(options, cx, |_, cx| cx.new(|cx| PluginsPage::new(manager, cx))).unwrap()
+        gpui_kit::open_window(options, cx, |_, cx| cx.new(|cx| PluginsPage::new(manager, cx)))
     });
+    cx.run_until_parked();
+    let (window, page) = kitchen_ui::window::ready(opening).expect("open the window");
     for _ in 0..500 {
         cx.update_window(window, |_, window, cx| window.render_frame(cx)).unwrap();
         cx.run_until_parked();

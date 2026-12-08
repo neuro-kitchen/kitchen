@@ -75,10 +75,15 @@ pub fn workspace(registry: &Registry, window: &mut Window, cx: &mut App) -> Enti
 }
 
 /// The workspace in the shared frame, in a window: the shell, the workspace, the registry.
-pub fn open(options: WindowOptions, cx: &mut App) -> (AnyWindowHandle, Entity<Shell>, Entity<CodeWorkspace>, Registry) {
+#[allow(clippy::type_complexity)]
+pub fn open(
+    options: WindowOptions,
+    cx: &mut App,
+) -> gpui_kit::Task<gpui_kit::Result<(AnyWindowHandle, Entity<Shell>, Entity<CodeWorkspace>, Registry)>> {
     let registry = Registry::new(Vec::new());
-    let mut ws = None;
-    let (window, shell) = gpui_kit::open_window(options, cx, |window, cx| {
+    let r = registry.clone();
+    let build = move |window: &mut gpui_kit::Window, cx: &mut App| {
+        let registry = r;
         let code = workspace(&registry, window, cx);
         let spec = ShellSpec::new(
             "Code",
@@ -88,11 +93,9 @@ pub fn open(options: WindowOptions, cx: &mut App) -> (AnyWindowHandle, Entity<Sh
                     .hint("Scripts as commands and pipeline steps"),
             ],
         );
-        ws = Some(code);
-        cx.new(|cx| Shell::new(spec, window, cx))
-    })
-    .expect("failed to open the window");
-    (window, shell, ws.expect("the window was built"), registry)
+        (cx.new(|cx| Shell::new(spec, window, cx)), code)
+    };
+    kitchen_ui::window::open(options, cx, build, move |window, shell, code, _| (window, shell, code, registry))
 }
 
 fn main() {
@@ -111,10 +114,17 @@ fn main() {
             ..Default::default()
         };
         kitchen_editor::keys::bind_keys(cx);
-        let (_, _, _, registry) = open(options, cx);
-        for b in registry.bind_keys(None, cx) {
-            eprintln!("key not bound: {b}");
-        }
+        let opening = open(options, cx);
+        cx.spawn(async move |cx| -> gpui_kit::Result<()> {
+            let (_, _, _, registry) = opening.await?;
+            cx.update(|cx| {
+                for b in registry.bind_keys(None, cx) {
+                    eprintln!("key not bound: {b}");
+                }
+            });
+            Ok(())
+        })
+        .detach();
         cx.activate(true);
     });
 }

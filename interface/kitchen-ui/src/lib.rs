@@ -29,6 +29,7 @@ pub mod theme;
 pub mod timeline;
 pub mod when;
 pub mod widgets;
+pub mod window;
 
 pub use param_editor::{Commit, ParamEditor, Params};
 pub use theme::{Look, Palette, Rgb};
