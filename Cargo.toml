@@ -114,8 +114,6 @@ flate2 = "1.1.11"
 tar = "0.4.46"
 kitchen-downloads = { path = "runtime/kitchen-downloads", version = "0.0.15" }
 kitchen-shell = { path = "interface/kitchen-shell", version = "0.0.15" }
-kitchen-editor = { path = "interface/kitchen-editor", version = "0.0.15" }
-kitchen-pipeline = { path = "interface/kitchen-pipeline", version = "0.0.15" }
 kitchen-contract = { path = "data/kitchen-contract", version = "0.0.15" }
 kitchen-time = { path = "data/kitchen-time", version = "0.0.15" }
 kitchen-scene = { path = "data/kitchen-scene", version = "0.0.15" }
@@ -143,10 +141,6 @@ tracing = "0.1.44"
 rayon = "1.12.0"
 # Web workers as threads (a page built with threads): kitchen-threads' pool
 wasm_thread = { version = "0.3.3", features = ["es_modules"] }
-# The compute layer, from its repository's tag. It pins CubeCL and re-exports it
-# (`kitchen_compute::cubecl`): no kitchen crate names CubeCL itself. A crate kitchen publishes on
-# crates.io cannot depend on it while it comes from git.
-kitchen-compute = { git = "https://github.com/neuro-kitchen/kitchen-compute", tag = "v0.0.1" }
 # The network layer (kitchen-network): QUIC and TLS, a server's own certificate authority, pairing
 # with a short code (SPAKE2, HMAC)
 quinn = { version = "0.11.12", default-features = false, features = ["log", "runtime-tokio", "rustls-aws-lc-rs", "bloom"] }

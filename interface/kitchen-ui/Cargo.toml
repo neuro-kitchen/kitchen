@@ -9,7 +9,6 @@ license.workspace = true
 # Published on crates.io (the other workspace crates are not, unless they say so)
 publish = true
 repository = "https://github.com/neuro-kitchen/kitchen"
-homepage = "https://github.com/neuro-kitchen/kitchen"
 readme = "README.md"
 keywords = ["gui", "gpui", "design-tokens", "widgets", "ui"]
 categories = ["gui"]
