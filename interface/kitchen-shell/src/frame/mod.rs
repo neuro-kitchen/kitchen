@@ -37,6 +37,7 @@
 use gpui_kit::{
     AnyView, AppContext as _, Context, Entity, EventEmitter, FocusHandle, SharedString, Subscription, Window,
 };
+use gpui_kit::assets::IconName;
 use kitchen_ui::theme::{self, Look};
 use kitchen_ui::widgets::{AccentChanged, AccentPicker};
 use serde_json::Value;
@@ -49,6 +50,8 @@ use crate::search::{Search, SearchEvent};
 
 mod render;
 mod settings;
+mod dialog;
+mod programs;
 mod spec;
 
 use render::{PEOPLE, frame_commands, people_commands};
@@ -79,6 +82,9 @@ pub struct Shell {
     search: Option<(Entity<Search>, Subscription)>,
     /// The Settings section shown, when Settings is open.
     settings: Option<usize>,
+    /// The Programs pages the app registered, and the one shown when the window is open.
+    programs_pages: Vec<ProgramsPage>,
+    programs: Option<usize>,
     accent: Entity<AccentPicker>,
     status: SharedString,
     project: Option<SharedString>,
@@ -126,6 +132,21 @@ impl Shell {
         }
         view_items.push(MenuItem::command("shell.theme"));
         let mut help_items = spec.help_menu;
+        // Programs (when the app registered pages): a command, in Help and the title bar
+        let has_programs = !spec.programs.is_empty();
+        if has_programs {
+            let m = me.clone();
+            spec.registry.extend([CommandSpec::new("shell.programs", "Programs…", IconName::Package, move |window, cx| {
+                let _ = m.update(cx, |s, cx| {
+                    let open = if s.programs.is_some() { None } else { Some(0) };
+                    s.show_programs(open, window, cx)
+                });
+            })
+            .group("App")
+            .hint("What is installed beside the app, where, and what can be")
+            .read_only()]);
+            help_items.push(MenuItem::command("shell.programs"));
+        }
         // The links the app registered, as commands
         spec.registry.extend(spec.help_links.iter().map(|l| {
             let url = l.url.clone();
@@ -161,7 +182,14 @@ impl Shell {
             drawer_open: false,
             workspaces: spec.workspaces,
             sections: spec.settings,
-            layout_toggles: spec.layout_toggles,
+            layout_toggles: {
+                // Programs beside the layout toggles, when the app has pages
+                let mut t = spec.layout_toggles;
+                if has_programs {
+                    t.push("shell.programs".into());
+                }
+                t
+            },
             remote: spec.remote,
             people,
             status_items: spec.status_items,
@@ -169,6 +197,8 @@ impl Shell {
             current: 0,
             search: None,
             settings: None,
+            programs_pages: spec.programs,
+            programs: None,
             accent,
             status: "Ready".into(),
             project: None,
@@ -409,6 +439,25 @@ impl Shell {
     /// The Settings section shown, when Settings is open (0 is Appearance).
     pub fn settings_section(&self) -> Option<usize> {
         self.settings
+    }
+
+    /// The index of the Programs page titled `title`.
+    pub fn programs_index(&self, title: &str) -> Option<usize> {
+        self.programs_pages.iter().position(|p| p.title == title)
+    }
+
+    /// The Programs page shown, when the window is open.
+    pub fn programs_page(&self) -> Option<usize> {
+        self.programs
+    }
+
+    /// Opens Programs at `page` (the app's pages in order), or closes it.
+    pub fn show_programs(&mut self, page: Option<usize>, window: &mut Window, cx: &mut Context<Self>) {
+        self.programs = page.filter(|_| !self.programs_pages.is_empty()).map(|p| p.min(self.programs_pages.len() - 1));
+        if self.programs.is_none() {
+            window.focus(&self.focus, cx);
+        }
+        cx.notify();
     }
 
     /// Opens Settings at `section` (0: Appearance, then the app's in order), or closes it.

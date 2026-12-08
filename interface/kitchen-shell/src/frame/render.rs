@@ -481,6 +481,7 @@ impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let registry = self.registry.clone();
         let settings = self.settings.map(|s| self.settings_view(s, window, cx));
+        let programs = self.programs.map(|p| self.programs_view(p, window, cx));
         // Linux draws the frame itself (client-side decorations): no inset for a shadow margin
         if matches!(window.window_decorations(), gpui_kit::Decorations::Client { .. }) {
             window.set_client_inset(px(0.0));
@@ -546,6 +547,9 @@ impl Render for Shell {
                 if e.keystroke.key == "escape" && this.settings.is_some() {
                     this.show_settings(None, window, cx);
                     cx.stop_propagation();
+                } else if e.keystroke.key == "escape" && this.programs.is_some() {
+                    this.show_programs(None, window, cx);
+                    cx.stop_propagation();
                 } else if e.keystroke.key == "escape" && this.drawer_open {
                     this.drawer_open = false;
                     cx.notify();
@@ -574,6 +578,7 @@ impl Render for Shell {
             // Over everything, and nothing under it takes a click meant for it
             .children(self.overlay.clone().map(|o| div().absolute().inset_0().occlude().child(o)))
             .children(settings)
+            .children(programs)
             .children(self.search.as_ref().map(|(s, _)| s.clone()))
             .children(self.picker.as_ref().map(|(p, _)| p.clone()))
             // No outline: the compositor's shadow sets a floating window apart

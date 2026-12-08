@@ -312,6 +312,9 @@ pub struct ShellSpec {
     pub workspaces: Vec<WorkspaceSpec>,
     /// Its Settings sections (after the built-in Appearance).
     pub settings: Vec<SettingsSection>,
+    /// Its Programs pages (what it installs beside itself: sorter programs, models); none: no
+    /// Programs window.
+    pub programs: Vec<ProgramsPage>,
     /// Commands shown as icon buttons at the right of the title bar (side panels…).
     pub layout_toggles: Vec<SharedString>,
     /// Where the app runs.
@@ -323,6 +326,36 @@ pub struct ShellSpec {
     pub meters: bool,
     /// The app's own readings in the status bar, before the jobs (the frame's numbers, a device).
     pub status_items: Option<StatusItems>,
+}
+
+/// A page of the Programs window, registered by the app: what it lists (sorter programs,
+/// models), where they are installed.
+pub struct ProgramsPage {
+    /// Its name in the list ("Sorters", "Models").
+    pub title: SharedString,
+    /// Its icon in the list.
+    pub icon: IconName,
+    /// The folder they are installed in, shown with Open (none: not shown).
+    pub folder: Option<Rc<dyn Fn(&App) -> Option<std::path::PathBuf>>>,
+    /// The page.
+    pub body: SectionBody,
+}
+
+impl ProgramsPage {
+    /// A page `title` drawing `body`.
+    pub fn new(
+        title: impl Into<SharedString>,
+        icon: IconName,
+        body: impl Fn(&mut Window, &mut App) -> AnyElement + 'static,
+    ) -> Self {
+        Self { title: title.into(), icon, folder: None, body: Rc::new(body) }
+    }
+
+    /// Shows the install folder `folder` gives, with Open.
+    pub fn folder(mut self, folder: impl Fn(&App) -> Option<std::path::PathBuf> + 'static) -> Self {
+        self.folder = Some(Rc::new(folder));
+        self
+    }
 }
 
 /// A web page the Help menu opens (registered by the app: [`ShellSpec::help_links`]).
@@ -382,6 +415,7 @@ impl ShellSpec {
             help_links: Vec::new(),
             workspaces,
             settings: Vec::new(),
+            programs: Vec::new(),
             layout_toggles: Vec::new(),
             remote: None,
             people: false,
