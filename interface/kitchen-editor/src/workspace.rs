@@ -15,7 +15,7 @@ use std::time::Duration;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem};
+use gpui_kit::component::menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenu, PopupMenuItem};
 use gpui_kit::component::{Disableable as _, Icon, Selectable as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -38,6 +38,7 @@ use crate::run::{AsyncRunner, RunOutput, Runner, default_runner};
 use crate::script::Script;
 use crate::store::{FileStore, ScriptStore};
 
+mod dock;
 mod documents;
 mod files;
 mod folders;
@@ -136,8 +137,8 @@ pub struct CodeWorkspace {
     _watch: Option<Task<()>>,
     /// What the editor completes: the app's names and Python's.
     vocabulary: Rc<Vocabulary>,
-    /// The output drawer under the editor shows.
-    console_open: bool,
+    /// The dock under the editor: Output and the Console.
+    dock: dock::Dock,
     /// The scripts list shows.
     sidebar_open: bool,
     /// The scripts list is left of the editor (else right).
@@ -152,9 +153,8 @@ pub struct CodeWorkspace {
     folders: Vec<PathBuf>,
     /// A name being typed in the tree (new folder or script, rename).
     name_edit: Option<(folders::NameEdit, Entity<gpui_kit::component::input::InputState>, Subscription)>,
-    /// The Console under the editor, when the app has one; whether it shows.
+    /// The Console in the dock, when the app has one.
     repl: Option<Entity<crate::console::ConsoleView>>,
-    repl_open: bool,
     /// Each script's state in git (modified, new), read on every rescan.
     git: std::collections::HashMap<PathBuf, GitMark>,
 }
@@ -240,7 +240,7 @@ impl CodeWorkspace {
             missing_servers: Vec::new(),
             _watch: None,
             vocabulary: Rc::new(Vocabulary::python()),
-            console_open: true,
+            dock: Default::default(),
             sidebar_open: true,
             files_left: true,
             files_w: 248.,
@@ -249,7 +249,6 @@ impl CodeWorkspace {
             folders: Vec::new(),
             name_edit: None,
             repl: None,
-            repl_open: false,
             git: Default::default(),
         };
         ws._watch = watch.then(|| {
@@ -269,10 +268,9 @@ impl CodeWorkspace {
         ws
     }
 
-    /// Shows `console` under the editor (its button is in the tab bar).
+    /// Puts `console` in the dock under the editor (its tab beside Output).
     pub fn set_console(&mut self, console: Entity<crate::console::ConsoleView>) {
         self.repl = Some(console);
-        self.repl_open = true;
     }
 
     /// Runs scripts with `runner` instead of the default.
@@ -755,7 +753,8 @@ impl CodeWorkspace {
             self.untouched = Some((path, template));
             return false;
         }
-        let shown = self.editor().filter(|_| self.selected().is_some_and(|s| s.path == path)).map(|e| e.read(cx).text(cx));
+        let shown =
+            self.editor().filter(|_| self.selected().is_some_and(|s| s.path == path)).map(|e| e.read(cx).text(cx));
         let text = shown.or_else(|| self.store.read(&path));
         if text.as_deref() != Some(template.as_str()) || self.store.remove(&path).is_err() {
             return false;
@@ -785,6 +784,7 @@ impl CodeWorkspace {
         let job = jobs::start("script", &format!("Running {}", script.name()), false)?;
         self.running = Some(job.id);
         self.message = None;
+        self.show_dock(dock::DockTab::Output);
         let input = json!({ "args": args, "context": (self.context)(cx) });
         let runner = self.runner.clone();
         let pending = self

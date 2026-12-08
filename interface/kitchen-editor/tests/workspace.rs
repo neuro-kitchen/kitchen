@@ -31,7 +31,7 @@ struct Opened {
 
 /// The Code workspace in the shared frame, in a 1180 × 760 test window.
 fn open(cx: &mut TestAppContext) -> (AnyWindowHandle, Opened) {
-    let (window, shell, code, registry) = cx.update(|cx| {
+    let opening = cx.update(|cx| {
         gpui_kit::init(cx);
         theme::use_look(Look::new(Palette::LIME), cx);
         let options = WindowOptions {
@@ -43,6 +43,8 @@ fn open(cx: &mut TestAppContext) -> (AnyWindowHandle, Opened) {
         };
         gallery::open(options, cx)
     });
+    cx.run_until_parked();
+    let (window, shell, code, registry) = kitchen_ui::window::ready(opening).expect("open the window");
     frame(cx, window);
     (window, Opened { shell, code, registry })
 }
@@ -126,6 +128,13 @@ fn scripts_become_commands_and_nodes(cx: &mut TestAppContext) {
     cx.update(|cx| ws.update(cx, |w, cx| w.run_selected(Value::Null, cx))).unwrap();
     wait_done(cx, window, &ws);
     assert_eq!(cx.update(|cx| ws.read(cx).output().and_then(|o| o.result.clone())), Some(json!({"ok": true})));
+
+    // Opening another script removes the new one nobody wrote in
+    let new = cx.update(|cx| ws.read(cx).selected().map(|s| s.path.clone())).unwrap();
+    cx.update_window(window, |_, window, cx| ws.update(cx, |w, cx| w.select(broken, window, cx))).unwrap();
+    frame(cx, window);
+    assert!(!new.exists(), "{} is still there", new.display());
+    assert!(cx.update(|cx| ws.read(cx).selected().is_some_and(|s| s.name() == "broken")));
     let _ = std::fs::remove_dir_all(gallery::dir());
 }
 

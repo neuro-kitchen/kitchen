@@ -100,6 +100,8 @@ pub struct ConsoleView {
     scroll: ScrollHandle,
     /// The Console's folder (the language server sees the cell there).
     dir: PathBuf,
+    /// The tables and variables beside the cells show.
+    show_variables: bool,
 }
 
 impl ConsoleView {
@@ -127,6 +129,7 @@ impl ConsoleView {
             recall: None,
             scroll: ScrollHandle::new(),
             dir,
+            show_variables: true,
         }
     }
 
@@ -244,7 +247,7 @@ impl ConsoleView {
         let mut pane = v_flex()
             .id("console-variables")
             .flex_none()
-            .w(px(220.))
+            .w(px(200.))
             .h_full()
             .overflow_y_scroll()
             .border_l_1()
@@ -285,9 +288,18 @@ impl Render for ConsoleView {
                 .selected(self.language == language)
                 .on_click(cx.listener(move |me, _, window, cx| me.set_language(language, window, cx)))
         };
+        let hint = match self.language {
+            Language::Python => {
+                "Tables are here by name. send(table, \"name\") gives one to the app. Ctrl+Enter runs, Alt+Up recalls."
+            }
+            Language::Rust => {
+                "Tables are here by name. send(&table, \"name\")? gives one to the app; what a cell makes is not kept. Ctrl+Enter runs."
+            }
+        };
+        let n_tables = self.host.variables(cx).list().len();
         let bar = h_flex()
             .flex_none()
-            .h(px(32.))
+            .h(px(28.))
             .px(px(theme::SM))
             .gap(px(theme::XS))
             .items_center()
@@ -295,12 +307,21 @@ impl Render for ConsoleView {
             .border_color(color::border())
             .child(tab("console-python", "Python", Language::Python, cx))
             .child(tab("console-rust", "Rust", Language::Rust, cx))
-            .child(div().flex_1().min_w_0().truncate().text_xs().text_color(color::text_muted()).child(
-                match self.language {
-                    Language::Python => "Tables are here by name. send(table, \"name\") gives one to the app.",
-                    Language::Rust => "Tables are here by name. What a cell makes is not kept.",
-                },
-            ))
+            .child(Button::new("console-hint").ghost().xsmall().icon(Icon::new(IconName::Info)).tooltip(hint))
+            .child(div().flex_1().min_w_0())
+            .child(
+                Button::new("console-variables")
+                    .ghost()
+                    .xsmall()
+                    .icon(Icon::new(IconName::Table))
+                    .label(format!("Tables {n_tables}"))
+                    .selected(self.show_variables)
+                    .tooltip("Show or hide the tables and what Python made")
+                    .on_click(cx.listener(|me, _, _, cx| {
+                        me.show_variables = !me.show_variables;
+                        cx.notify();
+                    })),
+            )
             .child(
                 Button::new("console-restart")
                     .ghost()
@@ -398,7 +419,7 @@ impl Render for ConsoleView {
                                 .child(self.editor.clone()),
                         ),
                     )
-                    .child(self.variables_pane(cx)),
+                    .when(self.show_variables, |d| d.child(self.variables_pane(cx))),
             )
     }
 }

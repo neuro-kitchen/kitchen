@@ -36,6 +36,10 @@ impl Script {
 
     /// Python or Rust, from the file's extension (else not a script).
     pub fn language_of(path: &Path) -> Option<CodeLanguage> {
+        // Type stubs (`lucem.pyi`) are for the language server, not scripts
+        if path.extension().is_some_and(|e| e == "pyi") {
+            return None;
+        }
         let language = CodeLanguage::from_name(path.extension()?.to_str()?);
         matches!(language, CodeLanguage::Python | CodeLanguage::Rust).then_some(language)
     }

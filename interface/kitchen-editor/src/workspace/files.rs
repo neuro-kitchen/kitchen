@@ -285,7 +285,9 @@ impl CodeWorkspace {
                                         .text_color(c)
                                         .child(l)
                                 }))
-                                .context_menu(move |m: PopupMenu, _, _| Self::script_menu(me.clone(), menu_path.clone(), m))
+                                .context_menu(move |m: PopupMenu, _, _| {
+                                    Self::script_menu(me.clone(), menu_path.clone(), m)
+                                })
                                 .into_any_element(),
                         );
                     }
@@ -299,7 +301,7 @@ impl CodeWorkspace {
                     .py(px(theme::SM))
                     .text_xs()
                     .text_color(color::text_muted())
-                    .child("No scripts yet: New .py or New .rs, or right-click for a folder.")
+                    .child("No scripts yet: + makes one; right-click for a folder.")
                     .into_any_element(),
             );
         }
@@ -370,6 +372,33 @@ impl CodeWorkspace {
                             .text_color(color::text_muted())
                             .child(format!("SCRIPTS  {}", self.scripts.len())),
                     )
+                    .child({
+                        let me = cx.entity().downgrade();
+                        Button::new("code-scripts-new")
+                            .ghost()
+                            .xsmall()
+                            .icon(IconName::Plus)
+                            .tooltip("A new script")
+                            .dropdown_menu(move |m: PopupMenu, _, _| {
+                                let (py, rs) = (me.clone(), me.clone());
+                                m.item(PopupMenuItem::new("Python script (.py)").on_click(move |_, window, cx| {
+                                    let _ = py.update(cx, |w, cx| {
+                                        if let Err(e) = w.new_script(CodeLanguage::Python, window, cx) {
+                                            w.message = Some((true, e));
+                                        }
+                                    });
+                                }))
+                                .item(
+                                    PopupMenuItem::new("Rust script (.rs)").on_click(move |_, window, cx| {
+                                        let _ = rs.update(cx, |w, cx| {
+                                            if let Err(e) = w.new_script(CodeLanguage::Rust, window, cx) {
+                                                w.message = Some((true, e));
+                                            }
+                                        });
+                                    }),
+                                )
+                            })
+                    })
                     .child(
                         Button::new("code-scripts-new-folder")
                             .ghost()
