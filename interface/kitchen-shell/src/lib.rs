@@ -17,6 +17,8 @@
 //!   agent's proposed change reviewed hunk by hunk.
 //! - [`picker`] and [`picker_view`]: the file picker File → Open… brings up: the folder model
 //!   (tested without a window) and its popup.
+//! - [`home`]: the start screen every app shows when nothing is open (its name, ways to open
+//!   something, walkthroughs, Recent and Samples), filled by the app.
 //! - [`container`]: the view container: a dock of views, "Add view or container", arrangements,
 //!   the buttons in a view's tab.
 //!
@@ -35,6 +37,7 @@ pub use kitchen_services::{env, jobs, people, project, python_env};
 /// The view container, now kitchen-views' (re-exported: apps keep `kitchen_shell::container`).
 pub use kitchen_views::container;
 pub mod frame;
+pub mod home;
 pub mod keys;
 pub mod people_view;
 pub mod picker;
@@ -46,8 +49,8 @@ pub use changes::{Baseline, ChangesEvent, ChangesPanel};
 pub use command::{CommandSpec, MenuItem, MenuProvider, MenuSpec, Registry, RunCommand};
 pub use container::{AddViewDialog, Arrangement, DialogEvent, ViewOption};
 pub use frame::{
-    HelpLink, OpenSpec, Placement, ProgramsPage, RemoteSpec, SettingsSection, Shell, ShellEvent, ShellSpec, StatusItems, TitleFit,
-    WorkspaceSpec, fit, frame_rounded, resize_edge,
+    HelpLink, OpenSpec, Placement, ProgramsPage, RemoteSpec, SettingsSection, Shell, ShellEvent, ShellSpec,
+    StatusItems, TitleFit, WorkspaceSpec, fit, frame_rounded, resize_edge,
 };
 pub use picker::{FileKind, Picker};
 pub use picker_view::{FilePickerView, PickerEvent};
