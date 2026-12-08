@@ -5,10 +5,11 @@ use std::rc::Rc;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{Icon, Sizable as _, h_flex, v_flex};
+use gpui_kit::TestSupportExt as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, ClickEvent, FontWeight, InteractiveElement as _, IntoElement, MouseButton, ParentElement as _,
-    SharedString, StatefulInteractiveElement as _, Stateful, Styled as _, Window, div, px, Div,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 use kitchen_ui::theme::{self, color};
 use kitchen_ui::widgets::icon_button;
@@ -24,7 +25,7 @@ pub(super) fn nav_row(
     icon: IconName,
     selected: bool,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
-) -> Stateful<Div> {
+) -> impl IntoElement {
     h_flex()
         .id(id)
         .w_full()
@@ -40,6 +41,7 @@ pub(super) fn nav_row(
         .child(Icon::new(icon).small().text_color(color::text_muted()))
         .child(title)
         .on_click(on_click)
+        .test_support()
 }
 
 /// A group's title in the list (empty: a line).
