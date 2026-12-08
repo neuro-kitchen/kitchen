@@ -3,7 +3,7 @@
 use crate::charts::{Group, names};
 use crate::model::layer::{Points, Rules};
 use crate::model::{Chart, Layer};
-use crate::transform::quantiles::mean_sd;
+use kitchen_math::stats::describe::mean_sd;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Spread {

@@ -7,7 +7,8 @@ Live plots for the neuro-kitchen apps, from dsp-kitchen's Curation charts.
   points that know their rows. Charts travel as JSON.
 - **Builders** (`charts`): histogram, KDE, ECDF, box, violin, bars, error bars, matrix heat map;
   scatter, line, area, hexbin, contour; amplitude over time, raster, PSTH; trajectory, place map,
-  probe layout. Their numbers (`transform`) are tested against R and SciPy.
+  probe layout. Their numbers are kitchen-math's `stats::describe` (tested against R and SciPy);
+  hexagon bins and contour lines are here (`transform`).
 - **Drawing** (`raster`): on the CPU into a BGRA frame on a background thread; the axes are text
   over it (`axes`).
 - **Interaction** (`interact`, `scale`): wheel zoom, drag pan, a lasso and a click through a bucket

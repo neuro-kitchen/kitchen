@@ -4964,6 +4964,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "kitchen-compute"
+version = "0.0.2"
+source = "git+https://github.com/neuro-kitchen/kitchen-compute?tag=v0.0.2#f034720d1a457c068dce81cb22e7a82351c17816"
+dependencies = [
+ "serde",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "kitchen-contract"
 version = "0.0.15"
 dependencies = [
@@ -5030,6 +5039,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "kitchen-math"
+version = "0.0.2"
+source = "git+https://github.com/neuro-kitchen/kitchen-math?branch=versions%2Fv0.0.2#2777586653b98a1695bbef99df9862375cb8af3a"
+dependencies = [
+ "kitchen-compute",
+ "serde",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "kitchen-network"
 version = "0.0.15"
 dependencies = [
@@ -5070,6 +5089,7 @@ dependencies = [
  "bytemuck",
  "gpui-kit",
  "image",
+ "kitchen-math",
  "kitchen-scene",
  "kitchen-time",
  "kitchen-ui",

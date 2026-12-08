@@ -1,5 +1,7 @@
 //! Counts in equal bins; every group on the same bins. The y range fits the visible bars.
 
+use kitchen_math::stats::describe::bin_counts as counts_in;
+
 use crate::charts::Group;
 use crate::model::layer::Bars;
 use crate::model::{Chart, Layer};
@@ -26,13 +28,7 @@ pub(crate) fn bin_counts(groups: &[Group], bins: usize, range: Option<(f64, f64)
     let width = if hi > lo { (hi - lo) / bins as f64 } else { 1.0 };
     let counts = groups
         .iter()
-        .map(|g| {
-            let mut counts = vec![0.0f32; bins];
-            for &v in g.values.iter().filter(|v| v.is_finite() && **v >= lo && **v <= hi) {
-                counts[(((v - lo) / width) as usize).min(bins - 1)] += 1.0;
-            }
-            counts
-        })
+        .map(|g| counts_in(&g.values, lo, hi, bins).into_iter().map(|c| c as f32).collect())
         .collect();
     Some((lo, width, counts))
 }

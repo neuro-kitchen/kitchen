@@ -21,6 +21,8 @@ gpui = ["dep:gpui-kit", "dep:kitchen-ui", "dep:image", "dep:smallvec"]
 [dependencies]
 # Rows a mark points back to, the selection a lasso fills
 kitchen-scene.workspace = true
+# Densities, quantiles, bandwidths, the ECDF and bin counts (stats::describe, no GPU)
+kitchen-math.workspace = true
 # A chart's time binding (what part of time it shows)
 kitchen-time.workspace = true
 serde.workspace = true
