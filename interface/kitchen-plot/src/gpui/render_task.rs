@@ -5,7 +5,8 @@ use super::element::to_image;
 use super::view::{ChartView, DrawKey};
 use crate::Palette;
 use gpui_kit::{AppContext as _, Context};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
+use std::time::Instant;
 
 /// Physical px per logical px the image is drawn at (sharp on HiDPI, cheap on the rest).
 const SCALE: f32 = 1.5;
@@ -25,13 +26,31 @@ impl ChartView {
         }
         self.drawn = Some(key);
         let grid = self.grid.clone();
-        let work = cx.background_spawn(async move { to_image(crate::draw(&grid, &r, w, h, &palette, SCALE)) });
+        let asked = Instant::now();
+        let work = cx.background_spawn(async move {
+            let t = Instant::now();
+            let image = to_image(crate::draw(&grid, &r, w, h, &palette, SCALE));
+            (image, t.elapsed())
+        });
         self._draw = Some(cx.spawn(async move |this, cx| {
-            let image = work.await;
+            let (image, drawn) = work.await;
+            if timing() {
+                eprintln!(
+                    "kitchen-plot: {w}x{h} drawn in {:.1} ms, shown {:.1} ms after asked",
+                    drawn.as_secs_f64() * 1e3,
+                    asked.elapsed().as_secs_f64() * 1e3
+                );
+            }
             let _ = this.update(cx, |v, cx| {
                 v.image = image;
                 cx.notify();
             });
         }));
     }
+}
+
+/// `KITCHEN_PLOT_TIMING=1` prints each draw's time to stderr (frame-time measurements in the apps).
+fn timing() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("KITCHEN_PLOT_TIMING").is_some_and(|v| v != "0"))
 }
