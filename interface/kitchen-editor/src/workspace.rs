@@ -118,6 +118,9 @@ pub struct CodeWorkspace {
     watched: Option<Watched>,
     /// Written outside while edited here: the outside text, until the user picks one.
     conflict: Option<String>,
+    /// A new script and its template: removed when another is opened while it is still the
+    /// template (a script nobody wrote in is not kept).
+    untouched: Option<(PathBuf, String)>,
     /// The text ruff formatted on save, shown in the editor at the next frame (it needs the window).
     formatted: Option<String>,
     /// That text once shown: its change event is not an edit.
@@ -227,6 +230,7 @@ impl CodeWorkspace {
             external_setting: None,
             watched: None,
             conflict: None,
+            untouched: None,
             formatted: None,
             shown_formatted: None,
             tool_problems: Vec::new(),
@@ -341,6 +345,15 @@ impl CodeWorkspace {
     /// Opens script `i` in the editor.
     pub fn select(&mut self, i: usize, window: &mut Window, cx: &mut Context<Self>) {
         let Some(s) = self.scripts.get(i).cloned() else { return };
+        // A new script left as its template is not kept; the list then moves
+        let i = if self.drop_untouched(&s.path, cx) {
+            match self.scripts.iter().position(|x| x.path == s.path) {
+                Some(j) => j,
+                None => return,
+            }
+        } else {
+            i
+        };
         // Back from a document to the script that stayed open, its edits kept
         if self.document.take().is_some() && self.selected == Some(i) && self.editor.is_some() {
             cx.notify();
@@ -730,7 +743,28 @@ impl CodeWorkspace {
         if let Some(i) = self.scripts.iter().position(|s| s.path == path) {
             self.select(i, window, cx);
         }
+        self.untouched = Some((path.clone(), text.to_string()));
         Ok(path)
+    }
+
+    /// Removes the new script still left as its template, when `next` is another one; whether it
+    /// did.
+    fn drop_untouched(&mut self, next: &Path, cx: &mut Context<Self>) -> bool {
+        let Some((path, template)) = self.untouched.take() else { return false };
+        if path == next {
+            self.untouched = Some((path, template));
+            return false;
+        }
+        let shown = self.editor().filter(|_| self.selected().is_some_and(|s| s.path == path)).map(|e| e.read(cx).text(cx));
+        let text = shown.or_else(|| self.store.read(&path));
+        if text.as_deref() != Some(template.as_str()) || self.store.remove(&path).is_err() {
+            return false;
+        }
+        self.selected = None;
+        self.editor = None;
+        self.dirty = false;
+        self.rescan(cx);
+        true
     }
 
     /// Runs the selected script (saved first) with `args`, off the UI thread, as a job.

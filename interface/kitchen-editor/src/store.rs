@@ -36,6 +36,10 @@ pub trait ScriptStore {
     fn remove_dir(&self, _dir: &Path) -> Result<(), String> {
         Err("folders cannot be removed here".into())
     }
+    /// Removes a script (a new one left as its template).
+    fn remove(&self, _path: &Path) -> Result<(), String> {
+        Err("scripts cannot be removed here".into())
+    }
 }
 
 fn collect_dirs(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
@@ -116,6 +120,10 @@ impl ScriptStore for FileStore {
         std::fs::remove_dir(dir).map_err(|_| format!("{} is not empty: only an empty folder is removed", dir.display()))
     }
 
+    fn remove(&self, path: &Path) -> Result<(), String> {
+        std::fs::remove_file(path).map_err(|e| format!("{}: {e}", path.display()))
+    }
+
     fn exists(&self, path: &Path) -> bool {
         path.exists()
     }
@@ -161,6 +169,10 @@ impl MemoryStore {
 
 impl ScriptStore for MemoryStore {
     fn create_dir(&self, _: &Path) {}
+
+    fn remove(&self, path: &Path) -> Result<(), String> {
+        self.files.borrow_mut().remove(path).map(|_| ()).ok_or_else(|| format!("no script {}", path.display()))
+    }
 
     fn list(&self, dir: &Path) -> Vec<PathBuf> {
         self.files
