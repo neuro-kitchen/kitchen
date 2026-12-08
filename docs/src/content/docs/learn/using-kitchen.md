@@ -21,7 +21,7 @@ kitchen-shell    = { git = "https://github.com/neuro-kitchen/kitchen", tag = "v0
 
 # compute: its own repositories, from crates.io
 kitchen-compute = { version = "0.0.2", default-features = false }
-kitchen-math    = { version = "0.0.1", default-features = false }
+kitchen-math    = { version = "0.0.2", default-features = false }
 ```
 
 Upgrade by changing every tag at once.
@@ -49,7 +49,8 @@ tag it names, as CI does.
 | Ops in pipelines | kitchen-contract, kitchen-engine, kitchen-scripts |
 | A runtime (desktop, server, notebook) | kitchen-client, kitchen-store, kitchen-server, kitchen-network |
 | A browser build | kitchen-web, kitchen-wire, kitchen-threads |
-| A desktop app | kitchen-ui, kitchen-shell, kitchen-pipeline, kitchen-editor, kitchen-table |
+| A desktop app | kitchen-ui, kitchen-shell, kitchen-pipeline, kitchen-editor, kitchen-services |
+| Plots and views (time, a scene) | kitchen-plot, kitchen-views, kitchen-time, kitchen-scene, kitchen-scene-store |
 | Tables | kitchen-dataframe, kitchen-table |
 | Downloads (weights, programs) | kitchen-downloads |
 | Separate programs (sorters, models) | kitchen-tools |

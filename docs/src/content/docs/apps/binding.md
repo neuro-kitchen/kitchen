@@ -157,7 +157,8 @@ pub fn bind(options: &ServeOptions, target: ComputeTarget) -> Result<(Server, Ar
 }
 ```
 
-`<px> runtime` (the CLI) calls this. `kitchen_server::admin` covers the running state, the
+The CLI's serve command calls this (`<px> serve` in kitchen-template, `lucem runtime`, `dspk net
+serve`). `kitchen_server::admin` covers the running state, the
 pairing code shown once on a terminal, and the computer's name.
 
 ## 7. Calling a server: `kitchen_server::Remote`
@@ -190,4 +191,4 @@ command registry, `PipelineHost` and the shared workspaces.
 4. `apps/desktop/runtime/src/platform/`: `desktop.rs`, `desktop_remote.rs`, `web.rs`,
    `web_remote.rs`, all with the same names.
 5. `apps/desktop/views/src/app/setup.rs`: `ShellSpec`, the registry, a `PipelineHost`.
-6. `apps/cli`: `runtime` (serve), `clients pair`, `run`.
+6. `apps/cli`: serve, pairing, `run`.

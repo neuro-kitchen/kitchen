@@ -29,6 +29,7 @@ export default defineConfig({
             'apps/packages',
             'apps/ops',
             'apps/mvvm',
+            'apps/shared-parts',
             'apps/binding',
             'apps/targets',
             'apps/cli-and-tools',

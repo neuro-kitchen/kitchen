@@ -27,7 +27,7 @@ is drawn from the same model:
 | `kitchen-views` | interface | The dock, the clock, the selection, the time panel, plot and frame views, blueprints |
 
 Live plots are kitchen's (zoom, lasso, selection, time). Publication figures (SVG, PDF, PNG) are
-garnish's, a separate pipeline with its own job.
+[lienzo](https://github.com/neuro-kitchen/lienzo)'s, a grammar of graphics with its own job.
 
 ## In this section
 

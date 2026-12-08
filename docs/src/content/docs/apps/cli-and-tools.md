@@ -5,18 +5,29 @@ description: "The command line, the separate programs the apps run, and plugins.
 
 ## `apps/cli`: the command line
 
+kitchen-template writes this tree:
+
 ```text
 apps/cli/src/
 ├── main.rs             parse, <px>_runtime::init(), dispatch
 ├── lib.rs              the commands as a library, so tests call them without a process
-└── commands/
-    ├── mod.rs          the command enum
+└── commands/           one module per command, each with its own arguments
+    ├── mod.rs
     ├── run.rs          run a pipeline or one op headless (the same file the Pipeline canvas edits)
-    ├── runtime.rs      serve the folder (<px>_runtime::serve::bind)
-    ├── clients.rs      pair, list, revoke (kitchen_server::admin, remotes)
+    ├── pipeline.rs     the operations, a pipeline's check, the format's JSON Schema
+    ├── serve.rs        serve the folder (<px>_runtime::serve::bind)
+    ├── session.rs      the project document
     ├── doctor.rs       devices, versions, what is missing
-    └── <group>/        a folder when a command has subcommands (net/, sorters/)
+    └── <group>/        a folder when a command has subcommands (dsp-kitchen's net/)
 ```
+
+The serve and pairing commands by app:
+
+| App | Serve | Pair and list clients |
+|---|---|---|
+| kitchen-template | `<px> serve` | `<px> serve --pair` shows a one-time code |
+| lucem | `lucem runtime` | `lucem clients` |
+| dsp-kitchen | `dspk net serve` | `dspk net clients`, `dspk net pair` |
 
 The CLI is an app like the desktop: it sees the packages, never another app. Everything it does
 goes through `<px>-runtime`, so a headless run and a run from the desktop leave the same run

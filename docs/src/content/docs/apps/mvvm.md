@@ -32,7 +32,7 @@ apps/desktop/app, web   the binaries: the window on a desktop, the page in a bro
 | `api` | What a plugin may use: `plugin.rs` (the plugin trait), `commands.rs`, `ui/` (theme, widgets, assets) | viewmodels, kitchen-shell, kitchen-ui | The app's internals |
 | `views` | One folder per screen, `screens/<s>/{mod.rs, <s>_screen.rs, components/}`; `app/` (setup of the frame, sheets); `commands/`; `ui/` | api, kitchen-shell, -pipeline, -editor, -table, -ui | Logic or I/O: everything it does is a call on a view-model |
 | `plugins/<field>` | A domain's screens, panels and commands (`<px>-app-<field>`) | api only, and the packages | The views, the view-models' internals, another plugin |
-| `app` | `main.rs`: the service names, `gpui_kit::init`, the look, the window | views | Anything else |
+| `app` | `main.rs`: the service names, `gpui_kit::init`, the look, the window (`kitchen_ui::window::open_then`) | views | Anything else |
 | `web` | `lib.rs`: the same for a browser tab; `build.sh`, `app.json`, the font | views, kitchen-web | Anything else |
 | `engine-web` | The engine in a browser worker, for a page running alone ([Targets](../targets/)) | packages, kitchen-client, kitchen-wire | gpui |
 
@@ -70,11 +70,28 @@ for bad in kitchen_shell::keys::bind_commands(&registry, cx) {
 }
 ```
 
+A window opens on a later turn of the event loop (gpui-kit 0.13), so `kitchen_ui::window` gives
+three ways to wait for it:
+
+| Helper | For |
+|---|---|
+| `open_then(options, cx, build, then)` | An app's start: `then` gets the window and its view once it is open (open the files named on the command line, restore the last session) |
+| `open(options, cx, build, finish)` | The builder also returns other parts (a registry, the views a test reads); `finish` gets them with the window. Returns a `Task` |
+| `ready(task)` | In a test, after `cx.run_until_parked()`: the finished task's output |
+
 The workspaces are the app's own views (Explore, Analyze) followed by the shared ones:
 
 - **Pipeline:** `kitchen_pipeline::PipelineWorkspace::new(host, pipeline, window, cx)`. The app
   implements `PipelineHost` (its `catalog`, its `sources`, and `run`). The canvas, inspector,
   toolbar and undo are kitchen's.
 - **Code:** `kitchen_editor::CodeWorkspace`. Scripts become commands and pipeline ops.
-- **Table:** `kitchen_table` over `kitchen_dataframe` (`DataFrameRows`).
 - **Agents:** `kitchen_chat` (the MCP host serves the registered commands).
+
+Inside its own views the app uses kitchen's parts:
+
+- **The start screen:** `kitchen_shell::home::Home` (name, tagline, actions, a list of recent
+  projects).
+- **Tables:** `kitchen_table::TableView` over `kitchen_dataframe` (`DataFrameRows`).
+- **Code on a table:** `kitchen_editor::table_code::TableCode` (Python, Rust and SQL steps; the app
+  implements `TableCodeHost`).
+- **Plots:** `kitchen_plot` charts, drawn off the UI thread.

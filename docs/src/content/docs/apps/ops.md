@@ -34,24 +34,23 @@ variant) and `kernels/candidates.rs`.
 The shape, simplified (dsp-kitchen's `peaks/mod.rs` is the real thing):
 
 ```rust
-//! Peaks: local maxima above a height, at least `distance` samples apart.
+//! Peak finding, as `scipy.signal.find_peaks`.
 
 mod device;      // find_peak_candidates: launches kernels/candidates.rs
-mod exclusive;   // a variant: locally exclusive distance (chunk-exact)
-mod host;        // find_peaks: the CPU reference, as scipy.signal.find_peaks
+pub mod exclusive; // a variant: locally exclusive distance (chunk-exact)
+mod host;        // find_peaks: the CPU reference
 pub mod kernels;
 
-pub use device::find_peak_candidates;
-pub use host::{find_peaks, PeakOptions, Peaks};
+pub use device::{find_peak_candidates, find_peak_candidates_on_device};
+pub use exclusive::locally_exclusive;
+pub use host::{DistanceRule, PeakOptions, Peaks, find_peaks, select_by_distance};
 
-/// Which implementation runs. `Auto` picks a newer one only where it was measured faster and
-/// at least as accurate; otherwise the original. Parsed from text for the CLI, Python and JSON.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+// host.rs: which rule `distance` follows. The original is the default.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum DistanceRule {
     #[default]
-    Auto,
-    Scipy,
-    Exclusive,
+    Scipy,            // scipy's _select_by_peak_distance
+    LocallyExclusive, // SpikeInterface's locally_exclusive: chunked equals whole
 }
 ```
 
@@ -92,5 +91,5 @@ pub fn count_peak_candidates_kernel<F: Float>(trace: &[F], heights: &[F], block_
 - **The CPU reference stays.** `host.rs` is how a GPU result is checked, and it is the fallback
   where no device is available.
 
-`cargo xtask new-op <family> <name>` writes this shape, with an empty kernel and a test against
-`host.rs`.
+In an app made from kitchen-template, `cargo xtask new-op <family> [name]` writes this shape:
+`mod.rs`, `host.rs`, `device.rs` and `kernels/`.

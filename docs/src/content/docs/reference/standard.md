@@ -18,6 +18,7 @@ crate's test fixtures.
 | [05 Confirmation](https://github.com/neuro-kitchen/kitchen/blob/main/standard/spec/05-confirmation.md) | Script ops: read, check, confirm, run |
 | [06 Runtime API](https://github.com/neuro-kitchen/kitchen/blob/main/standard/spec/06-runtime-api.md) | The calls, in-process and on the wire |
 | [07 Versioning](https://github.com/neuro-kitchen/kitchen/blob/main/standard/spec/07-versioning.md) | How documents and ops change versions |
+| [08 Scenes](https://github.com/neuro-kitchen/kitchen/blob/main/standard/spec/08-scenes.md) (draft) | The scene manifest, entities, time |
 
 The [decisions](https://github.com/neuro-kitchen/kitchen/tree/main/standard/decisions) record
 why it is shaped this way. The ones behind the app structure are 0001 (a narrow waist), 0009 (one

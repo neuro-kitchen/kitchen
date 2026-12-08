@@ -20,7 +20,7 @@ description: "cargo xtask in kitchen and in every app, and the files it reads."
 | `cargo xtask check-layers` | The rules on the [Rules](../../apps/rules/) page |
 | `cargo xtask check-lines` | Files under `max_file_lines` |
 | `cargo xtask clippy` | Clippy with the one build's profile and features |
-| `cargo xtask new-op <family> <name>` | Writes an op family's folder ([Ops](../../apps/ops/)) |
+| `cargo xtask new-op <family> [name]` | Writes an op family's folder ([Ops](../../apps/ops/)); in apps made from kitchen-template |
 
 Narrow tests by name (`cargo vt -- <test name>`), not by `-p`. Narrowing by package changes the
 feature set, which compiles everything again.

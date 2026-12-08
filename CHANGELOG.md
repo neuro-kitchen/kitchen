@@ -31,6 +31,33 @@ All notable changes to kitchen are written here. The format follows
 - **Threads on every target** (`kitchen-threads`, from dsp-kitchen's view pool): rayon on a desktop or
   a server, a pool of web workers in a page built with threads, one thread elsewhere; `run`, `join`,
   `map`, `threads`.
+- **The start screen** (`kitchen-shell::home`): `Home`, `HomeAction`, `HomeList`, `HomeEntry`; one
+  start screen for every app.
+- **Code on the table** (`kitchen-editor::table_code`): `TableCode` and `TableCodeHost`: Python,
+  Rust and SQL steps on the rows shown, kept, opened again and exported as one script.
+- **The Code workspace**: folders in the scripts tree; a dock under the editor with Output and
+  Console; **+** makes a script, Save shows in the tab while there are unsaved edits; a new script
+  left as its template is not kept; the language servers page (Programs › Language servers),
+  inline completions, stubs, Console tables; SQL highlighting.
+- **The project's Python environment** (`kitchen-services::python_env`): attached to the project
+  (Settings › Python tools › This project), then its `.venv`, `$VIRTUAL_ENV`, then the one for every
+  project.
+- **The project folder** (`kitchen-services::project::ProjectLayout`): `project.json`, `.<app>/`,
+  `results/`, the same in every app.
+- **SQL steps** (`kitchen-dataframe`, feature `sql`): through DataFusion.
+- **Opening windows** (`kitchen-ui::window`): `open`, `open_then`, `ready` for gpui-kit 0.13's
+  windows that open on a later turn of the event loop.
+- **Live plots** (`kitchen-plot`), **time** (`kitchen-time`), **the scene** (`kitchen-scene`) and
+  **the scene store** (`kitchen-scene-store`); in `kitchen-views`, the time panel, plot and frame
+  views, one selection and blueprints. Densities, quantiles, bandwidths, ECDF and bin counts come
+  from kitchen-math.
+- **The Pipeline workspace**: Add output in the inspector; `PipelineHost::source_editor`.
+- **The frame** (`kitchen-shell`): Settings in groups with setting rows and Help links; the
+  Programs window; the menu row names the workspace and holds its controls.
+- **`kitchen-ui`**: `RangeInput` (the part of a recording to work on), `key_chip`.
+- **`kitchen-downloads`**: installed versions, offline verify and remove of a released program.
+- **The documentation site** (`docs/`, Starlight): Learn, Building an app, Views and plots,
+  Reference.
 
 ### Changed
 
@@ -40,6 +67,8 @@ All notable changes to kitchen are written here. The format follows
 - **TLS configs require `set_service` in debug builds** (`kitchen-network`): building QUIC TLS
   settings before `set_service` now triggers a debug assertion instead of silently negotiating the
   default `"kitchen"` ALPN.
+- **gpui-kit 0.13**: windows open on a later turn of the event loop; apps and tests open them
+  through `kitchen-ui::window`.
 - **Pages are served with `Referrer-Policy: no-referrer`** (`kitchen-server`).
 - **A page's answers are decoded with the waiting slot's lock let go** (`kitchen-web`, from
   dsp-kitchen); `tests/framed.test.mjs` checks a large answer never holds the page for 100 ms.

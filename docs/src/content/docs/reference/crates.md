@@ -1,10 +1,37 @@
 ---
-title: Crates
-description: "Every kitchen crate, what it holds, and the types an app meets first."
+title: Crates and organization
+description: "How the kitchen repository is organized: every crate, what it holds, the types an app meets first, where it is published, how to try it."
 ---
 
-Version 0.0.16. Each crate's own `lib.rs` docs (`cargo doc --open`) cover it in full. This page
-is the map.
+Version 0.0.16. The repository is three layers of crates, in `data/`, `runtime/` and `interface/`
+([Architecture](../../learn/architecture/)); `xtask/` holds the checks, `standard/` the contract's
+spec, `docs/` this site, `tools/` scripts for the apps (`serve-isolated.ts`). Each crate's own docs
+(docs.rs, or `cargo doc --open`) cover it in full.
+
+## Published
+
+| Where | Crates |
+|---|---|
+| crates.io (0.0.16) | kitchen-contract, kitchen-dataframe, kitchen-time, kitchen-scene, kitchen-services, kitchen-downloads, kitchen-tools, kitchen-scene-store, kitchen-ui, kitchen-table, kitchen-plot, kitchen-views, kitchen-shell |
+| git tag `v0.0.16` | kitchen-engine, kitchen-scripts, kitchen-store, kitchen-client, kitchen-wire, kitchen-server, kitchen-web, kitchen-network, kitchen-threads, kitchen-editor, kitchen-pipeline, kitchen-chat |
+
+Take every kitchen crate from one source ([Using kitchen](../../learn/using-kitchen/)).
+
+## Try it
+
+| Command | Shows |
+|---|---|
+| `cargo run -p kitchen-ui --example gallery` | Tokens, widgets, the parameter editor, code and diff views |
+| `cargo run -p kitchen-shell --example shell-gallery` | The frame: commands, search, Settings |
+| `cargo run -p kitchen-shell --example frame` | A whole app's frame (dsp-kitchen's) |
+| `cargo run -p kitchen-shell --example plugin-gallery` | The plugin manager's Settings page |
+| `cargo run -p kitchen-editor --example code-gallery` | The Code workspace |
+| `cargo run -p kitchen-pipeline --example pipeline-gallery` | The Pipeline workspace |
+| `cargo run -p kitchen-chat --example agent-gallery` | The agent workspace; an MCP client connects through `kitchen-mcp-bridge <socket>` (the path is in Settings ▸ Agents) |
+| `cargo run -p kitchen-views --example gallery` | The dock, the time panel, frame views |
+| `cargo run -p kitchen-plot --example curation_bar` | Live charts |
+| `cargo run -p kitchen-server --example serve` | The runtime API served over WebTransport and gRPC |
+| `runtime/kitchen-web/tests/browser/run.sh` | The browser side, in a browser |
 
 ## data/
 
@@ -22,7 +49,7 @@ is the map.
 | `kitchen-engine` | Runs a checked pipeline over an app's data piece by piece, with margins, progress, cancel and preview | `Domain`, `Operation`, `FnOp`, `Call`, `Engine`, `Piece`, `domain::windows`, `domain::tiles` |
 | `kitchen-scripts` | Python and Rust files read as ops, checked in a separate process, run by warm workers; the Console | `ScriptOp`, `Script`, `Options` |
 | `kitchen-store` | Results by content, run records in `.<app>/`, lineage both ways, export | `Workspace`, `identify` |
-| `kitchen-services` | The frame's state without the frame: jobs, activity, people, environments, file changes | `jobs`, `activity`, `changes` |
+| `kitchen-services` | The frame's state without the frame: jobs, activity, people, environments (a project's Python environment), file changes; the project folder every app shares | `jobs`, `activity`, `changes`, `python_env`, `project::ProjectLayout` |
 | `kitchen-client` | The runtime API's calls as data, the `Runtime` trait, the in-process runtime | `Runtime`, `Local`, `Runner`, `Job`, `Request`, `Answer`, `Caller` |
 | `kitchen-wire` | The runtime API in protobuf, the framing, data chunks (raw arrays, Arrow IPC; lz4 or zstd) | `encode_request`, `read_frame` |
 | `kitchen-server` | The runtime API served over WebTransport (HTTP/3), and over Connect, gRPC and gRPC-Web on TCP; `Remote`, the native client | `Server`, `ServerOptions`, `Http`, `Remote`, `admin`, `remotes` |
@@ -37,12 +64,12 @@ is the map.
 
 | Crate | Holds | An app meets |
 |---|---|---|
-| `kitchen-ui` | Design tokens, the app's accent, widgets, the parameter editor, code, diff and text views, the chat pane, the timeline, icons | `theme::use_look`, `Look`, `param_editor` |
-| `kitchen-table` | The table surface: virtualized rows, column summaries, paged sources, colour rules, row thumbnails | `RowSource`, `DataFrameRows` |
+| `kitchen-ui` | Design tokens, the app's accent, widgets, the parameter editor, code, diff and text views, the chat pane, the timeline, icons, opening windows | `theme::use_look`, `Look`, `param_editor`, `window::open_then` |
+| `kitchen-table` | The table surface: virtualized rows, column summaries, paged sources, colour rules, row thumbnails | `TableView`, `RowSource`, `DataFrameRows` |
 | `kitchen-plot` | Live charts: layers in the data's units, every statistics, xy, series and spatial builder, CPU drawing off the UI thread, zoom, pan, lasso, picks; `ChartView` behind `gpui` | `Chart`, `charts::*`, `draw`, `PointIndex`, `gpui::ChartView` |
 | `kitchen-views` | The dock, one clock and one selection per workspace, the time panel, plot views, frame views with overlays, blueprints, video | `container`, `Clock`, `SelectionModel`, `TimePanel`, `PlotView`, `FrameView`, `Blueprint` |
-| `kitchen-shell` | The frame: commands and search, title, menu and status bars, jobs, Settings, the Changes panel, the file picker, `keybindings.toml` | `ShellSpec`, `Shell`, `command::Registry`, `keys` |
-| `kitchen-editor` | The Code workspace: scripts that become commands and ops, change marks, external editors, completions, the Console | `CodeWorkspace` |
+| `kitchen-shell` | The frame: commands and search, title, menu and status bars, jobs, Settings, Programs, the Changes panel, the file picker, `keybindings.toml`; the start screen every app shares | `ShellSpec`, `Shell`, `command::Registry`, `keys`, `home::Home` |
+| `kitchen-editor` | The Code workspace: scripts that become commands and ops, change marks, external editors, completions, language servers, the Console; Code on the table (Python, Rust and SQL steps) | `CodeWorkspace`, `table_code::TableCode`, `TableCodeHost` |
 | `kitchen-pipeline` | The Pipeline workspace: the canvas, the inspector, the toolbar | `PipelineHost`, `PipelineWorkspace` |
 | `kitchen-chat` | The agent workspace and the MCP host serving the registered commands; ACP agents | `host`, `acp`, `workspace` |
 
@@ -51,4 +78,5 @@ is the map.
 | Crate | Holds |
 |---|---|
 | `kitchen-compute` (crates.io) | The CubeCL layer every crate reaches a GPU through: the runtime chosen at run time, the device's lifetime, launch geometry |
-| `kitchen-math` (crates.io) | Shared numerics on kitchen-compute (linear algebra, clustering, statistics) |
+| `kitchen-math` (crates.io) | Shared numerics on kitchen-compute: statistics (`stats::describe`), linear algebra, clustering, FFT. kitchen-plot's densities and quantiles come from it |
+| `lienzo` (crates.io) | Publication figures (SVG, PDF, PNG) as a grammar of graphics, from Rust and Python |

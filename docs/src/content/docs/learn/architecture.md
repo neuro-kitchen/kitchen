@@ -8,19 +8,21 @@ never above. `cargo xtask check-layers` checks this in CI against `kitchen.toml`
 is in exactly one layer.
 
 ```text
-┌──────────────────────────────────────────────────────────────────────────────┐
-│ interface/   kitchen-ui · kitchen-table · kitchen-views · kitchen-shell       │
-│              kitchen-editor · kitchen-pipeline · kitchen-chat                 │
+┌───────────────────────────────────────────────────────────────────────────────┐
+│ interface/   kitchen-ui · kitchen-table · kitchen-plot · kitchen-views        │
+│              kitchen-shell · kitchen-editor · kitchen-pipeline · kitchen-chat │
 │              reaches the runtime only through kitchen-client                  │
-├──────────────────────────────────────────────────────────────────────────────┤
+├───────────────────────────────────────────────────────────────────────────────┤
 │ runtime/     kitchen-engine · kitchen-scripts · kitchen-store                 │
 │              kitchen-services · kitchen-client · kitchen-wire                 │
 │              kitchen-server · kitchen-web · kitchen-network                   │
 │              kitchen-threads · kitchen-downloads · kitchen-tools              │
-├──────────────────────────────────────────────────────────────────────────────┤
-│ data/        kitchen-contract · kitchen-dataframe                             │
+│              kitchen-scene-store                                              │
+├───────────────────────────────────────────────────────────────────────────────┤
+│ data/        kitchen-contract · kitchen-dataframe · kitchen-time              │
+│              kitchen-scene                                                    │
 │              depends on nothing of ours, does no I/O, draws nothing           │
-└──────────────────────────────────────────────────────────────────────────────┘
+└───────────────────────────────────────────────────────────────────────────────┘
   compute      kitchen-compute, kitchen-math (their own repositories, crates.io)
                below every layer: any crate may use them
 ```
@@ -34,14 +36,20 @@ nothing else. That is why it is small and depends on nothing.
 
 `kitchen-dataframe` is one table for every app: Arrow arrays with each column's role, unit and
 label, filters, search, sort, summaries, and Parquet. Arrow kernels run everywhere, including the
-browser. Polars is available on native targets behind a feature.
+browser. Polars is available on native targets behind a feature, and SQL steps (DataFusion)
+behind `sql`.
+
+`kitchen-time` is time for the views (timelines, time indexes, clocks aligned by sync pulses) and
+`kitchen-scene` the scene (entities, archetypes, `scene.json`, queries, the shared selection).
 
 ## runtime/: one back end
 
 The engine (`kitchen-engine`) runs a checked pipeline over an app's data, piece by piece. The app
 says how its data is walked (a `Domain`) and supplies its ops (`Operation`). Script ops
 (`kitchen-scripts`) are Python or Rust files run out of process. The store (`kitchen-store`) keeps
-results by content and a run record for each.
+results by content and a run record for each. The scene store (`kitchen-scene-store`) answers
+views at the resolution they draw, and `kitchen-threads` splits data work over rayon or a page's
+web workers.
 
 The runtime API is one set of calls (`kitchen-client`: `Request`, `Answer`, the `Runtime`
 trait). It is answered in-process by `Local`, over the network by `kitchen-server` (WebTransport,
@@ -52,9 +60,10 @@ code, TLS).
 ## interface/: one frame
 
 `kitchen-shell` is the frame. An app registers its commands, workspaces and Settings, and gets
-the menus, search (Ctrl+K), keys, status bar and jobs. The shared workspaces are Pipeline
-(`kitchen-pipeline`), Code (`kitchen-editor`) and agents (`kitchen-chat`). `kitchen-table` is the
-table surface, `kitchen-views` the dock and the shared clock, and `kitchen-ui` the tokens and
+the menus, search (Ctrl+K), keys, status bar, jobs and the start screen (`kitchen_shell::home`).
+The shared workspaces are Pipeline (`kitchen-pipeline`), Code (`kitchen-editor`) and agents
+(`kitchen-chat`). `kitchen-table` is the table surface, `kitchen-plot` the live plots,
+`kitchen-views` the dock, the shared clock and the time panel, and `kitchen-ui` the tokens and
 widgets.
 
 The interface reaches the runtime only through `kitchen-client`. A view-model calling `Local` and

@@ -29,7 +29,7 @@ entity, a `TimeQuery`, a resolution, channels):
 | `Frames` | the frames of a video or stack in that time |
 
 Zoomed out, envelopes come from a min/max **pyramid** built once beside the file (mmapped,
-resumable; a 385-channel, 1.35 M-sample recording in 0.8 s); zoomed in, from the samples.
+resumable); zoomed in, from the samples.
 
 ## Reading fast
 
