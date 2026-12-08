@@ -673,6 +673,8 @@ impl Render for Inspector {
                 let d = self.doc.read(cx);
                 let ty = d.pipeline().sources.get(n).cloned();
                 let line = ty.as_ref().and_then(|t| d.host().describe_source(n, t, cx));
+                let host = d.host().clone();
+                let own = host.source_editor(n, window, cx);
                 Section::new("Source")
                     .child(row("Name", div().text_sm().font_family(fonts::MONO).truncate().child(n.clone())))
                     .child(row(
@@ -686,6 +688,7 @@ impl Render for Inspector {
                             .text_color(color::text_muted())
                             .child("What the app feeds in when the pipeline runs."),
                     )
+                    .children(own)
                     .into_any_element()
             }
             [ItemId::Output(n)] => {
