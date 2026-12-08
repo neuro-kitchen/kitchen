@@ -21,7 +21,14 @@ pub fn shared_servers() -> Arc<Mutex<Servers>> {
 }
 
 /// Shows `editor` (Python) to ty as `root/<name>.py`, with `vocabulary`'s names besides ty's.
-pub fn attach(editor: &Entity<CodeView>, language: CodeLanguage, root: &Path, name: &str, vocabulary: Vocabulary, cx: &mut App) {
+pub fn attach(
+    editor: &Entity<CodeView>,
+    language: CodeLanguage,
+    root: &Path,
+    name: &str,
+    vocabulary: Vocabulary,
+    cx: &mut App,
+) {
     attach_with(editor, language, root, name, vocabulary, "", cx);
 }
 
@@ -36,6 +43,13 @@ pub fn attach_with(
     prelude: &str,
     cx: &mut App,
 ) {
+    // kitchen's own completions first (any language, with or without a server); ty, when it
+    // starts, joins them
+    let words = match language {
+        CodeLanguage::Python => Vocabulary::python().with(vocabulary.clone()),
+        _ => vocabulary.clone(),
+    };
+    complete::attach(editor, Rc::new(words), cx);
     if language != CodeLanguage::Python {
         return;
     }
@@ -84,10 +98,11 @@ fn connect(
     // Each edit reaches the server
     cx.subscribe(editor, move |_, e: &CodeChanged, cx| {
         let (c, u, t) = (client.clone(), uri.clone(), format!("{prelude}{}", e.0));
-        cx.background_executor().spawn(async move {
-            let _ = c.sync(&u, &t);
-        })
-        .detach();
+        cx.background_executor()
+            .spawn(async move {
+                let _ = c.sync(&u, &t);
+            })
+            .detach();
     })
     .detach();
 }
@@ -110,7 +125,7 @@ pub fn ty_missing() -> bool {
 /// A code area's line when ty is missing: what is off, and Install… (Programs › Language
 /// servers). `None` when ty is there or off.
 pub fn missing_row(id: &'static str) -> Option<gpui_kit::AnyElement> {
-    use gpui_kit::component::button::{Button, ButtonVariants as _};
+    use gpui_kit::component::button::Button;
     use gpui_kit::component::{Sizable as _, h_flex};
     use gpui_kit::{IntoElement as _, ParentElement as _, Styled as _, px};
     use kitchen_ui::theme::{self, color};
@@ -123,11 +138,13 @@ pub fn missing_row(id: &'static str) -> Option<gpui_kit::AnyElement> {
             .text_xs()
             .text_color(color::warning())
             .child("ty not found: completions and hover are off.")
-            .child(Button::new(id).xsmall().outline().label("Install…").tooltip("Programs › Language servers").on_click(
-                |_, window, cx| {
-                    window.dispatch_action(Box::new(kitchen_shell::RunCommand { id: "shell.programs".into() }), cx)
-                },
-            ))
+            .child(
+                Button::new(id).xsmall().outline().label("Install…").tooltip("Programs › Language servers").on_click(
+                    |_, window, cx| {
+                        window.dispatch_action(Box::new(kitchen_shell::RunCommand { id: "shell.programs".into() }), cx)
+                    },
+                ),
+            )
             .into_any_element()
     })
 }

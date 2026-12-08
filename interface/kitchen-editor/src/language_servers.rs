@@ -116,7 +116,8 @@ pub fn find(name: &str) -> Option<PathBuf> {
         return python_tools::find(t);
     }
     let exe = if cfg!(windows) { format!("{name}.exe") } else { name.to_string() };
-    let on_path = std::env::var_os("PATH").and_then(|p| std::env::split_paths(&p).map(|d| d.join(&exe)).find(|c| c.is_file()));
+    let on_path =
+        std::env::var_os("PATH").and_then(|p| std::env::split_paths(&p).map(|d| d.join(&exe)).find(|c| c.is_file()));
     on_path.or_else(|| {
         let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(PathBuf::from)?;
         [home.join(".cargo/bin").join(&exe), home.join(".local/bin").join(&exe)].into_iter().find(|c| c.is_file())
@@ -148,22 +149,41 @@ impl Health {
     }
 }
 
-/// `program --version`'s first line.
-fn version(program: &Path) -> Option<String> {
-    let out = std::process::Command::new(program).arg("--version").output().ok()?;
+/// `program --version`'s first line, or why it does not run (its first line of errors).
+fn version(program: &Path) -> Result<String, String> {
+    let out = std::process::Command::new(program).arg("--version").output().map_err(|e| e.to_string())?;
     let text = String::from_utf8_lossy(&out.stdout).lines().next().unwrap_or("").trim().to_string();
-    (out.status.success() && !text.is_empty()).then_some(text)
+    if out.status.success() && !text.is_empty() {
+        return Ok(text);
+    }
+    let err =
+        String::from_utf8_lossy(&out.stderr).lines().find(|l| !l.trim().is_empty()).unwrap_or("").trim().to_string();
+    Err(if err.is_empty() { format!("exited with {}", out.status) } else { err })
+}
+
+/// rustup's stand-in for a component that is not installed (`~/.cargo/bin/rust-analyzer` is a
+/// link to rustup until `rustup component add rust-analyzer`).
+fn rustup_without_component(error: &str) -> bool {
+    error.contains("Unknown binary") || error.contains("is not installed for the toolchain")
 }
 
 /// Checks `tool` (blocking, a few seconds at most: run it off the UI thread). A server is
 /// started in an empty folder and asked to initialize, then stopped.
 pub fn check(tool: &Tool) -> Health {
-    let found = find(tool.name);
-    let version = found.as_deref().and_then(version);
-    let answers = match (&found, tool.server_args) {
-        (Some(p), Some(args)) => Some(answers(tool.name, p, args)),
+    let mut found = find(tool.name);
+    let ran = found.as_deref().map(version);
+    if let Some(Err(e)) = &ran
+        && rustup_without_component(e)
+    {
+        // Not installed: rustup only stands in for it, so Install shows
+        found = None;
+    }
+    let answers = match (&found, &ran, tool.server_args) {
+        (Some(_), Some(Err(e)), _) => Some(Err(format!("does not run: {e}"))),
+        (Some(p), _, Some(args)) => Some(answers(tool.name, p, args)),
         _ => None,
     };
+    let version = ran.and_then(Result::ok);
     Health { found, version, answers }
 }
 
@@ -173,7 +193,9 @@ fn answers(name: &'static str, program: &Path, args: &'static [&'static str]) ->
     let (tx, rx) = std::sync::mpsc::channel();
     let program = program.to_path_buf();
     std::thread::spawn(move || {
-        let r = crate::lsp::LspClient::start(name, &program, args, &root).map(drop).map_err(|e| format!("did not start: {e}"));
+        let r = crate::lsp::LspClient::start(name, &program, args, &root)
+            .map(drop)
+            .map_err(|e| format!("did not start: {e}"));
         let _ = tx.send(r);
     });
     rx.recv_timeout(Duration::from_secs(10)).unwrap_or_else(|_| Err("started but did not answer in 10 s".into()))
@@ -225,10 +247,20 @@ mod tests {
         });
         let py = language_of("py").unwrap();
         assert_eq!(py.tools.iter().map(|t| t.name).collect::<Vec<_>>(), ["ty", "ruff", "pyright"]);
-        assert_eq!(language_of("rs").unwrap().tools[0].install.command().unwrap(), "rustup component add rust-analyzer");
+        assert_eq!(
+            language_of("rs").unwrap().tools[0].install.command().unwrap(),
+            "rustup component add rust-analyzer"
+        );
         assert_eq!(Install::Uv("ty").command().unwrap(), "uv tool install ty");
         let h = Health { found: None, version: None, answers: None };
         assert_eq!(h.summary(), "✗ not found");
         assert!(!h.ok());
+    }
+
+    #[test]
+    fn rustup_standing_in_for_a_missing_component_is_not_found() {
+        let e = "error: Unknown binary 'rust-analyzer' in official toolchain 'stable-x86_64-unknown-linux-gnu'.";
+        assert!(rustup_without_component(e));
+        assert!(!rustup_without_component("error: could not read the config"));
     }
 }

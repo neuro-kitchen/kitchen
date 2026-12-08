@@ -6,6 +6,7 @@
 //! answers ([`TableCodeHost`], [`TableCodeEvent`]).
 
 mod language;
+mod vocabulary;
 
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -108,7 +109,13 @@ impl TableCode {
     }
 
     /// The app's own example for `language` (its column names), shown instead of kitchen's.
-    pub fn example(mut self, language: TableLanguage, text: impl Into<String>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn example(
+        mut self,
+        language: TableLanguage,
+        text: impl Into<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         self.examples.push((language, text.into()));
         if language == self.language {
             let text = self.example_for(language);
@@ -128,7 +135,8 @@ impl TableCode {
     fn editor(language: TableLanguage, text: &str, dir: &Path, window: &mut Window, cx: &mut App) -> Entity<CodeView> {
         let shown = language.code_language();
         let editor = cx.new(|cx| CodeView::new(shown, text, window, cx).editable(true));
-        crate::inline_lsp::attach_with(&editor, shown, dir, "table_steps", Default::default(), language.prelude(), cx);
+        let names = vocabulary::vocabulary(language);
+        crate::inline_lsp::attach_with(&editor, shown, dir, "table_steps", names, language.prelude(), cx);
         editor
     }
 
@@ -188,7 +196,9 @@ impl TableCode {
                         cx.emit(TableCodeEvent::Ran { step, table: Arc::new(table) });
                         cx.emit(TableCodeEvent::Status(format!("Step {step}: {rows} rows")));
                     }
-                    Err(e) => me.said = Some((true, if printed.trim().is_empty() { e } else { format!("{printed}{e}") })),
+                    Err(e) => {
+                        me.said = Some((true, if printed.trim().is_empty() { e } else { format!("{printed}{e}") }))
+                    }
                 }
                 cx.notify();
             });
@@ -218,7 +228,13 @@ impl TableCode {
 }
 
 /// A step's answer, and what it printed. Blocking.
-fn run_step(language: TableLanguage, code: &str, rows: Rows, console: &Mutex<Console>, columns: &Path) -> (Result<Table, String>, String) {
+fn run_step(
+    language: TableLanguage,
+    code: &str,
+    rows: Rows,
+    console: &Mutex<Console>,
+    columns: &Path,
+) -> (Result<Table, String>, String) {
     let input = match rows() {
         Ok(t) => t,
         Err(e) => return (Err(e), String::new()),
@@ -292,7 +308,12 @@ impl Render for TableCode {
                     .on_click(cx.listener(|me, _, _, cx| me.run(cx))),
             )
             .when(running, |d| {
-                d.child(Button::new("table-code-stop").xsmall().label("Stop").on_click(cx.listener(|me, _, _, _| me.stop())))
+                d.child(
+                    Button::new("table-code-stop")
+                        .xsmall()
+                        .label("Stop")
+                        .on_click(cx.listener(|me, _, _, _| me.stop())),
+                )
             })
             .child(Button::new("table-code-example").ghost().xsmall().label("Example").on_click(cx.listener(
                 |me, _, window, cx| {
@@ -323,7 +344,9 @@ impl Render for TableCode {
                 }
             }))
             .child(bar)
-            .when(language == TableLanguage::Python, |d| d.children(crate::inline_lsp::missing_row("table-code-install-ty")))
+            .when(language == TableLanguage::Python, |d| {
+                d.children(crate::inline_lsp::missing_row("table-code-install-ty"))
+            })
             .children(self.said.clone().map(|(failed, text)| {
                 div()
                     .id("table-code-said")

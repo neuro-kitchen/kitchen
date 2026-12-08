@@ -10,9 +10,9 @@ use std::rc::Rc;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::{Sizable as _, h_flex};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::v_flex;
+use gpui_kit::component::{Sizable as _, h_flex};
 use gpui_kit::{
     AnyElement, App, IntoElement, ParentElement as _, PathPromptOptions, SharedString, Styled as _, div, px,
 };
@@ -106,7 +106,7 @@ fn tool_row(
     _cx: &mut App,
 ) -> AnyElement {
     let choice = tools.choice(tool).clone();
-    let items: Vec<SharedString> = vec!["Found".into(), "Another path…".into(), "Off".into()];
+    let items: Vec<SharedString> = vec!["Look for it".into(), "Another path…".into(), "Off".into()];
     let selected = match choice {
         Choice::Found => 0,
         Choice::Path(_) => 1,
@@ -227,13 +227,14 @@ fn environment(state: &Rc<RefCell<State>>, tools: &PythonTools) -> AnyElement {
         Some(folder) => {
             let attached = python_env::attached(&folder);
             let (st, f) = (state.clone(), folder.clone());
-            let attach = Button::new("python-env-attach").outline().xsmall().label("Attach…").on_click(move |_, _, cx| {
-                let (st, f) = (st.clone(), f.clone());
-                pick_folder("The project's Python environment (a venv folder)", cx, move |path, cx| {
-                    st.borrow_mut().note = python_env::attach(&f, Some(&path)).err();
-                    cx.refresh_windows();
+            let attach =
+                Button::new("python-env-attach").outline().xsmall().label("Attach…").on_click(move |_, _, cx| {
+                    let (st, f) = (st.clone(), f.clone());
+                    pick_folder("The project's Python environment (a venv folder)", cx, move |path, cx| {
+                        st.borrow_mut().note = python_env::attach(&f, Some(&path)).err();
+                        cx.refresh_windows();
+                    });
                 });
-            });
             let (st, f) = (state.clone(), folder.clone());
             let detach = Button::new("python-env-detach").ghost().xsmall().label("Detach").on_click(move |_, _, cx| {
                 st.borrow_mut().note = python_env::attach(&f, None).err();
