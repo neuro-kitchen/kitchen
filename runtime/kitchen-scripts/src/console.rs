@@ -3,7 +3,8 @@
 //! - **Python**: one process kept alive (`kitchen_console.py`), so what a cell makes stays. A column
 //!   is mapped from its file when first used: read-only, not copied.
 //! - **Rust**: a cell is a program compiled with `rustc` (once per text). The tables it names are
-//!   mapped from the same files; what it makes is not kept.
+//!   mapped from the same files; what it makes is not kept, but `send(&table, "name")` hands a table
+//!   to the app, as in Python.
 //!
 //! The app gives the tables ([`Variables`]) and writes a column's file when a cell first asks for it.
 
@@ -385,19 +386,31 @@ impl Console {
         let inputs = cells.join(format!("{key}.inputs"));
         std::fs::write(&inputs, list).map_err(|e| e.to_string())?;
         let mut program = Command::new(&exe);
-        program.arg(&inputs).current_dir(&self.folder);
+        program.arg(&inputs).arg(&self.dir).current_dir(&self.folder);
         let Some(Output { status, stdout, stderr }) = self.rust_child.output(&mut program)? else {
             return Ok(CellOutput::failed("Stopped"));
         };
         let errors = String::from_utf8_lossy(&stderr).trim().to_string();
-        let mut text = String::from_utf8_lossy(&stdout).into_owned();
+        let (mut text, sent) = sent_lines(&String::from_utf8_lossy(&stdout));
         if status.success() && !errors.is_empty() {
             text.push_str(&errors);
             text.push('\n');
         }
         let error = (!status.success()).then(|| if errors.is_empty() { status.to_string() } else { errors });
-        Ok(CellOutput { ok: status.success(), text, error, made: None, sent: Vec::new() })
+        Ok(CellOutput { ok: status.success(), text, error, made: None, sent })
     }
+}
+
+/// What a Rust cell printed, without the lines `send` wrote; and the tables they name.
+fn sent_lines(stdout: &str) -> (String, Vec<Sent>) {
+    let (mut text, mut sent) = (String::new(), Vec::new());
+    for line in stdout.split_inclusive('\n') {
+        match line.trim_end().strip_prefix("\u{1e}kitchen-sent\t").and_then(|l| l.split_once('\t')) {
+            Some((name, file)) => sent.push(Sent { name: name.to_string(), file: file.into() }),
+            None => text.push_str(line),
+        }
+    }
+    (text, sent)
 }
 
 impl Drop for Console {
@@ -452,6 +465,16 @@ fn load(name: &str) -> Table {
         Ok(mut t) => t.remove(name).unwrap_or_default(),
         Err(e) => panic!("{e}"),
     }
+}
+
+/// Hands `table` to the app under `name`, as Python's `send` (a CSV file in the Console's folder).
+fn send(table: &Table, name: &str) -> Result<(), String> {
+    let dir = std::env::args().nth(2).ok_or("no folder to send to")?;
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+    let path = std::path::Path::new(&dir).join(format!("sent-{nanos}.csv"));
+    write_table(&path, table)?;
+    println!("\u{1e}kitchen-sent\t{}\t{}", name.replace(['\t', '\n', '\r'], " "), path.display());
+    Ok(())
 }
 
 impl std::fmt::Display for Table {
@@ -641,6 +664,9 @@ mod tests {
             &vars,
         );
         assert_eq!((out.ok, out.text.trim()), (true, "true 2"), "{out:?}");
+        let out = c.run(Language::Rust, "println!(\"a\");\nsend(sepal, \"back\")?;", &vars);
+        assert_eq!((out.text.trim(), out.sent.len()), ("a", 1), "{out:?}");
+        assert!(std::fs::read_to_string(&out.sent[0].file).unwrap().contains("bc"));
         let bad = c.run(Language::Rust, "let a = 1;\nlet b: i32 = \"x\";", &vars);
         assert!(bad.error.unwrap().contains("line 2"));
         drop(c);

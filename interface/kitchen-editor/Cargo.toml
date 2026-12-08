@@ -10,6 +10,12 @@ repository = "https://github.com/neuro-kitchen/kitchen"
 publish.workspace = true
 readme = "README.md"
 
+[features]
+default = []
+# SQL steps in Code on the table (kitchen-dataframe's SQL Step, DataFusion). Off by default: a small
+# binary is a rule; an app turns it on for its computer build
+sql = ["kitchen-dataframe/sql"]
+
 [dependencies]
 # Running scripts is the runtime's
 kitchen-scripts.workspace = true

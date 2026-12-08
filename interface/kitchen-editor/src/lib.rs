@@ -12,6 +12,7 @@
 //! - [`complete`]: completions and hover help from the app's [`Vocabulary`] and the script's own
 //!   names.
 //! - [`console`]: the Console: cells tried on the app's tables, and the variables.
+//! - [`table_code`]: code on the table shown: Python, Rust or SQL steps, kept and exported.
 //! - [`external`]: the script in an external editor (VS Code, Zed, PyCharm…), and the file
 //!   followed while it is edited there.
 //! - [`keys`]: the workspace's own keys (`[code]` in `keybindings.toml`), bound only over it.
@@ -43,6 +44,8 @@ pub mod store;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod stubs;
 #[cfg(not(target_arch = "wasm32"))]
+pub mod table_code;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod table_variables;
 pub mod workspace;
 
@@ -56,6 +59,8 @@ pub use kitchen_scripts::{ColumnFile, Sent, Variable, Variables};
 pub use run::{AsyncRunner, RunOutput, Runner, default_runner, script_errors};
 pub use script::Script;
 pub use store::{FileStore, MemoryStore, ScriptStore};
+#[cfg(not(target_arch = "wasm32"))]
+pub use table_code::{TableCode, TableCodeEvent, TableCodeHost, TableLanguage, TableStep};
 #[cfg(not(target_arch = "wasm32"))]
 pub use table_variables::{TableVariables, TablesHost};
 pub use workspace::{CodeEvent, CodeWorkspace, ContextFn, NodeSpec};
