@@ -31,7 +31,7 @@ pub mod activity;
 pub mod changes;
 pub mod command;
 /// Jobs, environments and people: kitchen-services', drawn by the frame and its Settings.
-pub use kitchen_services::{env, jobs, people, project};
+pub use kitchen_services::{env, jobs, people, project, python_env};
 /// The view container, now kitchen-views' (re-exported: apps keep `kitchen_shell::container`).
 pub use kitchen_views::container;
 pub mod frame;

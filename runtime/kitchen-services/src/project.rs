@@ -202,9 +202,29 @@ pub struct ProjectFile {
     /// The people who work on it.
     #[serde(default)]
     pub people: Vec<String>,
+    /// The Python environment attached to it (a venv folder, relative to the project or
+    /// absolute; `crate::python_env`). None: its `.venv`, else the app's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub python: Option<PathBuf>,
 }
 
 impl ProjectFile {
+    /// A new project file for `layout`'s folder, named after it (`made_by`: `dspk 0.0.15`).
+    pub fn named(layout: &ProjectLayout, made_by: &str) -> ProjectFile {
+        ProjectFile {
+            kitchen_project: 1,
+            name: layout.root.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
+            created_unix: web_time::SystemTime::now()
+                .duration_since(web_time::UNIX_EPOCH)
+                .map(|d| d.as_secs())
+                .unwrap_or(0),
+            made_by: made_by.to_string(),
+            data: Vec::new(),
+            people: Vec::new(),
+            python: None,
+        }
+    }
+
     /// Reads `project.json` of `layout`.
     pub fn read(layout: &ProjectLayout) -> Option<ProjectFile> {
         serde_json::from_str(&std::fs::read_to_string(layout.project_file()).ok()?).ok()
@@ -219,17 +239,7 @@ impl ProjectFile {
     /// The project file of `layout` with `data` among its files (made when there is none,
     /// named after the folder; `made_by`: `dspk 0.0.15`). Written when it changed.
     pub fn record_data(layout: &ProjectLayout, data: DataFile, made_by: &str) -> std::io::Result<ProjectFile> {
-        let mut p = ProjectFile::read(layout).unwrap_or_else(|| ProjectFile {
-            kitchen_project: 1,
-            name: layout.root.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
-            created_unix: web_time::SystemTime::now()
-                .duration_since(web_time::UNIX_EPOCH)
-                .map(|d| d.as_secs())
-                .unwrap_or(0),
-            made_by: made_by.to_string(),
-            data: Vec::new(),
-            people: Vec::new(),
-        });
+        let mut p = ProjectFile::read(layout).unwrap_or_else(|| ProjectFile::named(layout, made_by));
         let rel = DataFile {
             path: data.path.strip_prefix(&layout.root).map(Path::to_path_buf).unwrap_or(data.path.clone()),
             ..data

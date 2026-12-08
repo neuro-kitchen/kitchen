@@ -93,6 +93,9 @@ pub struct PythonTools {
     /// The editor talks to ruff's language server (lint problems, fixes) rather than running
     /// `ruff check` after a save.
     pub ruff_server: bool,
+    /// The Python environment (a venv folder) for projects that have none of their own
+    /// (`crate::python_env`).
+    pub python_env: Option<PathBuf>,
 }
 
 impl Default for PythonTools {
@@ -104,6 +107,7 @@ impl Default for PythonTools {
             format_on_save: true,
             ty_server: true,
             ruff_server: false,
+            python_env: None,
         }
     }
 }

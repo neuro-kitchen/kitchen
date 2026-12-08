@@ -29,7 +29,7 @@ use kitchen_engine::op::{Call, Language, OpSpec, Operation};
 /// The programs scripts need.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Tools {
-    /// Python (a project's `.venv/bin/python`, else `python3`).
+    /// Python (the project's environment, else `python3`).
     pub python: PathBuf,
     /// `rustc`, for Rust scripts.
     pub rustc: PathBuf,
@@ -46,12 +46,12 @@ impl Tools {
         Self { python, rustc }
     }
 
-    /// The Python of a project's `.venv` when there is one, else [`Tools::detect`]'s. With uv on
+    /// The project's Python environment ([`kitchen_services::python_env`]: attached, its `.venv`,
+    /// the active one, Settings'), else [`Tools::detect`]'s. With uv on
     /// (Settings › Python tools) and a `pyproject.toml` in `dir`, the environment is synced first
     /// (`uv sync`, as `uv run` does), so scripts run with the packages the project names.
     pub fn for_project(dir: &Path) -> Self {
         let mut t = Self::detect();
-        let venv = if cfg!(windows) { dir.join(".venv/Scripts/python.exe") } else { dir.join(".venv/bin/python") };
         // Once per project and process; a failed sync leaves the environment as it was (its error
         // shows when a script needs a package)
         static SYNCED: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
@@ -64,8 +64,8 @@ impl Tools {
                 let _ = kitchen_services::env::sync_python(dir, "scripts", &[]);
             }
         }
-        if venv.is_file() {
-            t.python = venv;
+        if let Some(env) = kitchen_services::python_env::for_project(Some(dir)) {
+            t.python = env.python;
         }
         t
     }
