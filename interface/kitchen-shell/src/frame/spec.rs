@@ -110,6 +110,9 @@ pub struct WorkspaceSpec {
     pub hint: SharedString,
     /// Its menu row.
     pub menus: Vec<MenuSpec>,
+    /// The workspace's own controls in the menu row, after its menus (a mode switch, what it
+    /// shows); it fills the rest of the row.
+    pub bar: Option<AnyView>,
     /// What it shows.
     pub view: AnyView,
     /// A count shown on its switcher button when above zero (changed lines, unread messages).
@@ -136,6 +139,7 @@ impl WorkspaceSpec {
             icon,
             hint: SharedString::default(),
             menus: Vec::new(),
+            bar: None,
             view: view.into(),
             badge: None,
             placement: Placement::View,
@@ -189,6 +193,12 @@ impl WorkspaceSpec {
     /// Sets its menu row.
     pub fn menus(mut self, menus: Vec<MenuSpec>) -> Self {
         self.menus = menus;
+        self
+    }
+
+    /// Puts `view` in the menu row, after the menus.
+    pub fn bar(mut self, view: impl Into<AnyView>) -> Self {
+        self.bar = Some(view.into());
         self
     }
 

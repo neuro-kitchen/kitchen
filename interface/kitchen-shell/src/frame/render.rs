@@ -233,9 +233,29 @@ impl Shell {
             .border_color(color::border())
             // Narrow: the menus scroll sideways rather than wrap
             .when(fit.folded(), |d| d.overflow_x_scroll())
+            // Where you are: the workspace's icon and name (only the icon when narrow)
+            .child(
+                h_flex()
+                    .id("menu-row-title")
+                    .flex_none()
+                    .gap(px(theme::XS))
+                    .px(px(theme::XS))
+                    .mr(px(theme::XS))
+                    .items_center()
+                    .text_xs()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(color::text_muted())
+                    .child(Icon::new(w.icon.clone()).small())
+                    .when(!fit.folded(), |d| d.child(w.title.to_uppercase())),
+            )
             .children(
                 w.menus.iter().enumerate().map(|(i, m)| self.registry.menu_button(format!("menu-{}-{i}", w.id), m)),
             )
+            // The workspace's own controls, after a divider
+            .when_some(w.bar.clone(), |d, bar| {
+                d.child(div().flex_none().w(px(1.)).h(px(MENU_ROW_H / 2.0)).mx(px(theme::XS)).bg(color::border()))
+                    .child(div().flex_1().min_w_0().h_full().child(bar))
+            })
     }
 
     fn status_bar(&self, rounded: bool, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
