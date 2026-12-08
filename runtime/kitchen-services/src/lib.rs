@@ -18,4 +18,5 @@ pub mod changes;
 pub mod env;
 pub mod jobs;
 pub mod people;
+pub mod project;
 pub mod python_tools;
