@@ -3,7 +3,6 @@
 
 use gpui_kit::SharedString;
 
-use crate::compute::{ColumnSummary, Shape};
 use crate::options::TableSpec;
 
 /// One column's values, one per row (`None`: missing).
@@ -127,28 +126,6 @@ impl TableData {
             })
             .collect();
         Self::new(name, columns)
-    }
-
-    /// Summaries computed by [`kitchen_dataframe`], for [`TableView::set_summaries`](crate::TableView::set_summaries).
-    pub fn summaries_of(summaries: Vec<kitchen_dataframe::ColumnSummary>) -> Vec<ColumnSummary> {
-        use kitchen_dataframe::ColumnShape;
-        summaries
-            .into_iter()
-            .map(|s| ColumnSummary {
-                rows: s.rows,
-                missing: s.missing,
-                unique: s.unique,
-                shape: match s.shape {
-                    ColumnShape::Histogram { min, max, counts } => Shape::Histogram { min, max, counts },
-                    ColumnShape::Top { values, other, others } => Shape::Top {
-                        values: values.into_iter().map(|(v, n)| (SharedString::from(v), n)).collect(),
-                        other,
-                        others,
-                    },
-                    ColumnShape::Distinct => Shape::Distinct,
-                },
-            })
-            .collect()
     }
 
     /// The widget's summary settings as [`kitchen_dataframe::SummarySpec`].

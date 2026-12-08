@@ -9,7 +9,7 @@ use gpui_kit::{
 use kitchen_ui::theme::{self, color, fonts};
 
 use crate::TableView;
-use crate::compute::{ColumnSummary, Shape, share};
+use crate::compute::{ColumnShape, ColumnSummary, share};
 use crate::data::Column;
 
 impl TableView {
@@ -83,7 +83,7 @@ impl TableView {
             .child(kv("Unique", format!("{} · {}", s.unique, share(s.unique, s.rows)), false));
         let data = Self::data_color();
         let shape: AnyElement = match &s.shape {
-            Shape::Histogram { min, max, counts } => {
+            ColumnShape::Histogram { min, max, counts } => {
                 let top = counts.iter().copied().max().unwrap_or(0).max(1) as f32;
                 let unit = c.unit.as_ref().map(|u| format!(" {u}")).unwrap_or_default();
                 v_flex()
@@ -116,7 +116,7 @@ impl TableView {
                     )
                     .into_any_element()
             }
-            Shape::Distinct => h_flex()
+            ColumnShape::Distinct => h_flex()
                 .flex_1()
                 .justify_center()
                 .items_center()
@@ -131,7 +131,7 @@ impl TableView {
                 )
                 .child(div().text_color(color::text_muted()).child("distinct"))
                 .into_any_element(),
-            Shape::Top { values, other, others } => {
+            ColumnShape::Top { values, other, others } => {
                 let most = values.first().map(|v| v.1).unwrap_or(1).max(1) as f32;
                 let line = |label: SharedString, n: usize, frac: f32| {
                     div()
@@ -168,7 +168,7 @@ impl TableView {
                     .flex_1()
                     .min_h_0()
                     .gap(px(2.))
-                    .children(values.iter().map(|(v, n)| line(v.clone(), *n, *n as f32 / most)))
+                    .children(values.iter().map(|(v, n)| line(SharedString::from(v.clone()), *n, *n as f32 / most)))
                     .when(*other > 0, |d| {
                         d.child(line(format!("Other ({others})").into(), *other, *other as f32 / s.rows.max(1) as f32))
                     })

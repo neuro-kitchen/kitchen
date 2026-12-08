@@ -73,11 +73,14 @@ mod view;
 
 pub use self::parquet::Compression;
 pub use engine::{ArrowEngine, Engine, default_engine, engines};
-pub use order::{Only, order, rows_in_order};
+pub use order::{Only, distinct_text, order, rows_in_order, sort_by_numbers, sort_by_text};
 #[cfg(all(feature = "polars", not(target_arch = "wasm32")))]
 pub use polars_engine::{from_polars, series_from_arrow, series_to_arrow, to_polars};
 pub use step::{Aggregate, ArithOp, FilterCmp, Reduce, Step};
-pub use summary::{ColumnShape, ColumnSummary, NumberStats, SummarySpec, describe_numbers, describe_text, histogram};
+pub use summary::{
+    ColumnShape, ColumnSummary, NumberStats, SummarySpec, describe_numbers, describe_text, histogram, summarize_numbers,
+    summarize_text,
+};
 pub use table::{ColumnData, ColumnMeta, Group, META_LABEL, META_ROLE, META_UNIT, Role, SortKey, Stats, Table};
 pub use view::{TableView, cell, parse_csv, parse_filters, short_num, split_csv};
 

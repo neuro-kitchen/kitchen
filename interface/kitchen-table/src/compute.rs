@@ -1,55 +1,26 @@
-//! Off-UI-thread table computations: summaries (reusing [`kitchen_dataframe::histogram`]),
-//! sorting, filtering, selection clicks, and bar geometry.
+//! Off-UI-thread table computations. Summaries, sorts and a column's distinct values are
+//! kitchen-dataframe's (one copy for every table); here: the threads they run on, selection
+//! clicks and bar geometry.
 
 use std::collections::BTreeSet;
 
 use gpui_kit::SharedString;
 
+pub use kitchen_dataframe::{ColumnShape, ColumnSummary};
+
 use crate::data::{BarRange, Column, TableData, Values};
 use crate::options::{Selection, TableSpec};
-
-/// What a column's summary draws.
-#[derive(Debug, Clone, PartialEq)]
-pub enum Shape {
-    /// Numbers: counts in equal bins from `min` to `max` (empty: no values).
-    #[allow(missing_docs)]
-    Histogram { min: f64, max: f64, counts: Vec<usize> },
-    /// Text with few values: the most common with their counts; `other` rows hold `others` more.
-    #[allow(missing_docs)]
-    Top { values: Vec<(SharedString, usize)>, other: usize, others: usize },
-    /// Text with many values: only their count is shown (the summary's `unique`).
-    Distinct,
-}
-
-/// A column's summary.
-#[derive(Debug, Clone, PartialEq)]
-pub struct ColumnSummary {
-    /// Rows in the column.
-    pub rows: usize,
-    /// Missing values (and non-finite numbers).
-    pub missing: usize,
-    /// Distinct values.
-    pub unique: usize,
-    /// What it draws.
-    pub shape: Shape,
-}
 
 /// Where a table's summaries are computed: on the CPU here by default ([`CpuSummarizer`]), or
 /// by a backend the app plugs in ([`TableView::with_summarizer`](crate::TableView::with_summarizer)).
 pub trait Summarizer: Send + Sync {
-    /// The minimum, the maximum and the counts in `bins` equal bins of a number column's finite
-    /// values (`None` when it has none).
-    fn histogram(&self, values: &[Option<f64>], bins: usize) -> Option<(f64, f64, Vec<usize>)> {
-        cpu_histogram(values, bins)
-    }
-
     /// Every column's summary (the columns split over the threads there are).
     fn summarize(&self, data: &TableData, spec: &TableSpec) -> Vec<ColumnSummary> {
-        kitchen_threads::map(&data.columns, |c| summarize_column(self, &c.values, spec))
+        kitchen_threads::map(&data.columns, |c| summarize_column(c, spec))
     }
 }
 
-/// Summaries on the CPU, in this thread.
+/// Summaries on the CPU.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct CpuSummarizer;
 
@@ -60,57 +31,24 @@ pub fn summarize(data: &TableData, spec: &TableSpec) -> Vec<ColumnSummary> {
     CpuSummarizer.summarize(data, spec)
 }
 
-/// The CPU histogram [`Summarizer::histogram`] defaults to (delegates to [`kitchen_dataframe::histogram`]).
-pub fn cpu_histogram(values: &[Option<f64>], bins: usize) -> Option<(f64, f64, Vec<usize>)> {
-    kitchen_dataframe::histogram(values, bins)
-}
-
-/// A column's summary (kitchen-dataframe's single-read summaries; `by` is the backend asked).
-pub fn summarize_column<S: Summarizer + ?Sized>(_by: &S, values: &Values, spec: &TableSpec) -> ColumnSummary {
-    match values {
-        Values::Number(v) => number_summary(kitchen_dataframe::describe_numbers(v.iter().copied(), spec.bins)),
-        Values::Text(v) => text_summary(v.iter().map(|t| t.as_deref()), spec),
+/// A column's summary (kitchen-dataframe's, each value read once).
+pub fn summarize_column(c: &Column, spec: &TableSpec) -> ColumnSummary {
+    let df = TableData::summary_spec(spec);
+    match &c.values {
+        Values::Number(v) => kitchen_dataframe::summarize_numbers(&c.name, v.iter().copied(), &df),
+        Values::Text(v) => kitchen_dataframe::summarize_text(&c.name, v.iter().map(|t| t.as_deref()), &df),
     }
-}
-
-/// A number column's summary from kitchen-dataframe's statistics.
-pub(crate) fn number_summary(n: kitchen_dataframe::NumberStats) -> ColumnSummary {
-    let (min, max, counts) = n.histogram.unwrap_or((0., 0., Vec::new()));
-    ColumnSummary { rows: n.rows, missing: n.missing, unique: n.unique, shape: Shape::Histogram { min, max, counts } }
-}
-
-/// A text column's summary (its most common values, or only their count).
-pub(crate) fn text_summary<'a>(values: impl Iterator<Item = Option<&'a str>>, spec: &TableSpec) -> ColumnSummary {
-    let df = kitchen_dataframe::SummarySpec { bins: spec.bins, top_values: spec.top_values, many_unique: spec.many_unique };
-    let (rows, missing, unique, shape) = kitchen_dataframe::describe_text(values, &df);
-    let shape = match shape {
-        kitchen_dataframe::ColumnShape::Top { values, other, others } => {
-            Shape::Top { values: values.into_iter().map(|(s, n)| (SharedString::from(s), n)).collect(), other, others }
-        }
-        _ => Shape::Distinct,
-    };
-    ColumnSummary { rows, missing, unique, shape }
 }
 
 /// The rows in order of column `col` (missing values last, ties in table order).
 pub fn sort_order(data: &TableData, col: usize, ascending: bool) -> Vec<usize> {
-    let n = data.rows();
-    let mut order: Vec<usize> = (0..n).collect();
-    let Some(c) = data.columns.get(col) else { return order };
-    let flip = |o: std::cmp::Ordering| if ascending { o } else { o.reverse() };
-    match &c.values {
-        Values::Number(v) => order.sort_by(|&a, &b| match (v.get(a).copied().flatten(), v.get(b).copied().flatten()) {
-            (Some(x), Some(y)) => flip(x.total_cmp(&y)),
-            (Some(_), None) => std::cmp::Ordering::Less,
-            (None, Some(_)) => std::cmp::Ordering::Greater,
-            (None, None) => std::cmp::Ordering::Equal,
-        }),
-        Values::Text(v) => order.sort_by(|&a, &b| match (v.get(a).cloned().flatten(), v.get(b).cloned().flatten()) {
-            (Some(x), Some(y)) => flip(x.cmp(&y)),
-            (Some(_), None) => std::cmp::Ordering::Less,
-            (None, Some(_)) => std::cmp::Ordering::Greater,
-            (None, None) => std::cmp::Ordering::Equal,
-        }),
+    let mut order: Vec<usize> = (0..data.rows()).collect();
+    match data.columns.get(col).map(|c| &c.values) {
+        Some(Values::Number(v)) => kitchen_dataframe::sort_by_numbers(&mut order, |r| v.get(r).copied().flatten(), !ascending),
+        Some(Values::Text(v)) => {
+            kitchen_dataframe::sort_by_text(&mut order, |r| v.get(r).and_then(|t| t.as_deref()), !ascending)
+        }
+        None => {}
     }
     order
 }
@@ -137,7 +75,10 @@ pub fn view_order(data: &TableData, sort: Option<(usize, bool)>, only: Option<(u
 /// The distinct values of text column `col`, sorted (the toolbar's menu).
 pub fn distinct_text(data: &TableData, col: usize) -> Vec<SharedString> {
     match data.columns.get(col).map(|c| &c.values) {
-        Some(Values::Text(t)) => t.iter().flatten().cloned().collect::<BTreeSet<SharedString>>().into_iter().collect(),
+        Some(Values::Text(t)) => kitchen_dataframe::distinct_text(t.iter().map(|x| x.as_deref()))
+            .into_iter()
+            .map(SharedString::from)
+            .collect(),
         _ => Vec::new(),
     }
 }

@@ -26,7 +26,7 @@ fn a_dataframe_becomes_plain_columns_and_matching_summaries() {
     assert_eq!(d.rows(), 2);
     let spec = TableSpec::default();
     let theirs = t.summary(&TableData::summary_spec(&spec)).unwrap();
-    assert_eq!(TableData::summaries_of(theirs), summarize(&d, &spec));
+    assert_eq!(theirs, summarize(&d, &spec));
     assert_eq!(d.columns[0].values, Values::Text(vec![Some("good".into()), None]));
     assert_eq!(d.columns[1].values, Values::Number(vec![Some(4.0), None]));
     assert_eq!(d.columns[1].unit.as_ref().map(|u| u.as_ref()), Some("Hz"));
@@ -134,7 +134,7 @@ fn bars_summaries_sorting_and_spec_round_trip() {
     let spec = TableSpec { bins: 3, top_values: 2, ..TableSpec::default() };
     let s = summarize(&iris_like(), &spec);
     assert_eq!((s[0].rows, s[0].missing, s[0].unique), (5, 1, 3));
-    assert_eq!(s[0].shape, Shape::Histogram { min: 1., max: 4., counts: vec![1, 1, 2] });
+    assert_eq!(s[0].shape, ColumnShape::Histogram { min: 1., max: 4., counts: vec![1, 1, 2] });
     assert_eq!(sort_order(&iris_like(), 0, true), vec![0, 1, 3, 4, 2]);
     assert_eq!(sort_order(&iris_like(), 0, false), vec![3, 4, 1, 0, 2]);
     assert_eq!(share(1, 1000), "<1%");
@@ -197,5 +197,5 @@ fn a_dataframe_source_summarises_its_base_rows() {
     eprintln!("200k rows summarised in {:?}", started.elapsed());
     assert_eq!((s[0].rows, s[0].missing, s[0].unique), (n / 2, 0, 500));
     assert_eq!((s[1].rows, s[1].unique), (n / 2, 1));
-    assert!(matches!(&s[1].shape, Shape::Top { values, .. } if values[0].0.as_ref() == "Tumor"));
+    assert!(matches!(&s[1].shape, ColumnShape::Top { values, .. } if values[0].0 == "Tumor"));
 }

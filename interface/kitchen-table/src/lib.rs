@@ -28,8 +28,8 @@ mod tests;
 
 pub use colors::{CellStyle, RowColorizer, RowStyle};
 pub use compute::{
-    ColumnSummary, CpuSummarizer, Shape, Summarizer, click_selection, cpu_histogram, distinct_text, sort_order,
-    summarize, summarize_column, view_order,
+    ColumnShape, ColumnSummary, CpuSummarizer, Summarizer, click_selection, distinct_text, sort_order, summarize,
+    summarize_column, view_order,
 };
 pub use data::{BarRange, Column, TableData, Values};
 pub use options::{

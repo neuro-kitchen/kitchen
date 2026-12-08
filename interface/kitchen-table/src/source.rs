@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 use gpui_kit::SharedString;
 use kitchen_dataframe::TableView as DataFrameView;
 
-use crate::compute::{ColumnSummary, number_summary, text_summary};
+use crate::compute::ColumnSummary;
 use crate::data::{Column, TableData};
 use crate::options::TableSpec;
 
@@ -98,22 +98,7 @@ impl DataFrameRows {
             None => self.base.as_ref().clone(),
         };
         if let Some((c, ascending)) = view.sort {
-            if m.numeric[c] {
-                order.sort_by(|&a, &b| match (m.num[c][a], m.num[c][b]) {
-                    (Some(x), Some(y)) => {
-                        let o = x.partial_cmp(&y).unwrap_or(std::cmp::Ordering::Equal);
-                        if ascending { o } else { o.reverse() }
-                    }
-                    (Some(_), None) => std::cmp::Ordering::Less,
-                    (None, Some(_)) => std::cmp::Ordering::Greater,
-                    (None, None) => std::cmp::Ordering::Equal,
-                });
-            } else {
-                order.sort_by(|&a, &b| {
-                    let o = m.text[c][a].cmp(&m.text[c][b]);
-                    if ascending { o } else { o.reverse() }
-                });
-            }
+            m.sort(&mut order, c, !ascending);
         }
         let order = Arc::new(order);
         *last = Some((view.clone(), order.clone()));
@@ -154,11 +139,14 @@ impl RowSource for DataFrameRows {
         let m = &self.model;
         let base = &self.base;
         let columns: Vec<usize> = (0..m.names.len()).collect();
+        let df = TableData::summary_spec(spec);
         Some(kitchen_threads::map(&columns, |&c| {
+            let name = &m.names[c];
             if m.numeric[c] {
-                number_summary(kitchen_dataframe::describe_numbers(base.iter().map(|&r| m.num[c][r]), spec.bins))
+                kitchen_dataframe::summarize_numbers(name, base.iter().map(|&r| m.num[c][r]), &df)
             } else {
-                text_summary(base.iter().map(|&r| Some(m.text[c][r].as_str()).filter(|t| !t.is_empty())), spec)
+                let text = base.iter().map(|&r| Some(m.text[c][r].as_str()).filter(|t| !t.is_empty()));
+                kitchen_dataframe::summarize_text(name, text, &df)
             }
         }))
     }

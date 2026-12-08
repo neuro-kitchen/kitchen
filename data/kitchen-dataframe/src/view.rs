@@ -100,22 +100,18 @@ impl TableView {
             .filter(|&r| search.is_empty() || self.text.iter().any(|col| col[r].to_lowercase().contains(&search)))
             .collect();
         if let Some((c, desc)) = sort {
-            let flip = |o: std::cmp::Ordering| if desc { o.reverse() } else { o };
-            if self.numeric[c] {
-                let v = &self.num[c];
-                rows.sort_by(|&a, &b| match (v[a], v[b]) {
-                    (Some(x), Some(y)) => flip(x.total_cmp(&y)),
-                    (a, b) => a.is_none().cmp(&b.is_none()),
-                });
-            } else {
-                let v = &self.text[c];
-                rows.sort_by(|&a, &b| match (v[a].is_empty(), v[b].is_empty()) {
-                    (false, false) => flip(v[a].cmp(&v[b])),
-                    (ea, eb) => ea.cmp(&eb),
-                });
-            }
+            self.sort(&mut rows, c, desc);
         }
         rows
+    }
+
+    /// Sorts `rows` by column `c` (`desc`; missing values, empty text, last either way).
+    pub fn sort(&self, rows: &mut [usize], c: usize, desc: bool) {
+        if self.numeric[c] {
+            crate::order::sort_by_numbers(rows, |r| self.num[c][r], desc);
+        } else {
+            crate::order::sort_by_text(rows, |r| Some(self.text[c][r].as_str()).filter(|t| !t.is_empty()), desc);
+        }
     }
 
     /// The rows in `order` as CSV (with a header).

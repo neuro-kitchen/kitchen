@@ -144,19 +144,28 @@ pub fn describe_text<'a>(values: impl Iterator<Item = Option<&'a str>>, spec: &S
     (rows, missing, unique, shape)
 }
 
+/// A number column's summary ([`describe_numbers`]).
+pub fn summarize_numbers(name: &str, values: impl Iterator<Item = Option<f64>>, spec: &SummarySpec) -> ColumnSummary {
+    let n = describe_numbers(values, spec.bins);
+    let (min, max, counts) = n.histogram.unwrap_or((0., 0., Vec::new()));
+    let shape = ColumnShape::Histogram { min, max, counts };
+    ColumnSummary { name: name.to_string(), rows: n.rows, missing: n.missing, unique: n.unique, shape }
+}
+
+/// A text column's summary ([`describe_text`]).
+pub fn summarize_text<'a>(name: &str, values: impl Iterator<Item = Option<&'a str>>, spec: &SummarySpec) -> ColumnSummary {
+    let (rows, missing, unique, shape) = describe_text(values, spec);
+    ColumnSummary { name: name.to_string(), rows, missing, unique, shape }
+}
+
 impl Table {
     /// One column's summary.
     pub fn summary_of(&self, column: &str, spec: &SummarySpec) -> TableResult<ColumnSummary> {
-        let name = column.to_string();
         if self.is_numeric(column) {
-            let n = describe_numbers(self.values(column)?.into_iter(), spec.bins);
-            let (min, max, counts) = n.histogram.unwrap_or((0., 0., Vec::new()));
-            let shape = ColumnShape::Histogram { min, max, counts };
-            return Ok(ColumnSummary { name, rows: n.rows, missing: n.missing, unique: n.unique, shape });
+            return Ok(summarize_numbers(column, self.values(column)?.into_iter(), spec));
         }
         let text = self.text(column)?;
-        let (rows, missing, unique, shape) = describe_text(text.iter().map(|t| t.as_deref()), spec);
-        Ok(ColumnSummary { name, rows, missing, unique, shape })
+        Ok(summarize_text(column, text.iter().map(|t| t.as_deref()), spec))
     }
 
     /// Every column's summary, in column order.
