@@ -128,6 +128,30 @@ impl TableData {
         Self::new(name, columns)
     }
 
+    /// These columns as a [`kitchen_dataframe::Table`] (code's tables: the Console), units kept.
+    pub fn to_table(&self) -> kitchen_dataframe::Table {
+        use kitchen_dataframe::ColumnData;
+        let cols: Vec<(&str, ColumnData)> = self
+            .columns
+            .iter()
+            .map(|c| {
+                let data = match &c.values {
+                    Values::Number(v) => ColumnData::OptF64(v.clone()),
+                    Values::Text(v) => ColumnData::OptText(v.iter().map(|t| t.as_ref().map(|t| t.to_string())).collect()),
+                };
+                (c.name.as_ref(), data)
+            })
+            .collect();
+        let mut t = kitchen_dataframe::Table::from_columns(cols).unwrap_or_default();
+        for c in &self.columns {
+            if let Some(u) = &c.unit {
+                let meta = kitchen_dataframe::ColumnMeta { unit: Some(u.to_string()), ..t.meta(c.name.as_ref()) };
+                let _ = t.set_meta(c.name.as_ref(), meta);
+            }
+        }
+        t
+    }
+
     /// The widget's summary settings as [`kitchen_dataframe::SummarySpec`].
     pub fn summary_spec(spec: &TableSpec) -> kitchen_dataframe::SummarySpec {
         kitchen_dataframe::SummarySpec { bins: spec.bins, top_values: spec.top_values, many_unique: spec.many_unique }

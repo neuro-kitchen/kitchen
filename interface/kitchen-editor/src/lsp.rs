@@ -290,8 +290,8 @@ pub struct Servers {
 }
 
 impl Servers {
-    /// The server `name` (`ty`, `ruff`) for `root`, started with `program server`.
-    pub fn get(&mut self, name: &'static str, program: &Path, root: &Path) -> Option<Arc<LspClient>> {
+    /// The server `name` (`ty`, `ruff`, `rust-analyzer`) for `root`, started with `program args`.
+    pub fn get(&mut self, name: &'static str, program: &Path, args: &[&str], root: &Path) -> Option<Arc<LspClient>> {
         let key = (name, root.to_path_buf());
         if let Some(c) = self.running.get(&key) {
             return Some(c.clone());
@@ -299,7 +299,7 @@ impl Servers {
         if self.failed.contains(&key) {
             return None;
         }
-        match LspClient::start(name, program, &["server"], root) {
+        match LspClient::start(name, program, args, root) {
             Ok(c) => {
                 self.running.insert(key, c.clone());
                 Some(c)

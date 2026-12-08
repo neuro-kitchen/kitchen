@@ -21,10 +21,17 @@ use kitchen_ui::widgets::{MenuSelect, row};
 
 /// The section, its choices kept at `file`. Loads them and sets them for the process.
 pub fn settings_section(file: PathBuf) -> SettingsSection {
+    let body = section_body(file);
+    SettingsSection::new("Python tools", IconName::FileCode, move |_, cx| body(cx))
+}
+
+/// The choices' body (Programs › Language servers shows it under the health table). Loads them
+/// and sets them for the process.
+pub fn section_body(file: PathBuf) -> impl Fn(&mut App) -> AnyElement + 'static {
     let tools = python_tools::load(&file);
     python_tools::set_current(tools.clone());
     let state = Rc::new(RefCell::new(State { file, tools, statuses: None }));
-    SettingsSection::new("Python tools", IconName::FileCode, move |_, cx| body(&state, cx))
+    move |cx| body(&state, cx)
 }
 
 struct State {
@@ -71,7 +78,7 @@ fn body(state: &Rc<RefCell<State>>, cx: &mut App) -> AnyElement {
             div()
                 .text_xs()
                 .text_color(color::text_muted())
-                .child("The app does not install these: it uses them when they are here. $UV, $RUFF and $TY win over these choices; a project's pyproject.toml or ruff.toml configures them."),
+                .child("Install missing ones above. $UV, $RUFF and $TY win over these choices; a project's pyproject.toml or ruff.toml configures them."),
         )
         .children(rows)
         .child(

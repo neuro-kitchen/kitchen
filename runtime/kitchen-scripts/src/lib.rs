@@ -142,3 +142,8 @@ mod tests {
         assert!(!plain.is_operation() && plain.spec().is_none());
     }
 }
+
+/// The scripts' module (`import lucem`, `import dspk`: the app's alias of it), as Python.
+pub const PIPELINE_PY: &str = include_str!("../python/kitchen_pipeline.py");
+/// The Console's and scripts' tables (`Table`: `.column`, `.polars()`, `.pandas()`), as Python.
+pub const TABLES_PY: &str = include_str!("../python/kitchen_tables.py");

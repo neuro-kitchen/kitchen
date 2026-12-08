@@ -28,13 +28,22 @@ pub mod complete;
 pub mod console;
 pub mod external;
 pub mod header;
+pub mod inline_lsp;
 pub mod keys;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod language_servers;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod language_servers_page;
 pub mod lsp;
 pub mod python_check;
 pub mod python_tools;
 pub mod run;
 pub mod script;
 pub mod store;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod stubs;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod table_variables;
 pub mod workspace;
 
 pub use changes::{ChangeBase, ChangeTracking};
@@ -47,4 +56,6 @@ pub use kitchen_scripts::{ColumnFile, Sent, Variable, Variables};
 pub use run::{AsyncRunner, RunOutput, Runner, default_runner, script_errors};
 pub use script::Script;
 pub use store::{FileStore, MemoryStore, ScriptStore};
+#[cfg(not(target_arch = "wasm32"))]
+pub use table_variables::{TableVariables, TablesHost};
 pub use workspace::{CodeEvent, CodeWorkspace, ContextFn, NodeSpec};

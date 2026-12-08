@@ -24,6 +24,11 @@ serde_json.workspace = true
 lsp-types.workspace = true
 anyhow.workspace = true
 
+# The Console's tables from any app's kitchen-dataframe tables (`TableVariables`): columns written
+# as Arrow files when code first uses them. Native only (the Console runs processes)
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+kitchen-dataframe = { workspace = true, features = ["mapped"] }
+
 [dev-dependencies]
 # Headless UI tests (`#[gpui_kit::test]`)
 gpui-kit = { workspace = true, features = ["test-support"] }

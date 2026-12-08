@@ -98,6 +98,8 @@ pub struct ConsoleView {
     /// The cells that ran, for Alt+Up; and where in them.
     recall: Option<usize>,
     scroll: ScrollHandle,
+    /// The Console's folder (the language server sees the cell there).
+    dir: PathBuf,
 }
 
 impl ConsoleView {
@@ -112,6 +114,7 @@ impl ConsoleView {
         let console = Console::new(&folder, &dir);
         let stops = console.stops();
         let editor = cx.new(|cx| CodeView::new(CodeLanguage::Python, "", window, cx).editable(true));
+        crate::inline_lsp::attach(&editor, CodeLanguage::Python, &dir, "console_cell", Default::default(), cx);
         Self {
             host,
             console: Arc::new(Mutex::new(console)),
@@ -123,6 +126,7 @@ impl ConsoleView {
             running: false,
             recall: None,
             scroll: ScrollHandle::new(),
+            dir,
         }
     }
 
@@ -133,6 +137,8 @@ impl ConsoleView {
         self.language = language;
         let shown = if language == Language::Python { CodeLanguage::Python } else { CodeLanguage::Rust };
         self.editor = cx.new(|cx| CodeView::new(shown, "", window, cx).editable(true));
+        let dir = self.dir.clone();
+        crate::inline_lsp::attach(&self.editor, shown, &dir, "console_cell", Default::default(), cx);
         cx.notify();
     }
 
