@@ -8,13 +8,13 @@ use gpui_kit::component::menu::DropdownMenu as _;
 use gpui_kit::component::{Icon, Selectable as _, Sizable as _, TitleBar, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, Context, FontWeight, InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton,
+    Context, FontWeight, InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton,
     ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div,
     px,
 };
 use kitchen_ui::icons::standard;
 use kitchen_ui::theme::{self, color};
-use kitchen_ui::widgets::{MenuSelect, icon_button, row, stepper};
+use kitchen_ui::widgets::icon_button;
 use serde_json::Value;
 
 use super::{
@@ -317,125 +317,6 @@ impl Shell {
                         "Memory in use / installed",
                     ))
             }))
-    }
-
-    fn appearance(&self, cx: &mut Context<Self>) -> AnyElement {
-        let look = theme::look();
-        let me = cx.entity().downgrade();
-        let mode = MenuSelect::new(
-            "settings-theme",
-            vec!["Dark".into(), "Light".into()],
-            Some(if look.dark { 0 } else { 1 }),
-            move |i, _, cx| {
-                let _ = me.update(cx, |s, cx| s.set_look(theme::look().with_dark(i == 0), cx));
-            },
-        );
-        let me = cx.entity().downgrade();
-        let size = stepper("settings-text", format!("{} px", look.font_size), move |step, _, cx| {
-            let _ = me.update(cx, |s, cx| {
-                let l = theme::look();
-                s.set_look(l.with_font_size(l.font_size + step), cx)
-            });
-        });
-        v_flex()
-            .gap(px(theme::MD))
-            .child(row("Theme", div().w_full().child(mode)))
-            .child(row("Accent", self.accent.clone()))
-            .child(row("Text size", size))
-            .child(div().text_xs().text_color(color::text_muted()).child(format!(
-                "The accent defaults to {}'s; any colour is adjusted until text on it and its marks pass contrast.",
-                self.app_name
-            )))
-            .into_any_element()
-    }
-
-    fn settings_view(&self, section: usize, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let mut nav: Vec<(SharedString, IconName)> = vec![("Appearance".into(), IconName::Palette)];
-        nav.extend(self.sections.iter().map(|s| (s.title.clone(), s.icon)));
-        if self.people.is_some() {
-            nav.push((PEOPLE.into(), IconName::CircleUser));
-        }
-        let body = match (&self.people, section) {
-            (_, 0) => self.appearance(cx),
-            (Some(people), s) if s == self.sections.len() + 1 => people.update(cx, |p, cx| p.body(cx)),
-            (_, s) => (self.sections[s - 1].body)(window, cx),
-        };
-        let close = cx.entity().downgrade();
-        let list = v_flex()
-            .w(px(200.))
-            .flex_none()
-            .gap(px(2.))
-            .p(px(theme::SM))
-            .border_r_1()
-            .border_color(color::border())
-            .children(nav.iter().enumerate().map(|(i, (title, icon))| {
-                Button::new(SharedString::from(format!("settings-section-{i}")))
-                    .ghost()
-                    .small()
-                    .w_full()
-                    .justify_start()
-                    .icon(*icon)
-                    .label(title.clone())
-                    .selected(i == section)
-                    .on_click(cx.listener(move |this, _, window, cx| this.show_settings(Some(i), window, cx)))
-            }));
-        div()
-            .id("settings-backdrop")
-            .absolute()
-            .inset_0()
-            .flex()
-            .items_center()
-            .justify_center()
-            .p(px(theme::XL))
-            .bg(gpui_kit::black().opacity(0.35))
-            .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| this.show_settings(None, window, cx)))
-            .child(
-                v_flex()
-                    .id("settings")
-                    .occlude()
-                    .w_full()
-                    .max_w(px(820.))
-                    .h_full()
-                    .max_h(px(600.))
-                    .rounded(px(theme::RADIUS_LG))
-                    .border_1()
-                    .border_color(color::border())
-                    .bg(color::raised())
-                    .text_color(color::text())
-                    .shadow_lg()
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .child(
-                        h_flex()
-                            .flex_none()
-                            .px(px(theme::LG))
-                            .py(px(theme::SM))
-                            .border_b_1()
-                            .border_color(color::border())
-                            .child(div().flex_1().text_base().font_weight(FontWeight::SEMIBOLD).child("Settings"))
-                            .child(icon_button("settings-close", IconName::Close, "Close (Esc)").on_click(
-                                move |_, window, cx| {
-                                    let _ = close.update(cx, |s, cx| s.show_settings(None, window, cx));
-                                },
-                            )),
-                    )
-                    .child(
-                        h_flex().flex_1().min_h_0().items_start().child(list).child(
-                            v_flex()
-                                .id("settings-body")
-                                .flex_1()
-                                .min_w_0()
-                                .h_full()
-                                .overflow_y_scroll()
-                                .p(px(theme::LG))
-                                .gap(px(theme::MD))
-                                .child(
-                                    div().text_base().font_weight(FontWeight::SEMIBOLD).child(nav[section].0.clone()),
-                                )
-                                .child(body),
-                        ),
-                    ),
-            )
-            .into_any_element()
     }
 }
 

@@ -46,7 +46,7 @@ pub use changes::{Baseline, ChangesEvent, ChangesPanel};
 pub use command::{CommandSpec, MenuItem, MenuProvider, MenuSpec, Registry, RunCommand};
 pub use container::{AddViewDialog, Arrangement, DialogEvent, ViewOption};
 pub use frame::{
-    OpenSpec, Placement, RemoteSpec, SettingsSection, Shell, ShellEvent, ShellSpec, StatusItems, TitleFit,
+    HelpLink, OpenSpec, Placement, RemoteSpec, SettingsSection, Shell, ShellEvent, ShellSpec, StatusItems, TitleFit,
     WorkspaceSpec, fit, frame_rounded, resize_edge,
 };
 pub use picker::{FileKind, Picker};

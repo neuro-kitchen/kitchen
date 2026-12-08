@@ -221,6 +221,8 @@ pub struct SettingsSection {
     pub icon: IconName,
     /// Its settings.
     pub body: SectionBody,
+    /// The group it is listed under ("Work"); none: General, with Appearance.
+    pub group: Option<SharedString>,
 }
 
 impl SettingsSection {
@@ -230,7 +232,13 @@ impl SettingsSection {
         icon: IconName,
         body: impl Fn(&mut Window, &mut App) -> AnyElement + 'static,
     ) -> Self {
-        Self { title: title.into(), icon, body: Rc::new(body) }
+        Self { title: title.into(), icon, body: Rc::new(body), group: None }
+    }
+
+    /// Lists it under `group` ("Work"); "About" sections go last on their own whatever the group.
+    pub fn group(mut self, group: impl Into<SharedString>) -> Self {
+        self.group = Some(group.into());
+        self
     }
 }
 
@@ -295,8 +303,11 @@ pub struct ShellSpec {
     pub edit_menu: Vec<MenuItem>,
     /// View's entries (the layout toggles and the theme are added).
     pub view_menu: Vec<MenuItem>,
-    /// The Help menu's entries (the search is added).
+    /// The Help menu's entries (the links, then the search, are added).
     pub help_menu: Vec<MenuItem>,
+    /// Links the app registers (its documentation, its issues): each a `help.<id>` command, listed
+    /// in Help after [`ShellSpec::help_menu`].
+    pub help_links: Vec<HelpLink>,
     /// Its workspaces, in the switcher's order.
     pub workspaces: Vec<WorkspaceSpec>,
     /// Its Settings sections (after the built-in Appearance).
@@ -314,6 +325,45 @@ pub struct ShellSpec {
     pub status_items: Option<StatusItems>,
 }
 
+/// A web page the Help menu opens (registered by the app: [`ShellSpec::help_links`]).
+#[derive(Clone, Debug)]
+pub struct HelpLink {
+    /// Its command is `help.<id>` (`docs`, `issues`).
+    pub id: SharedString,
+    /// Its name in the menu.
+    pub title: SharedString,
+    /// Its icon in the menu.
+    pub icon: IconName,
+    /// The page it opens.
+    pub url: SharedString,
+    /// One line for the command's tooltip.
+    pub hint: SharedString,
+}
+
+impl HelpLink {
+    /// The app's documentation at `url`.
+    pub fn docs(app: &str, url: impl Into<SharedString>) -> Self {
+        Self {
+            id: "docs".into(),
+            title: "Documentation".into(),
+            icon: IconName::BookOpen,
+            url: url.into(),
+            hint: format!("Open the {app} documentation in your browser").into(),
+        }
+    }
+
+    /// Where to report a bug or ask for a feature (`url`).
+    pub fn issues(url: impl Into<SharedString>) -> Self {
+        Self {
+            id: "issues".into(),
+            title: "Report an issue".into(),
+            icon: IconName::ExternalLink,
+            url: url.into(),
+            hint: "Report a bug or ask for a feature".into(),
+        }
+    }
+}
+
 /// Draws the app's readings in the status bar.
 pub type StatusItems = Rc<dyn Fn(&mut Window, &mut App) -> AnyElement>;
 
@@ -329,6 +379,7 @@ impl ShellSpec {
             edit_menu: Vec::new(),
             view_menu: Vec::new(),
             help_menu: Vec::new(),
+            help_links: Vec::new(),
             workspaces,
             settings: Vec::new(),
             layout_toggles: Vec::new(),

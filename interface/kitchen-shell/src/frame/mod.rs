@@ -41,13 +41,14 @@ use kitchen_ui::theme::{self, Look};
 use kitchen_ui::widgets::{AccentChanged, AccentPicker};
 use serde_json::Value;
 
-use crate::command::{MenuItem, MenuSpec, Registry};
+use crate::command::{CommandSpec, MenuItem, MenuSpec, Registry};
 use crate::jobs;
 use crate::picker::Picker;
 use crate::picker_view::{FilePickerView, PickerEvent};
 use crate::search::{Search, SearchEvent};
 
 mod render;
+mod settings;
 mod spec;
 
 use render::{PEOPLE, frame_commands, people_commands};
@@ -125,6 +126,15 @@ impl Shell {
         }
         view_items.push(MenuItem::command("shell.theme"));
         let mut help_items = spec.help_menu;
+        // The links the app registered, as commands
+        spec.registry.extend(spec.help_links.iter().map(|l| {
+            let url = l.url.clone();
+            CommandSpec::new(format!("help.{}", l.id), l.title.clone(), l.icon, move |_, cx| cx.open_url(&url))
+                .group("Help")
+                .hint(l.hint.clone())
+                .read_only()
+        }));
+        help_items.extend(spec.help_links.iter().map(|l| MenuItem::command(format!("help.{}", l.id))));
         if !help_items.is_empty() {
             help_items.push(MenuItem::Separator);
         }
