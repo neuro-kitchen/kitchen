@@ -448,6 +448,7 @@ impl CodeWorkspace {
                             uri: uri.clone(),
                             app,
                             app_hover,
+                            prelude: "".into(),
                         });
                         let input = editor.read(cx).editor().clone();
                         input.update(cx, |ed, _| {

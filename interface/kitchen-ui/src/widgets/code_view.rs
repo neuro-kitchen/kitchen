@@ -26,6 +26,8 @@ pub enum CodeLanguage {
     Python,
     /// JSON.
     Json,
+    /// SQL (DataFusion's dialect, for table steps).
+    Sql,
     /// No highlighting.
     #[default]
     Plain,
@@ -38,6 +40,7 @@ impl CodeLanguage {
             CodeLanguage::Rust => "rust",
             CodeLanguage::Python => "python",
             CodeLanguage::Json => "json",
+            CodeLanguage::Sql => "sql",
             CodeLanguage::Plain => "text",
         }
     }
@@ -49,6 +52,7 @@ impl CodeLanguage {
             "rust" | "rs" => CodeLanguage::Rust,
             "python" | "py" | "pyi" => CodeLanguage::Python,
             "json" | "jsonc" => CodeLanguage::Json,
+            "sql" => CodeLanguage::Sql,
             _ => CodeLanguage::Plain,
         }
     }

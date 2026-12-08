@@ -24,11 +24,11 @@ serde_json.workspace = true
 [features]
 default = []
 
-# Code highlighting (CodeView, fenced code in TextView): tree-sitter with the Rust and Python
-# grammars (JSON comes with the base feature). Not in a browser: gpui-kit has no tree-sitter on
+# Code highlighting (CodeView, fenced code in TextView): tree-sitter with the Rust, Python and
+# SQL grammars (JSON comes with the base feature). Not in a browser: gpui-kit has no tree-sitter on
 # `wasm`, where code shows without colours.
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
-gpui-kit = { workspace = true, features = ["tree-sitter-rust", "tree-sitter-python"] }
+gpui-kit = { workspace = true, features = ["tree-sitter-rust", "tree-sitter-python", "tree-sitter-sql"] }
 
 [dev-dependencies]
 # Headless UI tests (`#[gpui_kit::test]`)
