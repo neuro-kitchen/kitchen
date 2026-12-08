@@ -40,6 +40,7 @@ use crate::store::{FileStore, ScriptStore};
 
 mod documents;
 mod files;
+mod folders;
 mod view;
 
 use files::git_marks;
@@ -127,6 +128,8 @@ pub struct CodeWorkspace {
     servers: Arc<Mutex<crate::lsp::Servers>>,
     /// The servers the open script is shown to.
     attached: Vec<Arc<crate::lsp::LspClient>>,
+    /// The open script's language servers that are on but not installed (Code says so).
+    missing_servers: Vec<&'static str>,
     _watch: Option<Task<()>>,
     /// What the editor completes: the app's names and Python's.
     vocabulary: Rc<Vocabulary>,
@@ -142,6 +145,10 @@ pub struct CodeWorkspace {
     files_drag: Option<(f32, f32)>,
     /// Folders folded in the scripts list.
     folded: std::collections::BTreeSet<PathBuf>,
+    /// The folders under the scripts folder (an empty one shows too).
+    folders: Vec<PathBuf>,
+    /// A name being typed in the tree (new folder or script, rename).
+    name_edit: Option<(folders::NameEdit, Entity<gpui_kit::component::input::InputState>, Subscription)>,
     /// The Console under the editor, when the app has one; whether it shows.
     repl: Option<Entity<crate::console::ConsoleView>>,
     repl_open: bool,
@@ -190,6 +197,11 @@ impl CodeWorkspace {
         let dir = dir.into();
         store.create_dir(&dir);
         let watch = store.is_files();
+        // What `import lucem` and the tables are, for the language servers
+        #[cfg(not(target_arch = "wasm32"))]
+        if watch && let Some(o) = &ops {
+            crate::stubs::write(&dir, &o.aliases);
+        }
         let mut ws = Self {
             dir,
             store,
@@ -218,8 +230,10 @@ impl CodeWorkspace {
             formatted: None,
             shown_formatted: None,
             tool_problems: Vec::new(),
-            servers: Arc::default(),
+            // One server per tool and folder for the whole process (code areas share them)
+            servers: crate::inline_lsp::shared_servers(),
             attached: Vec::new(),
+            missing_servers: Vec::new(),
             _watch: None,
             vocabulary: Rc::new(Vocabulary::python()),
             console_open: true,
@@ -228,6 +242,8 @@ impl CodeWorkspace {
             files_w: 248.,
             files_drag: None,
             folded: Default::default(),
+            folders: Vec::new(),
+            name_edit: None,
             repl: None,
             repl_open: false,
             git: Default::default(),
@@ -301,6 +317,7 @@ impl CodeWorkspace {
             .filter_map(|p| Script::read(p, self.store.as_ref(), self.ops.as_ref()))
             .collect();
         self.git = if self.store.is_files() { git_marks(&self.dir) } else { Default::default() };
+        self.folders = self.store.folders(&self.dir);
         scripts.sort_by(|a, b| a.path.cmp(&b.path));
         self.selected = selected.and_then(|p| scripts.iter().position(|s| s.path == p));
         self.scripts = scripts;
@@ -372,24 +389,37 @@ impl CodeWorkspace {
     /// join the editor's completions, hover and definitions, and both servers' problems its marks.
     fn attach_servers(&mut self, s: &Script, text: &str, editor: &Entity<CodeView>, cx: &mut Context<Self>) {
         self.attached.clear();
-        if cfg!(target_family = "wasm") || s.language != CodeLanguage::Python {
+        self.missing_servers.clear();
+        if cfg!(target_family = "wasm") || !matches!(s.language, CodeLanguage::Python | CodeLanguage::Rust) {
             return;
         }
         use kitchen_services::python_tools::{self, PyTool};
         let tools = python_tools::current();
-        let mut wanted = Vec::new();
-        if tools.ty_server
-            && let Some(p) = python_tools::find(PyTool::Ty)
-        {
-            wanted.push(("ty", p));
+        let mut wanted: Vec<(&'static str, PathBuf, &'static [&'static str])> = Vec::new();
+        if s.language == CodeLanguage::Python {
+            if tools.ty_server
+                && let Some(p) = python_tools::find(PyTool::Ty)
+            {
+                wanted.push(("ty", p, &["server"]));
+            }
+            if tools.ruff_server
+                && let Some(p) = python_tools::find(PyTool::Ruff)
+            {
+                wanted.push(("ruff", p, &["server"]));
+            }
         }
-        if tools.ruff_server
-            && let Some(p) = python_tools::find(PyTool::Ruff)
+        #[cfg(not(target_arch = "wasm32"))]
         {
-            wanted.push(("ruff", p));
+            let ext = if s.language == CodeLanguage::Python { "py" } else { "rs" };
+            self.missing_servers = crate::language_servers::missing_for(ext);
+            if s.language == CodeLanguage::Rust
+                && let Some(p) = crate::language_servers::find("rust-analyzer")
+            {
+                wanted.push(("rust-analyzer", p, &[]));
+            }
         }
         let Some(root) = s.path.parent().map(Path::to_path_buf) else { return };
-        for (name, program) in wanted {
+        for (name, program, args) in wanted {
             let (servers, root, path, text) = (self.servers.clone(), root.clone(), s.path.clone(), text.to_string());
             let (editor, vocabulary) = (editor.downgrade(), self.vocabulary.clone());
             cx.spawn(async move |this, cx| {
@@ -397,7 +427,7 @@ impl CodeWorkspace {
                 let u = uri.clone();
                 let started = cx
                     .background_spawn(async move {
-                        let c = servers.lock().ok()?.get(name, &program, &root)?;
+                        let c = servers.lock().ok()?.get(name, &program, args, &root)?;
                         c.sync(&u, &text).ok()?;
                         Some(c)
                     })
@@ -408,7 +438,8 @@ impl CodeWorkspace {
                         return false;
                     }
                     w.attached.push(client.clone());
-                    if name == "ty"
+                    // The server that completes and explains (ruff only marks problems)
+                    if matches!(name, "ty" | "rust-analyzer")
                         && let Some(editor) = editor.upgrade()
                     {
                         let (app, app_hover) = complete::app_providers(vocabulary.clone());
@@ -668,6 +699,23 @@ impl CodeWorkspace {
             .map(|n| self.dir.join(format!("script_{n}.{ext}")))
             .find(|p| !self.store.exists(p))
             .ok_or("too many scripts")?;
+        self.new_script_at(path, language, window, cx)
+    }
+
+    /// A new script at `path` (its folder made), from `language`'s template, opened.
+    pub fn new_script_at(
+        &mut self,
+        path: PathBuf,
+        language: CodeLanguage,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<PathBuf, String> {
+        if self.store.exists(&path) {
+            return Err(format!("{} is there already", path.display()));
+        }
+        if let Some(dir) = path.parent() {
+            self.store.create_dir(dir);
+        }
         let text = match language {
             CodeLanguage::Rust => {
                 "// kitchen: command = My command\n// kitchen: hint = What it does\n\nuse std::io::Read;\n\nfn main() {\n    let mut input = String::new();\n    std::io::stdin().read_to_string(&mut input).unwrap();\n    println!(\"{{\\\"ok\\\": true}}\");\n}\n"

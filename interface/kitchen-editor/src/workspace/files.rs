@@ -1,5 +1,6 @@
 //! The scripts tree: folders, files and their git marks.
 
+use super::folders::Dragged;
 use super::*;
 
 /// The git state of every changed file under `dir` (none when it is not in a repository).
@@ -40,6 +41,14 @@ impl CodeWorkspace {
             files: Vec<usize>,
         }
         let mut root = Dir::default();
+        // Every folder, an empty one too
+        for f in &self.folders {
+            let Ok(rel) = f.strip_prefix(&self.dir) else { continue };
+            let mut d = &mut root;
+            for c in rel.components() {
+                d = d.dirs.entry(c.as_os_str().to_string_lossy().into_owned()).or_default();
+            }
+        }
         for (i, s) in self.scripts.iter().enumerate() {
             let rel = s.path.strip_prefix(&self.dir).unwrap_or(&s.path);
             let parts: Vec<String> = rel
@@ -94,10 +103,14 @@ impl CodeWorkspace {
             }))
         };
         let mut rows: Vec<gpui_kit::AnyElement> = self.document_rows(cx);
+        rows.extend(self.name_edit_row());
         let dir = self.dir.clone();
+        let (menu_me, menu_dir, drop_dir) = (cx.entity().downgrade(), self.dir.clone(), self.dir.clone());
         rows.push(
             h_flex()
                 .id("code-tree-root")
+                .drag_over::<Dragged>(|d, _, _, _| d.bg(color::selection()))
+                .on_drop(cx.listener(move |w, d: &Dragged, _, cx| w.move_into(&d.path, &drop_dir, cx)))
                 .h(px(24.))
                 .px(px(theme::XS))
                 .gap(px(theme::XS))
@@ -125,6 +138,7 @@ impl CodeWorkspace {
                         .text_color(color::text())
                         .child(root_name),
                 )
+                .context_menu(move |m: PopupMenu, _, _| Self::folder_menu(menu_me.clone(), menu_dir.clone(), true, m))
                 .into_any_element(),
         );
         if !root_folded {
@@ -132,9 +146,14 @@ impl CodeWorkspace {
                 match row {
                     TreeRow::Folder { path, name, depth, folded } => {
                         let p = path.clone();
+                        let (me, menu_path, drop_path) = (cx.entity().downgrade(), path.clone(), path.clone());
+                        let dragged = Dragged { path: path.clone(), name: name.clone() };
                         rows.push(
                             h_flex()
                                 .id(SharedString::from(format!("code-tree-dir-{}", path.display())))
+                                .on_drag(dragged, |d, _, _, cx| cx.new(|_| d.clone()))
+                                .drag_over::<Dragged>(|d, _, _, _| d.bg(color::selection()))
+                                .on_drop(cx.listener(move |w, d: &Dragged, _, cx| w.move_into(&d.path, &drop_path, cx)))
                                 .h(px(24.))
                                 .pr(px(theme::XS))
                                 .items_center()
@@ -168,6 +187,9 @@ impl CodeWorkspace {
                                         .text_color(color::text())
                                         .child(name),
                                 )
+                                .context_menu(move |m: PopupMenu, _, _| {
+                                    Self::folder_menu(me.clone(), menu_path.clone(), false, m)
+                                })
                                 .into_any_element(),
                         );
                     }
@@ -194,9 +216,12 @@ impl CodeWorkspace {
                             GitMark::Modified => ("M", color::warning()),
                             GitMark::New => ("U", color::success()),
                         });
+                        let (me, menu_path) = (cx.entity().downgrade(), s.path.clone());
+                        let dragged = Dragged { path: s.path.clone(), name: file.clone() };
                         rows.push(
                             h_flex()
                                 .id(SharedString::from(format!("script-{}", s.name())))
+                                .on_drag(dragged, |d, _, _, cx| cx.new(|_| d.clone()))
                                 .h(px(24.))
                                 .pr(px(theme::SM))
                                 .items_center()
@@ -260,6 +285,7 @@ impl CodeWorkspace {
                                         .text_color(c)
                                         .child(l)
                                 }))
+                                .context_menu(move |m: PopupMenu, _, _| Self::script_menu(me.clone(), menu_path.clone(), m))
                                 .into_any_element(),
                         );
                     }
@@ -273,7 +299,7 @@ impl CodeWorkspace {
                     .py(px(theme::SM))
                     .text_xs()
                     .text_color(color::text_muted())
-                    .child("No scripts yet: New .py or New .rs.")
+                    .child("No scripts yet: New .py or New .rs, or right-click for a folder.")
                     .into_any_element(),
             );
         }
@@ -343,6 +369,17 @@ impl CodeWorkspace {
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(color::text_muted())
                             .child(format!("SCRIPTS  {}", self.scripts.len())),
+                    )
+                    .child(
+                        Button::new("code-scripts-new-folder")
+                            .ghost()
+                            .xsmall()
+                            .icon(IconName::FolderOpen)
+                            .tooltip("New folder (right-click a folder for more)")
+                            .on_click(cx.listener(|w, _, window, cx| {
+                                let dir = w.dir.clone();
+                                w.start_name_edit(super::folders::NameEdit::NewFolder(dir), window, cx)
+                            })),
                     )
                     .child(
                         Button::new("code-scripts-refresh")

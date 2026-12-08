@@ -345,8 +345,38 @@ impl Render for CodeWorkspace {
         });
 
         let shown = document.clone().or_else(|| self.editor());
+        // A server that is on but not installed: said once, with the way to install it
+        let missing = (document.is_none() && !self.missing_servers.is_empty()).then(|| {
+            let names = self.missing_servers.join(", ");
+            h_flex()
+                .flex_none()
+                .gap(px(theme::SM))
+                .px(px(theme::MD))
+                .py(px(theme::XS))
+                .border_b_1()
+                .border_color(color::border())
+                .text_xs()
+                .text_color(color::warning())
+                .child(format!("{names} not found: completions, hover and checks from it are off."))
+                .child(
+                    Button::new("code-install-servers")
+                        .xsmall()
+                        .outline()
+                        .label("Install…")
+                        .tooltip("Programs › Language servers")
+                        .on_click(|_, window, cx| {
+                            window.dispatch_action(Box::new(kitchen_shell::RunCommand { id: "shell.programs".into() }), cx)
+                        }),
+                )
+        });
         let body = match &shown {
-            Some(editor) => div().flex_1().min_h_0().w_full().child(editor.clone()).into_any_element(),
+            Some(editor) => v_flex()
+                .flex_1()
+                .min_h_0()
+                .w_full()
+                .children(missing)
+                .child(div().flex_1().min_h_0().w_full().child(editor.clone()))
+                .into_any_element(),
             None => div()
                 .flex_1()
                 .min_h_0()
