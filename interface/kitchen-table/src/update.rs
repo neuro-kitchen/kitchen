@@ -143,6 +143,7 @@ impl TableView {
         if let Some(t) = self.thumbnails.as_mut() {
             t.clear();
         }
+        self.resummarize(cx);
         cx.notify();
     }
 
@@ -372,16 +373,23 @@ impl TableView {
     }
 
     pub(crate) fn resummarize(&mut self, cx: &mut Context<Self>) {
-        if self.paged.is_some() {
-            return;
-        }
         self.summaries = None;
         if self.options.summary == SummaryStart::Off || self.options.compact {
             self.summary_task = None;
             return;
         }
-        let (data, spec, by) = (self.data.clone(), self.spec.clone(), self.summarizer.clone());
-        let work = cx.background_executor().spawn(async move { by.summarize(&data, &spec) });
+        let spec = self.spec.clone();
+        let work = match &self.paged {
+            // A source: its own summaries over all its rows (none: the row stays empty)
+            Some(p) => {
+                let source = p.source.clone();
+                cx.background_executor().spawn(async move { source.summaries(&spec).unwrap_or_default() })
+            }
+            None => {
+                let (data, by) = (self.data.clone(), self.summarizer.clone());
+                cx.background_executor().spawn(async move { by.summarize(&data, &spec) })
+            }
+        };
         self.summary_task = Some(cx.spawn(async move |this, cx| {
             let done = work.await;
             let _ = this.update(cx, |t, cx| {

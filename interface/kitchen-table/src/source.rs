@@ -7,7 +7,9 @@ use std::sync::{Arc, Mutex};
 use gpui_kit::SharedString;
 use kitchen_dataframe::TableView as DataFrameView;
 
+use crate::compute::{ColumnSummary, number_summary, text_summary};
 use crate::data::{Column, TableData};
+use crate::options::TableSpec;
 
 /// Rows asked for at once.
 pub const PAGE: usize = 256;
@@ -49,6 +51,12 @@ impl Page {
 pub trait RowSource: Send + Sync + 'static {
     /// `len` rows of `view` from `start` (fewer at its end).
     fn rows(&self, view: &RowView, start: usize, len: usize) -> Result<Page, String>;
+
+    /// Every column's summary over all the source's rows (none: the source has no summaries;
+    /// the summary row then stays empty).
+    fn summaries(&self, _spec: &TableSpec) -> Option<Vec<ColumnSummary>> {
+        None
+    }
 }
 
 /// A [`RowSource`] backed by a [`kitchen_dataframe::TableView`] and a base row subset (after
@@ -139,6 +147,20 @@ impl RowSource for DataFrameRows {
         let data =
             TableData::new(self.name.clone(), (0..self.model.names.len()).map(|c| self.column(c, &rows)).collect());
         Ok(Page { start, total: order.len(), data, rows })
+    }
+
+    /// The summaries of the base rows, each column read once, the columns split over threads.
+    fn summaries(&self, spec: &TableSpec) -> Option<Vec<ColumnSummary>> {
+        let m = &self.model;
+        let base = &self.base;
+        let columns: Vec<usize> = (0..m.names.len()).collect();
+        Some(kitchen_threads::map(&columns, |&c| {
+            if m.numeric[c] {
+                number_summary(kitchen_dataframe::describe_numbers(base.iter().map(|&r| m.num[c][r]), spec.bins))
+            } else {
+                text_summary(base.iter().map(|&r| Some(m.text[c][r].as_str()).filter(|t| !t.is_empty())), spec)
+            }
+        }))
     }
 }
 

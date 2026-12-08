@@ -2,7 +2,7 @@
 //! the most common values for text). The table widget (`kitchen-ui`) draws it; a CLI, a notebook
 //! or a server reads the same numbers here, with no screen.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 
@@ -70,50 +70,92 @@ pub struct ColumnSummary {
 /// The minimum, the maximum and the counts in `bins` equal bins of the finite values (`None` when
 /// there are none).
 pub fn histogram(values: &[Option<f64>], bins: usize) -> Option<(f64, f64, Vec<usize>)> {
-    let finite = || values.iter().flatten().copied().filter(|x| x.is_finite());
-    let min = finite().reduce(f64::min)?;
-    let max = finite().reduce(f64::max)?;
+    describe_numbers(values.iter().copied(), bins).histogram
+}
+
+/// What [`describe_numbers`] finds in a number column.
+#[derive(Debug, Clone, PartialEq)]
+pub struct NumberStats {
+    /// Rows.
+    pub rows: usize,
+    /// Missing values (and not-a-number or infinite ones).
+    pub missing: usize,
+    /// Distinct finite values.
+    pub unique: usize,
+    /// The minimum, the maximum and the counts in equal bins (`None`: no finite values).
+    pub histogram: Option<(f64, f64, Vec<usize>)>,
+}
+
+/// A number column's rows, missing and distinct values, and histogram in `bins` bins. The values
+/// are read once; the distinct count sorts the finite ones (faster than a set on large columns).
+pub fn describe_numbers(values: impl Iterator<Item = Option<f64>>, bins: usize) -> NumberStats {
+    let mut rows = 0;
+    let (mut min, mut max) = (f64::INFINITY, f64::NEG_INFINITY);
+    let mut finite: Vec<f64> = Vec::with_capacity(values.size_hint().0);
+    for v in values {
+        rows += 1;
+        if let Some(x) = v.filter(|x| x.is_finite()) {
+            min = min.min(x);
+            max = max.max(x);
+            finite.push(x);
+        }
+    }
+    let missing = rows - finite.len();
+    if finite.is_empty() {
+        return NumberStats { rows, missing, unique: 0, histogram: None };
+    }
     let bins = bins.max(1);
     let mut counts = vec![0; bins];
     let span = if max > min { max - min } else { 1. };
-    for x in finite() {
-        counts[((((x - min) / span) * bins as f64) as usize).min(bins - 1)] += 1;
+    let scale = bins as f64 / span;
+    for &x in &finite {
+        counts[(((x - min) * scale) as usize).min(bins - 1)] += 1;
     }
-    Some((min, max, counts))
+    finite.sort_unstable_by(f64::total_cmp);
+    let unique = 1 + finite.windows(2).filter(|w| w[0].to_bits() != w[1].to_bits()).count();
+    NumberStats { rows, missing, unique, histogram: Some((min, max, counts)) }
+}
+
+/// A text column's rows, missing and distinct values, and shape (its most common values, or only
+/// their count past `spec.many_unique`).
+pub fn describe_text<'a>(values: impl Iterator<Item = Option<&'a str>>, spec: &SummarySpec) -> (usize, usize, usize, ColumnShape) {
+    let (mut rows, mut missing) = (0, 0);
+    let mut counts: HashMap<&str, usize> = HashMap::new();
+    for v in values {
+        rows += 1;
+        match v {
+            Some(t) => *counts.entry(t).or_default() += 1,
+            None => missing += 1,
+        }
+    }
+    let unique = counts.len();
+    let shape = if unique > spec.many_unique {
+        ColumnShape::Distinct
+    } else {
+        let mut all: Vec<(&str, usize)> = counts.into_iter().collect();
+        all.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(b.0)));
+        let k = spec.top_values.min(all.len());
+        ColumnShape::Top {
+            values: all[..k].iter().map(|(s, n)| (s.to_string(), *n)).collect(),
+            other: all[k..].iter().map(|x| x.1).sum(),
+            others: all.len() - k,
+        }
+    };
+    (rows, missing, unique, shape)
 }
 
 impl Table {
     /// One column's summary.
     pub fn summary_of(&self, column: &str, spec: &SummarySpec) -> TableResult<ColumnSummary> {
-        let rows = self.height();
         let name = column.to_string();
         if self.is_numeric(column) {
-            let values = self.values(column)?;
-            let present = values.iter().flatten().count();
-            let unique = values.iter().flatten().map(|x| x.to_bits()).collect::<HashSet<_>>().len();
-            let (min, max, counts) = histogram(&values, spec.bins).unwrap_or((0., 0., Vec::new()));
+            let n = describe_numbers(self.values(column)?.into_iter(), spec.bins);
+            let (min, max, counts) = n.histogram.unwrap_or((0., 0., Vec::new()));
             let shape = ColumnShape::Histogram { min, max, counts };
-            return Ok(ColumnSummary { name, rows, missing: rows - present, unique, shape });
+            return Ok(ColumnSummary { name, rows: n.rows, missing: n.missing, unique: n.unique, shape });
         }
         let text = self.text(column)?;
-        let missing = text.iter().filter(|t| t.is_none()).count();
-        let mut counts: HashMap<&str, usize> = HashMap::new();
-        for t in text.iter().flatten() {
-            *counts.entry(t.as_str()).or_default() += 1;
-        }
-        let unique = counts.len();
-        let shape = if unique > spec.many_unique {
-            ColumnShape::Distinct
-        } else {
-            let mut all: Vec<(&str, usize)> = counts.into_iter().collect();
-            all.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(b.0)));
-            let k = spec.top_values.min(all.len());
-            ColumnShape::Top {
-                values: all[..k].iter().map(|(s, n)| (s.to_string(), *n)).collect(),
-                other: all[k..].iter().map(|x| x.1).sum(),
-                others: all.len() - k,
-            }
-        };
+        let (rows, missing, unique, shape) = describe_text(text.iter().map(|t| t.as_deref()), spec);
         Ok(ColumnSummary { name, rows, missing, unique, shape })
     }
 

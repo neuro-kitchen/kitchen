@@ -1,7 +1,7 @@
 //! Off-UI-thread table computations: summaries (reusing [`kitchen_dataframe::histogram`]),
 //! sorting, filtering, selection clicks, and bar geometry.
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::BTreeSet;
 
 use gpui_kit::SharedString;
 
@@ -43,9 +43,9 @@ pub trait Summarizer: Send + Sync {
         cpu_histogram(values, bins)
     }
 
-    /// Every column's summary.
+    /// Every column's summary (the columns split over the threads there are).
     fn summarize(&self, data: &TableData, spec: &TableSpec) -> Vec<ColumnSummary> {
-        data.columns.iter().map(|c| summarize_column(self, &c.values, spec)).collect()
+        kitchen_threads::map(&data.columns, |c| summarize_column(self, &c.values, spec))
     }
 }
 
@@ -65,44 +65,31 @@ pub fn cpu_histogram(values: &[Option<f64>], bins: usize) -> Option<(f64, f64, V
     kitchen_dataframe::histogram(values, bins)
 }
 
-/// A column's summary, its histogram from `by`.
-pub fn summarize_column<S: Summarizer + ?Sized>(by: &S, values: &Values, spec: &TableSpec) -> ColumnSummary {
-    let rows = values.len();
+/// A column's summary (kitchen-dataframe's single-read summaries; `by` is the backend asked).
+pub fn summarize_column<S: Summarizer + ?Sized>(_by: &S, values: &Values, spec: &TableSpec) -> ColumnSummary {
     match values {
-        Values::Number(v) => {
-            let present = v.iter().flatten().filter(|x| x.is_finite()).count();
-            let unique =
-                v.iter().flatten().filter(|x| x.is_finite()).map(|x| x.to_bits()).collect::<HashSet<_>>().len();
-            let (min, max, counts) = by.histogram(v, spec.bins).unwrap_or((0., 0., Vec::new()));
-            ColumnSummary { rows, missing: rows - present, unique, shape: Shape::Histogram { min, max, counts } }
-        }
-        Values::Text(v) => {
-            let mut counts: HashMap<&str, usize> = HashMap::new();
-            let mut missing = 0;
-            for x in v {
-                match x {
-                    Some(s) => *counts.entry(s.as_ref()).or_default() += 1,
-                    None => missing += 1,
-                }
-            }
-            let unique = counts.len();
-            let shape = if unique > spec.many_unique {
-                Shape::Distinct
-            } else {
-                let mut all: Vec<(&str, usize)> = counts.into_iter().collect();
-                all.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(b.0)));
-                let k = spec.top_values.min(all.len());
-                let other = all[k..].iter().map(|x| x.1).sum();
-                let others = all.len() - k;
-                Shape::Top {
-                    values: all[..k].iter().map(|(s, n)| (SharedString::from(s.to_string()), *n)).collect(),
-                    other,
-                    others,
-                }
-            };
-            ColumnSummary { rows, missing, unique, shape }
-        }
+        Values::Number(v) => number_summary(kitchen_dataframe::describe_numbers(v.iter().copied(), spec.bins)),
+        Values::Text(v) => text_summary(v.iter().map(|t| t.as_deref()), spec),
     }
+}
+
+/// A number column's summary from kitchen-dataframe's statistics.
+pub(crate) fn number_summary(n: kitchen_dataframe::NumberStats) -> ColumnSummary {
+    let (min, max, counts) = n.histogram.unwrap_or((0., 0., Vec::new()));
+    ColumnSummary { rows: n.rows, missing: n.missing, unique: n.unique, shape: Shape::Histogram { min, max, counts } }
+}
+
+/// A text column's summary (its most common values, or only their count).
+pub(crate) fn text_summary<'a>(values: impl Iterator<Item = Option<&'a str>>, spec: &TableSpec) -> ColumnSummary {
+    let df = kitchen_dataframe::SummarySpec { bins: spec.bins, top_values: spec.top_values, many_unique: spec.many_unique };
+    let (rows, missing, unique, shape) = kitchen_dataframe::describe_text(values, &df);
+    let shape = match shape {
+        kitchen_dataframe::ColumnShape::Top { values, other, others } => {
+            Shape::Top { values: values.into_iter().map(|(s, n)| (SharedString::from(s), n)).collect(), other, others }
+        }
+        _ => Shape::Distinct,
+    };
+    ColumnSummary { rows, missing, unique, shape }
 }
 
 /// The rows in order of column `col` (missing values last, ties in table order).

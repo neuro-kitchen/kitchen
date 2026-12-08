@@ -17,7 +17,7 @@ pub use self::arrow::ArrowEngine;
 #[cfg(all(feature = "polars", not(target_arch = "wasm32")))]
 pub use self::polars::PolarsEngine;
 
-use crate::{Reduce, Step, Table, TableError, TableResult};
+use crate::{ColumnSummary, Reduce, Step, SummarySpec, Table, TableError, TableResult};
 
 /// Runs steps on tables.
 pub trait Engine: Send + Sync {
@@ -26,6 +26,12 @@ pub trait Engine: Send + Sync {
 
     /// `table` after `step`; columns it keeps keep their role, unit and label.
     fn apply(&self, table: &Table, step: &Step) -> TableResult<Table>;
+
+    /// Every column's summary (describe). The default reads each Arrow column once, on every
+    /// target; an engine overrides it only when measured faster.
+    fn describe(&self, table: &Table, spec: &SummarySpec) -> TableResult<Vec<ColumnSummary>> {
+        table.summary(spec)
+    }
 }
 
 /// The engines this build has, the preferred one first.

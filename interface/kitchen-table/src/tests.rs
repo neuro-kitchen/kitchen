@@ -179,3 +179,23 @@ fn color_rules_and_thumbnail_cache_behave_predictably() {
     cache.arrived(g, 0, None);
     assert_eq!(cache.len(), 0, "stale generation dropped");
 }
+
+#[test]
+fn a_dataframe_source_summarises_its_base_rows() {
+    use kitchen_dataframe::{ColumnData, Table, TableView as Model};
+    let n = 200_000;
+    let t = Table::from_columns(vec![
+        ("area", ColumnData::F64((0..n).map(|i| (i % 1000) as f64).collect())),
+        ("class", ColumnData::OptText((0..n).map(|i| Some(["Tumor", "Stroma"][i % 2].to_string())).collect())),
+    ])
+    .unwrap();
+    // Every other row (a screen filter)
+    let base: Vec<usize> = (0..n).step_by(2).collect();
+    let rows = crate::DataFrameRows::new(std::sync::Arc::new(Model::of(&t)), std::sync::Arc::new(base), "cells");
+    let started = std::time::Instant::now();
+    let s = crate::RowSource::summaries(&rows, &TableSpec::default()).unwrap();
+    eprintln!("200k rows summarised in {:?}", started.elapsed());
+    assert_eq!((s[0].rows, s[0].missing, s[0].unique), (n / 2, 0, 500));
+    assert_eq!((s[1].rows, s[1].unique), (n / 2, 1));
+    assert!(matches!(&s[1].shape, Shape::Top { values, .. } if values[0].0.as_ref() == "Tumor"));
+}
