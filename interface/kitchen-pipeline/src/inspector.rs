@@ -209,6 +209,34 @@ impl Inspector {
                     m
                 })
         });
+        let can_write = crate::outputs::unwritten(p, d.catalog());
+        let add_output = (!can_write.is_empty()).then(|| {
+            let (doc, canvas, items) = (self.doc.clone(), self.canvas.downgrade(), can_write.clone());
+            Button::new("pipeline-add-output")
+                .outline()
+                .small()
+                .icon(Icon::new(IconName::LogOut))
+                .label("Add output")
+                .dropdown_menu(move |mut m: PopupMenu, _, _| {
+                    for u in &items {
+                        let (doc, canvas, u) = (doc.clone(), canvas.clone(), u.clone());
+                        m = m.item(PopupMenuItem::new(u.label.clone()).on_click(move |_, _, cx| {
+                            crate::outputs::write(&doc, &canvas, &u, cx);
+                        }));
+                    }
+                    m
+                })
+        });
+        // "nothing is written": one click writes the result at the end of the graph
+        let write_last = (p.outputs.is_empty()).then(|| can_write.first().cloned()).flatten().map(|u| {
+            let (doc, canvas) = (self.doc.clone(), self.canvas.downgrade());
+            Button::new("pipeline-write-last")
+                .primary()
+                .xsmall()
+                .icon(Icon::new(IconName::LogOut))
+                .label(format!("Write {}", u.label))
+                .on_click(move |_, _, cx| crate::outputs::write(&doc, &canvas, &u, cx))
+        });
         let doc = self.doc.clone();
         let run = Button::new("pipeline-run")
             .primary()
@@ -265,7 +293,7 @@ impl Inspector {
                 let at = pr.node.clone().map(|n| format!("{n}: ")).unwrap_or_default();
                 s = s.child(div().text_xs().text_color(color::warning()).child(format!("{at}{}", pr.message)));
             }
-            s
+            s.children(write_last)
         });
         v_flex()
             .gap(px(theme::MD))
@@ -274,7 +302,7 @@ impl Inspector {
                 div().text_sm().font_family(fonts::MONO).child(format!("{n_nodes} nodes · {n_links} edges")),
             )))
             .child(
-                h_flex().gap(px(theme::SM)).flex_wrap().child(add_op).children(add_source).child(run).children(recipe),
+                h_flex().gap(px(theme::SM)).flex_wrap().child(add_op).children(add_source).children(add_output).child(run).children(recipe),
             )
             .when(!quick.is_empty(), |d| {
                 d.child(

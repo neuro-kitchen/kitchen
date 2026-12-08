@@ -559,6 +559,22 @@ impl PipelineWorkspace {
             })
             .collect();
         let validated = self.validated.clone();
+        // Nothing written yet: one click writes the result at the end of the graph
+        let write_last = d
+            .pipeline()
+            .outputs
+            .is_empty()
+            .then(|| crate::outputs::unwritten(d.pipeline(), d.catalog()).into_iter().next())
+            .flatten()
+            .map(|u| {
+                let (doc, canvas) = (self.doc.clone(), self.canvas.downgrade());
+                Button::new("pipeline-run-write-last")
+                    .primary()
+                    .xsmall()
+                    .icon(Icon::new(IconName::LogOut))
+                    .label(format!("Write {}", u.label))
+                    .on_click(move |_, _, cx| crate::outputs::write(&doc, &canvas, &u, cx))
+            });
         v_flex()
             .id("pipeline-run-output")
             .flex_none()
@@ -593,6 +609,7 @@ impl PipelineWorkspace {
                     .into_iter()
                     .map(|(id, why)| div().text_xs().text_color(color::danger()).child(format!("{id}: {why}"))),
             )
+            .children(write_last.map(|b| h_flex().pt(px(4.)).child(b)))
     }
 }
 
