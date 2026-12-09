@@ -9,6 +9,7 @@ use std::rc::Rc;
 
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenu};
+use gpui_kit::base::{ResizeHandleContext, ResizeHandleState};
 use gpui_kit::component::resizable::{HandleEdge, resize_handle};
 use gpui_kit::component::{Icon, Selectable as _, v_flex};
 use gpui_kit::{
@@ -156,6 +157,23 @@ impl Render for PaneResize {
     }
 }
 
+/// A pane edge's look: nothing at rest (the gap between the cards is the divider; a hairline
+/// on the card's edge read as a light seam), a pill while hovered or dragged.
+fn edge_look(h: &ResizeHandleContext, _: &mut Window, _: &mut App) -> Option<AnyElement> {
+    let (len, alpha) = match h.state() {
+        ResizeHandleState::Idle => return None,
+        ResizeHandleState::Hovered => (20., 0.35),
+        ResizeHandleState::Pressed => (28., 0.6),
+        ResizeHandleState::Dragging => (44., 0.9),
+    };
+    let pill = div().flex_none().rounded_full().bg(color::text_muted()).opacity(alpha);
+    let pill = match h.axis() {
+        Axis::Horizontal => pill.w(px(3.)).h(px(len)),
+        _ => pill.h(px(3.)).w(px(len)),
+    };
+    Some(div().size_full().flex().items_center().justify_center().child(pill).into_any_element())
+}
+
 /// The resize handle of a pane: a child of the pane (which must be `relative`).
 pub fn pane_edge(key: &'static str, side: PaneSide, offset: f32) -> impl IntoElement {
     let (axis, edge) = match side {
@@ -165,6 +183,7 @@ pub fn pane_edge(key: &'static str, side: PaneSide, offset: f32) -> impl IntoEle
     };
     resize_handle::<PaneResize, PaneResize>(SharedString::from(format!("pane-edge-{key}")), axis)
         .inside(edge)
+        .with_appearance(Rc::new(edge_look))
         .on_drag(PaneResize { key, side, offset }, |d, _, _, cx| cx.new(|_| d.clone()))
 }
 
