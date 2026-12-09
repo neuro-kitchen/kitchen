@@ -14,14 +14,18 @@
 //! those to the shared [`kitchen_scene::Selection`]. [`time`] says which rows a chart bound to
 //! time shows. With the `gpui` feature, [`gpui::ChartView`] is all of it as a view.
 //!
-//! Static figures for papers (SVG, PDF) are garnish-plot's; nothing here is shared with it.
+//! Which plots a table can have, and the columns each takes, is the [`catalog`] (garnish's list,
+//! shared); [`table`] draws a table's rows as any of them kitchen-plot draws live. Static
+//! figures for papers (SVG, PDF) are lienzo's.
 
 pub mod axes;
+pub mod catalog;
 pub mod charts;
 pub mod interact;
 pub mod model;
 pub mod raster;
 pub mod scale;
+pub mod table;
 pub mod time;
 pub mod transform;
 

@@ -17,6 +17,8 @@ test = false
 default = []
 # The chart view for GPUI apps (an image of the chart, text axes, wheel zoom, drag pan, lasso)
 gpui = ["dep:gpui-kit", "dep:kitchen-ui", "dep:image", "dep:smallvec"]
+# The plot catalog's JSON schema (an app's tools describe plots with it)
+schema = ["dep:schemars"]
 
 [dependencies]
 # Rows a mark points back to, the selection a lasso fills
@@ -26,6 +28,9 @@ kitchen-math.workspace = true
 # A chart's time binding (what part of time it shows)
 kitchen-time.workspace = true
 serde.workspace = true
+# Plot kinds by their names in files (catalog::PlotKind::name, parse)
+serde_json.workspace = true
+schemars = { workspace = true, optional = true }
 # A frame's pixels as the BGRA bytes GPUI uploads, without a copy
 bytemuck.workspace = true
 gpui-kit = { workspace = true, optional = true }
@@ -36,7 +41,6 @@ smallvec = { workspace = true, optional = true }
 web-time.workspace = true
 
 [dev-dependencies]
-serde_json.workspace = true
 
 [[test]]
 name = "it"
