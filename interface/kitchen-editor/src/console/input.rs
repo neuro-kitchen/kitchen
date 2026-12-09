@@ -138,7 +138,7 @@ impl ConsoleView {
                     .h(px(self.input.height(cx).max(BOX_MIN)))
                     .flex()
                     .items_center()
-                    .px(px(theme::XS))
+                    .px(px(theme::SM))
                     .rounded(px(theme::RADIUS))
                     .border_1()
                     .border_color(color::border())

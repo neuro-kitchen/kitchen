@@ -352,7 +352,8 @@ impl Render for CodeView {
         let editor = Editor::new(&self.editor)
             .readonly(!self.editable)
             .bordered(self.bordered)
-            .when(self.input, |e| e.gutter_style(GutterStyle::default().with_gap(px(0.))))
+            // An input: the box around it is its frame and background
+            .when(self.input, |e| e.gutter_style(GutterStyle::default().with_gap(px(0.))).appearance(false))
             .when_some(height, |e, h| e.h(h))
             .when(height.is_none(), |e| e.h_full());
         let id = cx.entity_id();
