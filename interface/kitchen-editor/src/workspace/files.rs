@@ -224,7 +224,15 @@ impl CodeWorkspace {
                                 .when(selected, |d| d.bg(color::selection()))
                                 .when(!selected, |d| d.hover(|d| d.bg(color::hover())))
                                 .cursor_pointer()
-                                .on_click(cx.listener(move |w, _, window, cx| w.select(index, window, cx)))
+                                // One click opens it as the preview tab, a double-click keeps the tab
+                                .on_click(cx.listener(move |w, e: &gpui_kit::ClickEvent, window, cx| {
+                                    w.select(index, window, cx);
+                                    if e.click_count() >= 2
+                                        && let Some(path) = w.selected().map(|s| s.path.clone())
+                                    {
+                                        w.pin_tab(&path, cx);
+                                    }
+                                }))
                                 .child(div().flex_none().w(px(theme::XS)))
                                 .child(guide(depth))
                                 .child(div().flex_none().w(px(16.)))

@@ -271,3 +271,41 @@ fn the_status_bar_and_the_view_menu_drive_the_docks(cx: &mut TestAppContext) {
     frame(cx, window);
     assert!(shows("console-run", cx), "Show Console opens it");
 }
+
+#[gpui_kit::test]
+fn scripts_open_as_tabs_and_keep_their_edits(cx: &mut TestAppContext) {
+    let (window, g) = open(cx);
+    cx.update(|cx| g.shell.update(cx, |s, cx| assert!(s.set_workspace("code", cx))));
+    frame(cx, window);
+    let ws = g.code.clone();
+    let at = |name: &str, cx: &mut TestAppContext| {
+        cx.update(|cx| ws.read(cx).scripts().iter().position(|s| s.name() == name)).unwrap()
+    };
+    let select = |i: usize, cx: &mut TestAppContext| {
+        cx.update_window(window, |_, window, cx| ws.update(cx, |w, cx| w.select(i, window, cx))).unwrap();
+        frame(cx, window);
+    };
+    let tabs = |cx: &mut TestAppContext| cx.update(|cx| ws.read(cx).open_tabs().len());
+    // Opening another script turns the preview tab to it
+    select(at("broken", cx), cx);
+    let before = tabs(cx);
+    select(at("spikes", cx), cx);
+    assert_eq!(tabs(cx), before, "the preview tab was reused");
+    // An edit keeps the tab: the next script opens beside it
+    let editor = cx.update(|cx| ws.read(cx).editor()).unwrap();
+    cx.update_window(window, |_, window, cx| {
+        editor.update(cx, |e, cx| {
+            e.set_text("// edited\n", window, cx);
+            cx.emit(kitchen_ui::widgets::CodeChanged("// edited\n".into()));
+        })
+    })
+    .unwrap();
+    frame(cx, window);
+    select(at("explore", cx), cx);
+    assert_eq!(tabs(cx), before + 1);
+    // Back on the edited tab: its edits and its unsaved state are as they were left
+    select(at("spikes", cx), cx);
+    let text = cx.update(|cx| ws.read(cx).editor().map(|e| e.read(cx).text(cx))).unwrap();
+    assert_eq!(text, "// edited\n");
+    assert!(cx.update(|cx| ws.read(cx).is_dirty()));
+}

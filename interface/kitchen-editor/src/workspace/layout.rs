@@ -57,6 +57,10 @@ pub(super) struct Layout {
     scripts_open: bool,
     scripts_side: PaneSide,
     scripts_w: f32,
+    /// Each script tab: its script and its id in the dock.
+    editors: Vec<(PathBuf, PanelId, Entity<EditorPanel>)>,
+    /// Tabs to take out of the dock at the next frame (it needs the window).
+    to_close: Vec<Entity<EditorPanel>>,
     _console_events: Option<Subscription>,
 }
 
@@ -121,9 +125,20 @@ impl CodeWorkspace {
             tabs.push((Part::Variables, PanelId::from(p.entity_id())));
             handles.push(panel_handle(p));
         }
-        let editor = panel_handle(EditorPanel::new(me.clone(), cx));
+        // A tab per open script (one empty editor when none is open)
+        let mut editors = Vec::new();
+        let mut handles_c: Vec<Arc<dyn PanelView>> = Vec::new();
+        let paths: Vec<Option<PathBuf>> =
+            if self.open.is_empty() { vec![None] } else { self.open.iter().cloned().map(Some).collect() };
+        for path in paths {
+            let p = EditorPanel::new(me.clone(), path.clone(), cx);
+            if let Some(path) = path {
+                editors.push((path, PanelId::from(p.entity_id()), p.clone()));
+            }
+            handles_c.push(panel_handle(p));
+        }
         area.update(cx, |a, cx| {
-            a.set_center(panels::group(vec![editor], cx), window, cx);
+            a.set_center(panels::group(handles_c, cx), window, cx);
             a.set_dock(DockPlacement::Bottom, panels::group(handles, cx), window, cx);
             if fresh {
                 a.set_dock_size(DockPlacement::Bottom, px(TOOLS_H), window, cx);
@@ -137,6 +152,8 @@ impl CodeWorkspace {
             scripts_open: old.as_ref().is_none_or(|l| l.scripts_open),
             scripts_side: old.as_ref().map_or(PaneSide::Left, |l| l.scripts_side),
             scripts_w: old.as_ref().map_or(248., |l| l.scripts_w),
+            editors,
+            to_close: Vec::new(),
             _console_events: events,
         });
     }
@@ -167,6 +184,45 @@ impl CodeWorkspace {
             a.select_panel(id, window, cx)
         });
         cx.notify();
+    }
+
+    /// A new tab for `path` beside the others (when the dock is built; it builds them itself).
+    pub(super) fn add_tab(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
+        let me = cx.entity();
+        let Some(l) = &mut self.layout else { return };
+        // The empty editor of a workspace with nothing open becomes this tab
+        let p = EditorPanel::new(me, Some(path.to_path_buf()), cx);
+        l.editors.push((path.to_path_buf(), PanelId::from(p.entity_id()), p.clone()));
+        l.area.update(cx, |a, cx| a.add_panel_view(panel_handle(p), DockPlacement::Center, None, window, cx));
+    }
+
+    /// The preview tab of `old` now shows `new`.
+    pub(super) fn retarget_tab(&mut self, old: &Path, new: &Path, cx: &mut Context<Self>) {
+        let Some(l) = &mut self.layout else { return };
+        if let Some(t) = l.editors.iter_mut().find(|t| t.0 == old) {
+            t.0 = new.to_path_buf();
+            t.2.update(cx, |p, cx| {
+                p.path = Some(new.to_path_buf());
+                cx.notify();
+            });
+        }
+    }
+
+    /// Shows tab `path` in its group.
+    pub(super) fn show_tab(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(l) = &self.layout else { return };
+        if let Some(id) = l.editors.iter().find(|t| t.0 == path).map(|t| t.1) {
+            l.area.update(cx, |a, cx| a.select_panel(id, window, cx));
+        }
+    }
+
+    /// Tab `path` leaves the list (and the dock at the next frame, when it is still there).
+    pub(super) fn drop_tab_panel(&mut self, path: &Path, _: &mut Context<Self>) {
+        let Some(l) = &mut self.layout else { return };
+        if let Some(ix) = l.editors.iter().position(|t| t.0 == path) {
+            let (_, _, panel) = l.editors.remove(ix);
+            l.to_close.push(panel);
+        }
     }
 
     /// Scripts shows.
@@ -259,6 +315,18 @@ impl CodeWorkspace {
 impl Render for CodeWorkspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.ensure_layout(window, cx);
+        // Tabs closed outside the dock (a script removed) leave it now
+        if let Some(l) = &mut self.layout {
+            let ids = std::mem::take(&mut l.to_close);
+            let area = l.area.clone();
+            area.update(cx, |a, cx| {
+                for panel in ids {
+                    if a.panel(PanelId::from(panel.entity_id())).is_some() {
+                        a.remove_panel(panel, window, cx);
+                    }
+                }
+            });
+        }
         if let Some(part) = self.reveal.take() {
             self.show_part(part, window, cx);
         }
@@ -302,18 +370,21 @@ impl Render for CodeWorkspace {
     }
 }
 
-/// The editor as the dock's centre tab: the open script's name, its bar and code.
+/// A script's tab in the dock's centre: its name (● while unsaved, slanted while a preview), its
+/// bar and code. The selected script's tab shows the workspace's editor; another tab in view (a
+/// split) shows its kept editor, and a click selects it.
 pub struct EditorPanel {
     ws: Entity<CodeWorkspace>,
+    pub(super) path: Option<PathBuf>,
     focus: FocusHandle,
     _ws: Subscription,
 }
 
 impl EditorPanel {
-    fn new(ws: Entity<CodeWorkspace>, cx: &mut App) -> Entity<Self> {
+    fn new(ws: Entity<CodeWorkspace>, path: Option<PathBuf>, cx: &mut App) -> Entity<Self> {
         cx.new(|cx| {
             let _ws = cx.observe(&ws, |_, _, cx| cx.notify());
-            Self { ws, focus: cx.focus_handle(), _ws }
+            Self { ws, path, focus: cx.focus_handle(), _ws }
         })
     }
 }
@@ -331,24 +402,44 @@ impl BasePanel for EditorPanel {
         "kitchen.code.editor"
     }
 
-    fn closable(&self, _: &App) -> bool {
-        false
+    /// A tab closes unless it has unsaved edits or is the last one.
+    fn closable(&self, cx: &App) -> bool {
+        let w = self.ws.read(cx);
+        self.path.as_deref().is_some_and(|p| !w.tab_dirty(p)) && w.open.len() > 1
     }
 
     fn zoomable(&self, _: &App) -> bool {
         true
+    }
+
+    /// Shown by a click on its tab: its script is selected.
+    fn set_active(&mut self, active: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let (Some(path), true) = (self.path.clone(), active) else { return };
+        let ws = self.ws.downgrade();
+        window.defer(cx, move |window, cx| {
+            let _ = ws.update(cx, |w, cx| w.select_path(&path, window, cx));
+        });
+    }
+
+    fn on_removed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(path) = self.path.clone() else { return };
+        let ws = self.ws.downgrade();
+        window.defer(cx, move |window, cx| {
+            let _ = ws.update(cx, |w, cx| w.close_tab(&path, window, cx));
+        });
     }
 }
 
 impl Panel for EditorPanel {
     fn title(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let w = self.ws.read(cx);
-        let name = w.selected().map_or_else(
-            || "Editor".to_string(),
-            |s| s.path.file_name().map_or_else(|| "Editor".into(), |n| n.to_string_lossy().into_owned()),
-        );
-        let text = if w.dirty { format!("{name} ●") } else { name };
-        panels::tab_title(IconName::FileCode, text)
+        let Some(path) = &self.path else {
+            return panels::tab_title(IconName::FileCode, "Editor".to_string()).into_any_element();
+        };
+        let name = path.file_name().map_or_else(|| "Editor".into(), |n| n.to_string_lossy().into_owned());
+        let text = if w.tab_dirty(path) { format!("{name} ●") } else { name };
+        let title = panels::tab_title(IconName::FileCode, text);
+        if w.tab_preview(path) { div().italic().child(title).into_any_element() } else { title.into_any_element() }
     }
 
     fn zoom_control(&self, _: &App) -> Option<PanelControl> {
@@ -362,7 +453,25 @@ impl Panel for EditorPanel {
 
 impl Render for EditorPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let body = self.ws.update(cx, |w, cx| w.editor_part(window, cx));
+        let selected = self.ws.read(cx).selected().map(|s| s.path.clone());
+        let body = match &self.path {
+            Some(p) if Some(p) != selected.as_ref() => match self.ws.read(cx).tab_view(p) {
+                // Another tab in view: its kept editor; a click selects it
+                Some(view) => {
+                    let (ws, path) = (self.ws.downgrade(), p.clone());
+                    div()
+                        .size_full()
+                        .bg(color::canvas())
+                        .capture_any_mouse_down(move |_, window, cx| {
+                            let _ = ws.update(cx, |w, cx| w.select_path(&path, window, cx));
+                        })
+                        .child(view)
+                        .into_any_element()
+                }
+                None => div().size_full().bg(color::canvas()).into_any_element(),
+            },
+            _ => self.ws.update(cx, |w, cx| w.editor_part(window, cx)),
+        };
         div().size_full().min_h_0().child(body)
     }
 }

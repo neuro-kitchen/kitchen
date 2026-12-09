@@ -8,6 +8,7 @@
 //! ([`CodeWorkspace::new`] takes them). Running a script is a job with a cancel button; what it
 //! ran is reported ([`CodeEvent::Finished`]) for the app to record in its session.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
@@ -134,6 +135,13 @@ pub struct CodeWorkspace {
     /// A new script and its template: removed when another is opened while it is still the
     /// template (a script nobody wrote in is not kept).
     untouched: Option<(PathBuf, String)>,
+    /// The scripts open as tabs, in order, and the preview tab (replaced by the next script opened
+    /// until it is edited).
+    open: Vec<PathBuf>,
+    preview: Option<PathBuf>,
+    /// The editors of open tabs not selected now: their edits and undo kept, and whether they
+    /// differ from their files.
+    buffers: HashMap<PathBuf, (Entity<CodeView>, Subscription, bool)>,
     /// The text ruff formatted on save, shown in the editor at the next frame (it needs the window).
     formatted: Option<String>,
     /// That text once shown: its change event is not an edit.
@@ -240,6 +248,9 @@ impl CodeWorkspace {
             watched: None,
             conflict: None,
             untouched: None,
+            open: Vec::new(),
+            preview: None,
+            buffers: HashMap::new(),
             formatted: None,
             shown_formatted: None,
             tool_problems: Vec::new(),
@@ -316,6 +327,16 @@ impl CodeWorkspace {
     }
 
     /// The editor, when a script is open.
+    /// The open script differs from its file.
+    pub fn is_dirty(&self) -> bool {
+        self.dirty
+    }
+
+    /// The scripts open as tabs, in order.
+    pub fn open_tabs(&self) -> &[PathBuf] {
+        &self.open
+    }
+
     pub fn editor(&self) -> Option<Entity<CodeView>> {
         self.editor.as_ref().map(|(e, _)| e.clone())
     }

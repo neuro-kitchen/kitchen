@@ -52,8 +52,36 @@ impl CodeWorkspace {
             cx.notify();
             return;
         }
-        let text = self.store.read(&s.path).unwrap_or_default();
+        // The editor leaving keeps its edits (its tab stays open)
+        if let (Some(old), Some((view, sub))) = (self.selected().map(|s| s.path.clone()), self.editor.take())
+            && old != s.path
+            && self.open.contains(&old)
+        {
+            self.buffers.insert(old, (view, sub, self.dirty));
+        }
+        self.open_tab(&s.path, window, cx);
         let language = s.language;
+        // An open tab's editor comes back as it was left
+        if let Some((editor, sub, dirty)) = self.buffers.remove(&s.path) {
+            let text = editor.read(cx).text(cx);
+            self.cell_runs = Some(Self::watch_cells(&editor, cx));
+            let state = editor.read(cx).editor().clone();
+            self.caret_watch = Some(cx.observe(&state, |_, _, cx| cx.notify()));
+            self.attach_servers(&s, &text, &editor, cx);
+            self.tracking =
+                Some(ChangeTracking::open(&s.path, &self.store.read(&s.path).unwrap_or_default(), self.change_base));
+            self.watched = Some(Watched::new(&s.path, &text));
+            self.conflict = None;
+            self.editor = Some((editor, sub));
+            self.selected = Some(i);
+            self.refresh_cells(cx);
+            self.dirty = dirty;
+            self.output = None;
+            self.refresh_changes(cx);
+            cx.notify();
+            return;
+        }
+        let text = self.store.read(&s.path).unwrap_or_default();
         let problems = s.meta.problems.clone();
         let editor = cx.new(|cx| {
             CodeView::new(language, text.clone(), window, cx)
@@ -68,6 +96,10 @@ impl CodeWorkspace {
                 return;
             }
             this.dirty = true;
+            // An edited preview tab stays
+            if this.preview.is_some() && this.preview.as_ref() == this.selected().map(|s| &s.path) {
+                this.preview = None;
+            }
             // The servers see each edit (their problems come back as you type)
             if let Some(path) = this.selected().map(|s| s.path.clone()) {
                 let uri = crate::lsp::uri(&path);
@@ -166,7 +198,98 @@ impl CodeWorkspace {
         self.selected = None;
         self.editor = None;
         self.dirty = false;
+        self.forget_tab(&path, cx);
         self.rescan(cx);
         true
+    }
+
+    /// `path` as a tab: the one it has, else the preview tab turned to it (when not edited),
+    /// else a new preview tab.
+    fn open_tab(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
+        if self.open.iter().any(|p| p == path) {
+            self.show_tab(path, window, cx);
+            return;
+        }
+        let reuse = self
+            .preview
+            .clone()
+            .filter(|p| !self.buffers.get(p).is_some_and(|b| b.2))
+            .filter(|p| !(self.dirty && self.selected().is_some_and(|s| &s.path == p)));
+        match reuse.and_then(|p| self.open.iter().position(|o| *o == p)) {
+            Some(ix) => {
+                let old = std::mem::replace(&mut self.open[ix], path.to_path_buf());
+                self.buffers.remove(&old);
+                self.retarget_tab(&old, path, cx);
+            }
+            None => {
+                self.open.push(path.to_path_buf());
+                self.add_tab(path, window, cx);
+            }
+        }
+        self.preview = Some(path.to_path_buf());
+        self.show_tab(path, window, cx);
+    }
+
+    /// Keeps tab `path` open when it is the preview (a double-click, an edit).
+    pub(super) fn pin_tab(&mut self, path: &Path, cx: &mut Context<Self>) {
+        if self.preview.as_deref() == Some(path) {
+            self.preview = None;
+            cx.notify();
+        }
+    }
+
+    /// A tab closed: its editor goes, and another open tab shows when it was the selected one.
+    pub(super) fn close_tab(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
+        let was = self.selected().is_some_and(|s| s.path == path);
+        self.forget_tab(path, cx);
+        if was {
+            self.editor = None;
+            self.selected = None;
+            self.dirty = false;
+            self.cells.clear();
+            if let Some(next) = self.open.last().cloned()
+                && let Some(i) = self.scripts.iter().position(|s| s.path == next)
+            {
+                self.select(i, window, cx);
+            }
+        }
+        cx.notify();
+    }
+
+    fn forget_tab(&mut self, path: &Path, cx: &mut Context<Self>) {
+        self.open.retain(|p| p != path);
+        self.buffers.remove(path);
+        if self.preview.as_deref() == Some(path) {
+            self.preview = None;
+        }
+        self.drop_tab_panel(path, cx);
+    }
+
+    /// Tab `path` differs from its file.
+    pub(super) fn tab_dirty(&self, path: &Path) -> bool {
+        if self.selected().is_some_and(|s| s.path == path) {
+            return self.dirty;
+        }
+        self.buffers.get(path).is_some_and(|b| b.2)
+    }
+
+    /// Tab `path` is the preview.
+    pub(super) fn tab_preview(&self, path: &Path) -> bool {
+        self.preview.as_deref() == Some(path)
+    }
+
+    /// The editor of a tab not selected now (its split shows it).
+    pub(super) fn tab_view(&self, path: &Path) -> Option<Entity<CodeView>> {
+        self.buffers.get(path).map(|b| b.0.clone())
+    }
+
+    /// Selects the script at `path` (a tab's click).
+    pub(super) fn select_path(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
+        if self.selected().is_some_and(|s| s.path == path) {
+            return;
+        }
+        if let Some(i) = self.scripts.iter().position(|s| s.path == path) {
+            self.select(i, window, cx);
+        }
     }
 }
