@@ -309,3 +309,45 @@ fn scripts_open_as_tabs_and_keep_their_edits(cx: &mut TestAppContext) {
     assert_eq!(text, "// edited\n");
     assert!(cx.update(|cx| ws.read(cx).is_dirty()));
 }
+
+#[gpui_kit::test]
+fn line_commands_edit_the_script_and_the_go_bar_jumps(cx: &mut TestAppContext) {
+    let (window, g) = open(cx);
+    cx.update(|cx| g.shell.update(cx, |s, cx| assert!(s.set_workspace("code", cx))));
+    frame(cx, window);
+    let ws = g.code.clone();
+    let i = cx.update(|cx| ws.read(cx).scripts().iter().position(|s| s.name() == "explore")).unwrap();
+    cx.update_window(window, |_, window, cx| ws.update(cx, |w, cx| w.select(i, window, cx))).unwrap();
+    frame(cx, window);
+    let editor = cx.update(|cx| ws.read(cx).editor()).unwrap();
+    cx.update_window(window, |_, window, cx| {
+        editor.update(cx, |e, cx| e.set_text("a = 1\nb = 2\n", window, cx));
+        editor.update(cx, |e, cx| e.go_to_line(1, window, cx));
+    })
+    .unwrap();
+    let r = g.registry.clone();
+    let run = |id: &'static str, cx: &mut TestAppContext| {
+        cx.update_window(window, |_, window, cx| r.run(id, Value::Null, window, cx)).unwrap().unwrap();
+        frame(cx, window);
+    };
+    let text = |cx: &mut TestAppContext| cx.update(|cx| editor.read(cx).text(cx));
+    run("code.toggle_comment", cx);
+    assert_eq!(text(cx), "# a = 1\nb = 2\n");
+    run("code.toggle_comment", cx);
+    assert_eq!(text(cx), "a = 1\nb = 2\n");
+    run("code.move_lines_down", cx);
+    assert_eq!(text(cx), "b = 2\na = 1\n");
+    assert_eq!(cx.update(|cx| editor.read(cx).cursor_line(cx)), 1, "the caret moves with its line");
+    run("code.duplicate_lines", cx);
+    assert_eq!(text(cx), "b = 2\na = 1\na = 1\n");
+    // Go to Symbol opens the bar, with the script's names as rows
+    cx.update_window(window, |_, window, cx| {
+        editor.update(cx, |e, cx| e.set_text("def main():\n    pass\n", window, cx))
+    })
+    .unwrap();
+    run("code.go_to_symbol", cx);
+    assert!(cx.update(|cx| ws.read(cx).go_bar_open()));
+    cx.simulate_keystrokes(window.into(), "enter");
+    frame(cx, window);
+    assert!(!cx.update(|cx| ws.read(cx).go_bar_open()), "a pick closes it");
+}

@@ -200,7 +200,7 @@ impl LspClient {
     }
 
     /// A request at byte `offset` of `text` (the document synced first).
-    pub(super) fn at(&self, method: &str, uri: &str, text: &str, offset: usize, extra: Value) -> Result<Value> {
+    pub(crate) fn at(&self, method: &str, uri: &str, text: &str, offset: usize, extra: Value) -> Result<Value> {
         self.sync(uri, text)?;
         let (line, character) = position(text, offset);
         let mut params = json!({"textDocument": {"uri": uri}, "position": {"line": line, "character": character}});

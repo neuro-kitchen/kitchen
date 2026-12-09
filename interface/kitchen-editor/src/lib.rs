@@ -38,6 +38,7 @@ pub mod keys;
 pub mod language_servers;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod language_servers_page;
+pub mod line_ops;
 pub mod lsp;
 pub mod panels;
 pub mod python_check;

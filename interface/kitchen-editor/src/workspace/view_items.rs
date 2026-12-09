@@ -11,7 +11,7 @@ use super::layout::Part;
 use super::*;
 
 /// The View commands' ids, in the menu's order (`None`: a separator).
-const VIEW: [Option<&str>; 13] = [
+const VIEW: [Option<&str>; 18] = [
     Some("code.zoom_in"),
     Some("code.zoom_out"),
     Some("code.zoom_reset"),
@@ -24,6 +24,11 @@ const VIEW: [Option<&str>; 13] = [
     Some("code.show_output"),
     Some("code.show_problems"),
     Some("code.show_variables"),
+    None,
+    Some("code.go_to_line"),
+    Some("code.go_to_symbol"),
+    Some("code.next_problem"),
+    Some("code.toggle_wrap"),
     None,
 ];
 
@@ -69,6 +74,68 @@ impl CodeWorkspace {
         ];
         for (id, title, key, icon, f) in toggles {
             registry.add(CommandSpec::new(id, title, icon, on(&me, f)).group("View").key(key));
+        }
+        // The editor's commands: their keys are bound in the editor (keys.rs), so they act on the
+        // code only while it has the focus; here they are for the palette and the menus
+        type Run = fn(&mut CodeWorkspace, &mut Window, &mut Context<CodeWorkspace>);
+        let edits: [(&str, &str, &str, &str, IconName, Run); 13] = [
+            ("code.go_to_line", "Go to Line…", "Go", "go_to_line", IconName::ArrowRight, |w, window, cx| {
+                w.open_goto(super::goto::GoKind::Line, "", window, cx)
+            }),
+            ("code.go_to_symbol", "Go to Symbol…", "Go", "go_to_symbol", IconName::Search, |w, window, cx| {
+                w.open_goto(super::goto::GoKind::Symbol, "", window, cx)
+            }),
+            ("code.references", "Find References", "Go", "references", IconName::Search, |w, window, cx| {
+                w.find_references(window, cx)
+            }),
+            ("code.rename", "Rename Symbol…", "Edit", "rename", IconName::Replace, |w, window, cx| {
+                w.start_rename(window, cx)
+            }),
+            ("code.next_problem", "Next Problem", "Go", "next_problem", IconName::TriangleAlert, |w, window, cx| {
+                w.next_problem(false, window, cx)
+            }),
+            (
+                "code.previous_problem",
+                "Previous Problem",
+                "Go",
+                "previous_problem",
+                IconName::TriangleAlert,
+                |w, window, cx| w.next_problem(true, window, cx),
+            ),
+            ("code.toggle_comment", "Toggle Comment", "Edit", "toggle_comment", IconName::Hash, |w, window, cx| {
+                w.toggle_comment(window, cx)
+            }),
+            ("code.format", "Format Script", "Edit", "format", IconName::FileText, |w, window, cx| {
+                w.format_script(window, cx)
+            }),
+            ("code.move_lines_up", "Move Lines Up", "Edit", "move_lines_up", IconName::ArrowUp, |w, window, cx| {
+                w.move_lines(true, window, cx)
+            }),
+            (
+                "code.move_lines_down",
+                "Move Lines Down",
+                "Edit",
+                "move_lines_down",
+                IconName::ArrowDown,
+                |w, window, cx| w.move_lines(false, window, cx),
+            ),
+            ("code.duplicate_lines", "Duplicate Lines", "Edit", "duplicate_lines", IconName::Copy, |w, window, cx| {
+                w.duplicate_lines(window, cx)
+            }),
+            (
+                "code.select_next_match",
+                "Select Next Match",
+                "Edit",
+                "select_next_match",
+                IconName::TextCursor,
+                |w, _, cx| w.select_next_match(cx),
+            ),
+            ("code.toggle_wrap", "Word Wrap", "View", "toggle_wrap", IconName::FileText, |w, window, cx| {
+                w.toggle_wrap(window, cx)
+            }),
+        ];
+        for (id, title, group, key, icon, f) in edits {
+            registry.add(CommandSpec::new(id, title, icon, on(&me, f)).group(group).hint(with_key(title, key)));
         }
         let parts: [(&str, Part, Option<&str>); 4] = [
             ("code.show_console", Part::Console, Some("ctrl-`")),

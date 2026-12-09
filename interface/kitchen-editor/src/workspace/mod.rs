@@ -38,12 +38,15 @@ use crate::keys::{self, OpenExternal, RunScript, SaveScript, ToggleChanges, with
 use crate::run::{AsyncRunner, RunOutput, Runner, default_runner};
 use crate::script::Script;
 use crate::store::{FileStore, ScriptStore};
+use gpui_kit::AnyElement;
 
 mod actions;
 mod cells_run;
 mod documents;
+mod edit_ops;
 mod files;
 mod folders;
+mod goto;
 mod layout;
 mod output;
 mod outside;
@@ -166,6 +169,10 @@ pub struct CodeWorkspace {
     /// The folders under the scripts folder (an empty one shows too).
     folders: Vec<PathBuf>,
     /// A name being typed in the tree (new folder or script, rename).
+    /// The go bar over the editor (Ctrl+G, Ctrl+Shift+O, Shift+F12, F2).
+    goto: Option<goto::GoTo>,
+    /// Long lines wrap (Alt+Z).
+    wrap: bool,
     name_edit: Option<(folders::NameEdit, Entity<gpui_kit::component::input::InputState>, Subscription)>,
     /// The Console in the dock, when the app has one.
     repl: Option<Entity<crate::console::ConsoleView>>,
@@ -264,6 +271,8 @@ impl CodeWorkspace {
             reveal: None,
             folded: Default::default(),
             folders: Vec::new(),
+            goto: None,
+            wrap: false,
             name_edit: None,
             repl: None,
             git: Default::default(),
@@ -330,6 +339,11 @@ impl CodeWorkspace {
     /// The open script differs from its file.
     pub fn is_dirty(&self) -> bool {
         self.dirty
+    }
+
+    /// The go bar is open (Go to Line, Go to Symbol, references, rename).
+    pub fn go_bar_open(&self) -> bool {
+        self.goto.is_some()
     }
 
     /// The scripts open as tabs, in order.

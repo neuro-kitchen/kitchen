@@ -248,13 +248,14 @@ impl CodeWorkspace {
                         }),
                 )
         });
+        let goto = if document.is_none() { self.goto_view(cx) } else { None };
         let body = match &shown {
             Some(editor) => v_flex()
                 .flex_1()
                 .min_h_0()
                 .w_full()
                 .children(missing)
-                .child(div().flex_1().min_h_0().w_full().child(editor.clone()))
+                .child(div().relative().flex_1().min_h_0().w_full().child(editor.clone()).children(goto))
                 .into_any_element(),
             None => div()
                 .flex_1()
@@ -297,6 +298,23 @@ impl CodeWorkspace {
                 }
                 cx.stop_propagation();
             }))
+            .on_action(
+                cx.listener(|w, _: &keys::GoToLine, window, cx| w.open_goto(super::goto::GoKind::Line, "", window, cx)),
+            )
+            .on_action(cx.listener(|w, _: &keys::GoToSymbol, window, cx| {
+                w.open_goto(super::goto::GoKind::Symbol, "", window, cx)
+            }))
+            .on_action(cx.listener(|w, _: &keys::FindReferences, window, cx| w.find_references(window, cx)))
+            .on_action(cx.listener(|w, _: &keys::RenameSymbol, window, cx| w.start_rename(window, cx)))
+            .on_action(cx.listener(|w, _: &keys::NextProblem, window, cx| w.next_problem(false, window, cx)))
+            .on_action(cx.listener(|w, _: &keys::PreviousProblem, window, cx| w.next_problem(true, window, cx)))
+            .on_action(cx.listener(|w, _: &keys::ToggleComment, window, cx| w.toggle_comment(window, cx)))
+            .on_action(cx.listener(|w, _: &keys::FormatScript, window, cx| w.format_script(window, cx)))
+            .on_action(cx.listener(|w, _: &keys::MoveLinesUp, window, cx| w.move_lines(true, window, cx)))
+            .on_action(cx.listener(|w, _: &keys::MoveLinesDown, window, cx| w.move_lines(false, window, cx)))
+            .on_action(cx.listener(|w, _: &keys::DuplicateLines, window, cx| w.duplicate_lines(window, cx)))
+            .on_action(cx.listener(|w, _: &keys::SelectNextMatch, _, cx| w.select_next_match(cx)))
+            .on_action(cx.listener(|w, _: &keys::ToggleWrap, window, cx| w.toggle_wrap(window, cx)))
             .on_action(cx.listener(|w, _: &RunScript, _, cx| {
                 // In a cell document Ctrl+Enter runs the cell at the caret
                 let ran = if w.has_cells() { w.run_cell(cx) } else { w.run_selected(Value::Null, cx) };
@@ -393,8 +411,7 @@ fn ports(p: &[Port]) -> String {
 fn enclosing(text: &str, line: usize) -> Option<String> {
     let lines: Vec<&str> = text.split('\n').collect();
     let indent = |l: &str| l.len() - l.trim_start().len();
-    let mut limit =
-        lines.get(line).map_or(usize::MAX, |l| if l.trim().is_empty() { usize::MAX } else { indent(l) });
+    let mut limit = lines.get(line).map_or(usize::MAX, |l| if l.trim().is_empty() { usize::MAX } else { indent(l) });
     for l in lines[..line.min(lines.len())].iter().rev() {
         let t = l.trim_start();
         if t.is_empty() || indent(l) >= limit {
