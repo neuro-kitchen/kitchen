@@ -39,10 +39,11 @@ use crate::script::Script;
 use crate::store::{FileStore, ScriptStore};
 
 mod actions;
-mod dock;
 mod documents;
 mod files;
 mod folders;
+mod layout;
+mod output;
 mod outside;
 mod servers;
 mod tabs;
@@ -141,16 +142,10 @@ pub struct CodeWorkspace {
     _watch: Option<Task<()>>,
     /// What the editor completes: the app's names and Python's.
     vocabulary: Rc<Vocabulary>,
-    /// The dock under the editor: Output and the Console.
-    dock: dock::Dock,
-    /// The scripts list shows.
-    sidebar_open: bool,
-    /// The scripts list is left of the editor (else right).
-    files_left: bool,
-    /// The scripts list's width.
-    files_w: f32,
-    /// Resizing the scripts list: where the drag started, and the width then.
-    files_drag: Option<(f32, f32)>,
+    /// The workspace's dock (built at the first frame): Scripts, the editor, the pinned group.
+    layout: Option<layout::Layout>,
+    /// A part to bring to the front at the next frame (a run shows Output).
+    reveal: Option<layout::Part>,
     /// Folders folded in the scripts list.
     folded: std::collections::BTreeSet<PathBuf>,
     /// The folders under the scripts folder (an empty one shows too).
@@ -244,11 +239,8 @@ impl CodeWorkspace {
             missing_servers: Vec::new(),
             _watch: None,
             vocabulary: Rc::new(Vocabulary::python()),
-            dock: Default::default(),
-            sidebar_open: true,
-            files_left: true,
-            files_w: 248.,
-            files_drag: None,
+            layout: None,
+            reveal: None,
             folded: Default::default(),
             folders: Vec::new(),
             name_edit: None,
@@ -272,7 +264,7 @@ impl CodeWorkspace {
         ws
     }
 
-    /// Puts `console` in the dock under the editor (its tab beside Output).
+    /// Puts `console` in the pinned group, with Variables beside it.
     pub fn set_console(&mut self, console: Entity<crate::console::ConsoleView>) {
         self.repl = Some(console);
     }

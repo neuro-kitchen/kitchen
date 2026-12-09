@@ -5,8 +5,10 @@
 //! - [`variables`]: the app's tables and what Python holds.
 
 use gpui_kit::base::dock::{Panel as BasePanel, PanelEvent};
-use gpui_kit::base::dock::DockLayout;
-use gpui_kit::component::dock::{Panel, PanelControl, panel_handle};
+use std::sync::Arc;
+
+use gpui_kit::base::dock::{DockLayout, PanelView};
+use gpui_kit::component::dock::{Panel, PanelControl};
 use gpui_kit::{
     AnyView, App, AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable, IntoElement,
     ParentElement as _, Render, SharedString, Styled as _, Window, div,
@@ -70,7 +72,7 @@ impl Render for PinnedPanel {
     }
 }
 
-/// The pinned panels as one tab group, in their order (the first shown).
-pub fn group(panels: &[Entity<PinnedPanel>], cx: &App) -> DockLayout {
-    panels.iter().fold(DockLayout::tabs(), |l, p| l.panel_view(panel_handle(p.clone()), cx))
+/// Panels as one tab group, in their order (the first shown).
+pub fn group(panels: Vec<Arc<dyn PanelView>>, cx: &App) -> DockLayout {
+    panels.into_iter().fold(DockLayout::tabs(), |l, p| l.panel_view(p, cx))
 }

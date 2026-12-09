@@ -74,7 +74,7 @@ impl CodeWorkspace {
         let job = jobs::start("script", &format!("Running {}", script.name()), false)?;
         self.running = Some(job.id);
         self.message = None;
-        self.show_dock(dock::DockTab::Output);
+        self.reveal = Some(layout::Part::Output);
         let input = json!({ "args": args, "context": (self.context)(cx) });
         let runner = self.runner.clone();
         let pending = self

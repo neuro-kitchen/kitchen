@@ -305,52 +305,16 @@ impl CodeWorkspace {
                     .into_any_element(),
             );
         }
-        let left = self.files_left;
-        let edge = div()
-            .absolute()
-            .top_0()
-            .bottom_0()
-            .when(left, |d| d.right(px(-3.)))
-            .when(!left, |d| d.left(px(-3.)))
-            .w(px(6.))
-            .cursor_col_resize()
-            .on_mouse_down(
-                gpui_kit::MouseButton::Left,
-                cx.listener(|w, e: &gpui_kit::MouseDownEvent, _, cx| {
-                    w.files_drag = Some((e.position.x.as_f32(), w.files_w));
-                    cx.stop_propagation();
-                }),
-            );
         let me = cx.entity().downgrade();
         v_flex()
             .id("code-scripts-pane")
-            .relative()
-            .flex_none()
-            .w(px(self.files_w))
-            // Right-click: where the pane sits, and the rest of its actions
+            .size_full()
             .context_menu(move |m: PopupMenu, _, _| {
-                let (a, b, c) = (me.clone(), me.clone(), me.clone());
-                m.item(PopupMenuItem::new(if left { "Move to the right" } else { "Move to the left" }).on_click(
-                    move |_, _, cx| {
-                        let _ = a.update(cx, |w, cx| {
-                            w.files_left = !w.files_left;
-                            cx.notify();
-                        });
-                    },
-                ))
-                .item(PopupMenuItem::new("Look for scripts again").on_click(move |_, _, cx| {
-                    let _ = b.update(cx, |w, cx| w.rescan(cx));
-                }))
-                .separator()
-                .item(PopupMenuItem::new("Hide the scripts").on_click(move |_, _, cx| {
-                    let _ = c.update(cx, |w, cx| {
-                        w.sidebar_open = false;
-                        cx.notify();
-                    });
+                let me = me.clone();
+                m.item(PopupMenuItem::new("Look for scripts again").on_click(move |_, _, cx| {
+                    let _ = me.update(cx, |w, cx| w.rescan(cx));
                 }))
             })
-            .h_full()
-            .rounded(px(theme::RADIUS_LG))
             .bg(color::panel())
             .child(
                 h_flex()
@@ -368,9 +332,9 @@ impl CodeWorkspace {
                             .min_w_0()
                             .truncate()
                             .text_xs()
-                            .font_weight(FontWeight::SEMIBOLD)
                             .text_color(color::text_muted())
-                            .child(format!("SCRIPTS  {}", self.scripts.len())),
+                            .font_family(theme::fonts::MONO)
+                            .child(home_short(&self.dir)),
                     )
                     .child({
                         let me = cx.entity().downgrade();
@@ -429,6 +393,14 @@ impl CodeWorkspace {
                     .gap(px(1.))
                     .children(rows),
             )
-            .child(edge)
+    }
+}
+
+/// `dir` with the home folder as `~` (the scripts pane's heading).
+pub(super) fn home_short(dir: &std::path::Path) -> String {
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    match home.as_deref().and_then(|h| dir.strip_prefix(h).ok()) {
+        Some(rest) => format!("~/{}", rest.display()),
+        None => dir.display().to_string(),
     }
 }

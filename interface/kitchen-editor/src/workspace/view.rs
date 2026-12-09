@@ -1,9 +1,10 @@
-//! The workspace on screen: the bar, the editor, the run panel and the change marks' controls.
+//! The editor part: the bar, the editor or a document, and the change marks' controls.
 
 use super::*;
 
-impl Render for CodeWorkspace {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+impl CodeWorkspace {
+    /// The editor part (the dock's centre): the tab bar, banners and the editor or a document.
+    pub(super) fn editor_part(&mut self, window: &mut Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         if let Some(text) = self.formatted.take()
             && let Some(editor) = self.editor()
         {
@@ -73,7 +74,9 @@ impl Render for CodeWorkspace {
             .border_b_1()
             .border_color(color::border())
             .bg(color::panel())
+            .child(self.side_button("code-toggle-scripts", gpui_kit::base::dock::DockPlacement::Left, cx))
             .children(tab)
+            .children(what.map(|w| div().min_w_0().truncate().text_xs().text_color(color::accent_mark()).child(w)))
             .children(document_name.map(|name| {
                 h_flex()
                     .flex_none()
@@ -136,18 +139,7 @@ impl Render for CodeWorkspace {
                     )
                 })
             })
-            .child(
-                Button::new("code-toggle-scripts")
-                    .ghost()
-                    .xsmall()
-                    .icon(IconName::PanelRight)
-                    .selected(self.sidebar_open)
-                    .tooltip("Show or hide the scripts")
-                    .on_click(cx.listener(|w, _, _, cx| {
-                        w.sidebar_open = !w.sidebar_open;
-                        cx.notify();
-                    })),
-            );
+            .child(self.side_button("code-toggle-panels", gpui_kit::base::dock::DockPlacement::Right, cx));
 
         let conflict = (self.conflict.is_some() && document.is_none()).then(|| {
             h_flex()
@@ -181,16 +173,6 @@ impl Render for CodeWorkspace {
                         .on_click(cx.listener(|w, _, window, cx| w.resolve_conflict(false, window, cx))),
                 )
         });
-
-        // The dock under the editor: Output and the Console
-        let empty = if selected.is_some() {
-            "Run the script to see its output here."
-        } else if document.is_some() {
-            "This document follows the app and is view only."
-        } else {
-            "Select a script, or start one with + in the scripts list."
-        };
-        let dock = self.dock_view(what.clone(), empty, cx);
 
         let shown = document.clone().or_else(|| self.editor());
         // A server that is on but not installed: said once, with the way to install it
@@ -242,11 +224,7 @@ impl Render for CodeWorkspace {
                 .into_any_element(),
         };
 
-        let sidebar = self.sidebar_open.then(|| self.files_pane(cx));
-        let left = self.files_left;
-        let (files_left, files_right) = if left { (sidebar, None) } else { (None, sidebar) };
-
-        h_flex()
+        v_flex()
             .id("code-workspace")
             .key_context(keys::CONTEXT)
             .on_action(cx.listener(|w, _: &ToggleChanges, _, cx| w.toggle_changes(cx)))
@@ -266,47 +244,33 @@ impl Render for CodeWorkspace {
                 }
             }))
             .size_full()
-            .p(px(theme::PANE_GAP))
-            .gap(px(theme::PANE_GAP))
-            .bg(color::chrome())
-            .on_mouse_move(cx.listener(|w, e: &gpui_kit::MouseMoveEvent, _, cx| {
-                w.drag_dock(e.position.y.as_f32(), e.pressed_button.is_some(), cx);
-                if let Some((x0, w0)) = w.files_drag {
-                    if e.pressed_button.is_none() {
-                        w.files_drag = None;
-                        return;
-                    }
-                    let dx = e.position.x.as_f32() - x0;
-                    w.files_w = (if w.files_left { w0 + dx } else { w0 - dx }).clamp(180., 520.);
-                    cx.notify();
-                }
-            }))
-            .on_mouse_up(
-                gpui_kit::MouseButton::Left,
-                cx.listener(|w, _, _, _| {
-                    w.files_drag = None;
-                    w.dock.drag = None;
-                }),
-            )
-            .children(files_left)
-            .child(
-                v_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .h_full()
-                    .rounded(px(theme::RADIUS_LG))
-                    .overflow_hidden()
-                    .bg(color::canvas())
-                    .child(tab_bar)
-                    .children(conflict)
-                    .child(body)
-                    .child(dock),
-            )
-            .children(files_right)
+            .min_w_0()
+            .bg(color::canvas())
+            .child(tab_bar)
+            .children(conflict)
+            .child(body)
+            .into_any_element()
     }
 }
 
 impl CodeWorkspace {
+    /// Shows or minimises a side dock: Scripts (left) or the pinned group (right).
+    fn side_button(
+        &self,
+        id: &'static str,
+        placement: gpui_kit::base::dock::DockPlacement,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let left = placement == gpui_kit::base::dock::DockPlacement::Left;
+        Button::new(id)
+            .ghost()
+            .xsmall()
+            .icon(if left { IconName::PanelLeft } else { IconName::PanelRight })
+            .selected(self.side_open(placement, cx))
+            .tooltip(if left { "Scripts" } else { "Console, Output, Problems, Variables" })
+            .on_click(cx.listener(move |w, _, window, cx| w.toggle_side(placement, window, cx)))
+    }
+
     /// The change marks' toggle, and while on, what they compare against with the count.
     fn changes_controls(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let on = self.show_changes;
