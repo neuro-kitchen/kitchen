@@ -54,6 +54,17 @@ pub(crate) fn unwritten(p: &Pipeline, catalog: &Catalog) -> Vec<Unwritten> {
     out
 }
 
+/// What one **Output** writes: its input decides, so there is nothing to pick from a list. The
+/// selected step (or source) when it has a result not written yet; else the end of the graph.
+/// A source is written only when it is the one selected.
+pub(crate) fn next(p: &Pipeline, catalog: &Catalog, selected: &[ItemId]) -> Option<Unwritten> {
+    let all = unwritten(p, catalog);
+    if let Some(u) = all.iter().find(|u| selected.contains(&u.item)) {
+        return Some(u.clone());
+    }
+    all.into_iter().find(|u| u.last)
+}
+
 /// Writes `u` as an output of the pipeline and selects it.
 pub(crate) fn write(doc: &Entity<PipelineDoc>, canvas: &WeakEntity<GraphCanvas>, u: &Unwritten, cx: &mut App) {
     let (item, port) = (u.item.clone(), u.port);
@@ -103,5 +114,31 @@ mod tests {
         assert_eq!(u.iter().map(|u| u.label.as_str()).collect::<Vec<_>>(), ["img (source)"]);
         g.add_output(&ItemId::Source(s), 0, &c).unwrap();
         assert!(unwritten(&g.pipeline, &c).is_empty());
+    }
+
+    #[test]
+    fn one_output_writes_what_is_selected_else_the_end_of_the_chain() {
+        let mut c = Catalog::new([Type::new("image")]);
+        for (id, title) in [("blur", "Blur"), ("otsu", "Otsu")] {
+            c.add(
+                OpSpec::new(id, title).input(PortSpec::new("image", "image")).output(PortSpec::new("image", "image")),
+            )
+            .unwrap();
+        }
+        let mut g = Graph::new(Pipeline::new("t"));
+        let s = ItemId::Source(g.add_source("img_ch0", Type::new("image"), (0., 0.)));
+        let a = ItemId::Node(g.add_node(c.get("blur").unwrap(), (260., 0.)));
+        let b = ItemId::Node(g.add_node(c.get("otsu").unwrap(), (520., 0.)));
+        g.connect((&s, 0), (&a, 0), &c).unwrap();
+        g.connect((&a, 0), (&b, 0), &c).unwrap();
+        // Nothing selected: the end of the chain, never a source
+        assert_eq!(next(&g.pipeline, &c, &[]).map(|u| u.item), Some(b.clone()));
+        // A step selected: that step
+        assert_eq!(next(&g.pipeline, &c, &[a.clone()]).map(|u| u.item), Some(a.clone()));
+        // The source selected: the source
+        assert_eq!(next(&g.pipeline, &c, &[s.clone()]).map(|u| u.item), Some(s));
+        // Its end written: nothing more at the end
+        g.add_output(&b, 0, &c).unwrap();
+        assert_eq!(next(&g.pipeline, &c, &[]), None);
     }
 }

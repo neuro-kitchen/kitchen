@@ -174,7 +174,9 @@ impl Inspector {
         let empty = p.nodes.is_empty() && p.sources.is_empty();
         // One Add: an operation, a source, an output
         let add = {
-            let (doc, canvas, items) = (self.doc.clone(), self.canvas.downgrade(), can_write.clone());
+            let selected: Vec<crate::graph::ItemId> = self.canvas.read(cx).selected().iter().cloned().collect();
+            let next = crate::outputs::next(p, d.catalog(), &selected);
+            let (doc, canvas) = (self.doc.clone(), self.canvas.downgrade());
             Button::new("pipeline-add")
                 .outline()
                 .small()
@@ -213,23 +215,21 @@ impl Inspector {
                         }
                         m
                     });
-                    let (items, doc, canvas_out) = (items.clone(), doc.clone(), canvas.clone());
-                    m.submenu("Output", w, cx, move |mut m, _, _| {
-                        if items.is_empty() {
-                            return m.label(if empty {
-                                "Nothing to write yet: add a source or an operation"
-                            } else {
-                                "Everything is written"
-                            });
-                        }
-                        for u in &items {
-                            let (doc, canvas, u) = (doc.clone(), canvas_out.clone(), u.clone());
-                            m = m.item(PopupMenuItem::new(u.label.clone()).on_click(move |_, _, cx| {
+                    // One Output: what it writes comes from its input (the selection, else the
+                    // end of the chain)
+                    match next.clone() {
+                        Some(u) => {
+                            let (doc, canvas) = (doc.clone(), canvas.clone());
+                            m.item(PopupMenuItem::new(format!("Output ({})", u.label)).on_click(move |_, _, cx| {
                                 crate::outputs::write(&doc, &canvas, &u, cx);
-                            }));
+                            }))
                         }
-                        m
-                    })
+                        None => m.label(if empty {
+                            "Output: nothing to write yet"
+                        } else {
+                            "Output: the end of each chain is written"
+                        }),
+                    }
                 })
         };
         // "nothing is written": one click writes the result at the end of the graph

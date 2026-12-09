@@ -356,27 +356,29 @@ impl PipelineWorkspace {
         let t = this.clone();
         registry.provide("pipeline.outputs", move |cx| {
             let Some(w) = t.upgrade() else { return Vec::new() };
-            let d = w.read(cx).doc.read(cx);
-            let items = crate::outputs::unwritten(d.pipeline(), d.catalog());
-            if items.is_empty() {
-                let why = if d.pipeline().nodes.is_empty() && d.pipeline().sources.is_empty() {
-                    "Nothing to write yet: add a source or an operation"
-                } else {
-                    "Everything is written"
-                };
-                return vec![MenuItem::label(why)];
-            }
-            items
-                .into_iter()
-                .map(|u| {
+            let w = w.read(cx);
+            let selected: Vec<crate::graph::ItemId> = w.canvas.read(cx).selected().iter().cloned().collect();
+            let d = w.doc.read(cx);
+            // One Output: what it writes comes from its input (the selection, else the end of
+            // the chain), never a list to pick from
+            match crate::outputs::next(d.pipeline(), d.catalog(), &selected) {
+                Some(u) => {
                     let args = match &u.item {
                         crate::graph::ItemId::Node(n) => json!({"node": n, "port": u.port}),
                         crate::graph::ItemId::Source(s) => json!({"source": s}),
                         crate::graph::ItemId::Output(_) => json!({}),
                     };
-                    MenuItem::run(u.label, "pipeline.add_output", args)
-                })
-                .collect()
+                    vec![MenuItem::run(format!("Output ({})", u.label), "pipeline.add_output", args)]
+                }
+                None => {
+                    let why = if d.pipeline().nodes.is_empty() && d.pipeline().sources.is_empty() {
+                        "Nothing to write yet: add a source or an operation"
+                    } else {
+                        "The end of each chain is written: select a step to write it too"
+                    };
+                    vec![MenuItem::label(why)]
+                }
+            }
         });
         let t = this;
         registry.provide("pipeline.sources", move |cx| {
