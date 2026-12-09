@@ -277,6 +277,11 @@ impl CodeView {
         &self.editor
     }
 
+    /// Whether the completion (or code action) menu is open: Enter and Tab are its then.
+    pub fn menu_open(&self, cx: &gpui_kit::App) -> bool {
+        EditorMode::is_context_menu_open(self.editor.read(cx), cx)
+    }
+
     /// Moves the cursor to the start of `line` (1-based) and focuses the code.
     pub fn go_to_line(&mut self, line: usize, window: &mut Window, cx: &mut Context<Self>) {
         let row = line.saturating_sub(1) as u32;
