@@ -66,8 +66,9 @@ mod order;
 pub mod parquet;
 #[cfg(all(feature = "polars", not(target_arch = "wasm32")))]
 mod polars_engine;
-mod step;
 mod sql;
+mod step;
+pub use sql::query as sql_query;
 mod summary;
 mod table;
 mod view;
@@ -79,8 +80,8 @@ pub use order::{Only, distinct_text, order, rows_in_order, sort_by_numbers, sort
 pub use polars_engine::{from_polars, series_from_arrow, series_to_arrow, to_polars};
 pub use step::{Aggregate, ArithOp, FilterCmp, Reduce, Step};
 pub use summary::{
-    ColumnShape, ColumnSummary, NumberStats, SummarySpec, describe_numbers, describe_text, histogram, summarize_numbers,
-    summarize_text,
+    ColumnShape, ColumnSummary, NumberStats, SummarySpec, describe_numbers, describe_text, histogram,
+    summarize_numbers, summarize_text,
 };
 pub use table::{ColumnData, ColumnMeta, Group, META_LABEL, META_ROLE, META_UNIT, Role, SortKey, Stats, Table};
 pub use view::{TableView, cell, parse_csv, parse_filters, short_num, split_csv};
