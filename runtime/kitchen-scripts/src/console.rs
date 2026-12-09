@@ -363,6 +363,10 @@ const KEPT_FOR: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 
 /// Removes the Console's own files in `dir` written longer ago than `age`; nothing else there.
 fn remove_old(dir: &Path, age: Duration) {
+    // A browser page has no files of its own, and no std clock (`SystemTime::now` panics there)
+    if cfg!(target_family = "wasm") {
+        return;
+    }
     let Some(before) = SystemTime::now().checked_sub(age) else { return };
     let remove = |dir: &Path, own: fn(&str) -> bool| {
         for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
