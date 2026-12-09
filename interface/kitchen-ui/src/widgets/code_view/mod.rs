@@ -70,6 +70,19 @@ impl CodeLanguage {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CodeChanged(pub String);
 
+/// The code font's zoom, for every [`CodeView`] (View › Zoom In / Out / Reset): 1 is the theme's
+/// size. Apps redraw their windows after setting it.
+pub fn set_code_zoom(zoom: f32) {
+    ZOOM.store(zoom.clamp(0.5, 3.0).to_bits(), std::sync::atomic::Ordering::Relaxed);
+}
+
+/// See [`set_code_zoom`].
+pub fn code_zoom() -> f32 {
+    f32::from_bits(ZOOM.load(std::sync::atomic::Ordering::Relaxed))
+}
+
+static ZOOM: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0x3f80_0000);
+
 /// Code in a monospace editor: line numbers in a gutter, syntax highlighting (Rust, Python, JSON),
 /// the current line highlighted, selection and copy (read-only too). Errors ([`CodeView::errors`],
 /// 1-based line numbers as compilers report them) get a red mark in the gutter and a red
@@ -390,7 +403,9 @@ impl Render for CodeView {
             self.apply_errors(cx);
         }
         let height = self.height(cx);
+        let zoom = code_zoom();
         let editor = Editor::new(&self.editor)
+            .when(zoom != 1.0, |e| e.text_size(cx.theme().mono_font_size * zoom))
             .readonly(!self.editable)
             .bordered(self.bordered)
             // An input: the box around it is its frame and background

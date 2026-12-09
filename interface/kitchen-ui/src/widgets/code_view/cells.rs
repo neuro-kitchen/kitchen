@@ -95,6 +95,12 @@ impl CodeView {
         self.editor.read(cx).cursor_position().line as usize
     }
 
+    /// The caret's line and column (0-based).
+    pub fn cursor_point(&self, cx: &App) -> (usize, usize) {
+        let p = self.editor.read(cx).cursor_position();
+        (p.line as usize, p.character as usize)
+    }
+
     /// The mark line whose ▶ is under `position` (window coordinates).
     pub(super) fn cell_at(&self, position: Point<Pixels>, cx: &App) -> Option<usize> {
         let hit = self.editor.read(cx).hit_test(position)?;
