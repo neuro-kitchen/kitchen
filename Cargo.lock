@@ -5807,6 +5807,7 @@ name = "kitchen-editor"
 version = "0.0.15"
 dependencies = [
  "anyhow",
+ "async-channel",
  "gpui-kit",
  "kitchen-contract",
  "kitchen-dataframe",

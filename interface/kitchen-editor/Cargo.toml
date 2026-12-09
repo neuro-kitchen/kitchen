@@ -31,6 +31,8 @@ serde_json.workspace = true
 # Completions and hover help: gpui-kit's editor takes LSP's types
 lsp-types.workspace = true
 anyhow.workspace = true
+# A language server's problems, told to the workspace from the thread that waits for them
+async-channel.workspace = true
 
 # The Console's tables from any app's kitchen-dataframe tables (`TableVariables`): columns written
 # as Arrow files when code first uses them. Native only (the Console runs processes)

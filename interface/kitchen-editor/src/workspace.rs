@@ -474,11 +474,21 @@ impl CodeWorkspace {
                 });
                 // The server's problems as they come (one listener per server)
                 let Some(published) = shown.unwrap_or(false).then(|| client.take_published()).flatten() else { return };
-                let published = Arc::new(Mutex::new(published));
-                loop {
-                    let p = published.clone();
-                    let got = cx.background_spawn(async move { p.lock().ok()?.recv().ok() }).await;
-                    if got.is_none() || this.update(cx, |w, cx| w.show_problems(cx)).is_err() {
+                // The wait on the server is a thread of its own: blocking in an executor task
+                // holds one of its threads (in tests, the test's own thread) until the server speaks
+                let (tell, told) = async_channel::unbounded::<()>();
+                let waits = std::thread::Builder::new().name(format!("{name}-problems")).spawn(move || {
+                    while published.recv().is_ok() {
+                        if tell.send_blocking(()).is_err() {
+                            break;
+                        }
+                    }
+                });
+                if waits.is_err() {
+                    return;
+                }
+                while told.recv().await.is_ok() {
+                    if this.update(cx, |w, cx| w.show_problems(cx)).is_err() {
                         break;
                     }
                 }
