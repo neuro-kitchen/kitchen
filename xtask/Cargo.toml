@@ -10,3 +10,5 @@ description = "kitchen's own tasks: `cargo xtask check-layers`"
 serde.workspace = true
 serde_json.workspace = true
 toml = "1.2.3"
+# cargo vb | vt | vc: the runner every repository shares
+kitchen-xtask = { path = "../tools/kitchen-xtask" }

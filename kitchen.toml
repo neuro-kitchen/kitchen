@@ -43,7 +43,7 @@ crates = ["kitchen-ui", "kitchen-table", "kitchen-plot", "kitchen-views", "kitch
 [[layers]]
 name = "tools"
 # Never published
-crates = ["xtask"]
+crates = ["xtask", "kitchen-xtask"]
 
 [rules]
 # Upward dependencies that exist, each with why and the step that removes it. None since phase 2,

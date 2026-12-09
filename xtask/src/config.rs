@@ -15,19 +15,8 @@ pub struct Kitchen {
     pub rules: Rules,
 }
 
-/// Shared build flags for `cargo xtask build | test | clippy` so every invocation shares one kache
-/// fingerprint.
-#[derive(Debug, Default, Deserialize)]
-pub struct Build {
-    #[serde(default)]
-    pub profile: Option<String>,
-    #[serde(default)]
-    pub exclude: Vec<String>,
-    #[serde(default)]
-    pub exclude_tests: Vec<String>,
-    #[serde(default)]
-    pub features: Vec<String>,
-}
+/// Shared build flags for `cargo xtask build | test | clippy` (the runner every repository shares)
+pub use kitchen_xtask::Build;
 
 #[derive(Debug, Deserialize)]
 pub struct Project {
