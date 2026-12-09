@@ -10,7 +10,8 @@
 //!   Rust, so it is tested natively too).
 //! - `web/`: the JavaScript a page ships with it: `kitchen-transport.js` (WebTransport for the
 //!   link), `files.js` (picking files and folders, drops), `engine-worker.js` (the module
-//!   worker that loads an app's engine), `isolate-sw.js`
+//!   worker that loads an app's engine), `helpers.js` and `helper-worker.js` (the engine's
+//!   background work on the device's other cores, when it names a helper module), `isolate-sw.js`
 //!   (cross-origin isolation where a host cannot send the headers, for a build with threads).
 //! - `web/start/`: the start page every app shares (its look from the app's `app.json`), and
 //!   `stage.sh`, which puts it and the compressed files into an app's built web folder.

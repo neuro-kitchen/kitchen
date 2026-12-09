@@ -13,7 +13,11 @@ The runtime API from a browser page ([standard §6](../../standard/spec/06-runti
 - `page::start_worker`: the page's own engine worker (`web/engine-worker.js?module=…`) for a page no
   server served. The app's module exports an `Engine` whose `answer(bytes)` is `worker::answer`
   over the app's runtime. The worker owns the GPU and takes the files the user picked
-  (`set_files`) and an `OffscreenCanvas` (`set_canvas`).
+  (`set_files`) and an `OffscreenCanvas` (`set_canvas`). An engine that names a helper module
+  (`helper_module()`) gets helpers (`web/helpers.js`, `web/helper-worker.js`, from dsp-kitchen's
+  overview helpers): workers on the device's other cores that take its background work
+  (`helper_next`, `helper_put`, `helper_failed`), sized to the device and to how fast the page is
+  answered. Ship the three scripts next to each other.
 - `worker`: the engine's side, plain Rust (tested natively too).
 - `web/isolate-sw.js`: cross-origin isolation where a host cannot send the headers (GitHub Pages).
   A `kitchen-server` web root sends them itself.
