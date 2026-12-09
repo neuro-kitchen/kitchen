@@ -158,8 +158,11 @@ impl CodeWorkspace {
         let Some(l) = &mut self.layout else { return };
         let Some(id) = l.tabs.iter().find(|(p, _)| *p == part).map(|(_, id)| *id) else { return };
         l.area.update(cx, |a, cx| {
-            if a.has_dock(DockPlacement::Bottom) && !a.is_dock_open(DockPlacement::Bottom) {
-                a.toggle_dock(DockPlacement::Bottom, window, cx);
+            // Only the dock that holds the tab opens (opening another shows that dock's own tab)
+            for place in [DockPlacement::Bottom, DockPlacement::Left, DockPlacement::Right] {
+                if a.layout(place).is_some_and(|t| t.contains_panel(id)) && !a.is_dock_open(place) {
+                    a.toggle_dock(place, window, cx);
+                }
             }
             a.select_panel(id, window, cx)
         });

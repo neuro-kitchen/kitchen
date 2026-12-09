@@ -90,8 +90,9 @@ impl CodeWorkspace {
         self.watched = Some(Watched::new(&s.path, &text));
         self.conflict = None;
         self.editor = Some((editor, sub));
-        self.refresh_cells(cx);
+        // Selected first: the cells take the new script's language (they took the last one's)
         self.selected = Some(i);
+        self.refresh_cells(cx);
         self.dirty = false;
         self.output = None;
         self.message = None;

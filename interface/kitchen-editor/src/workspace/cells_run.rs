@@ -53,8 +53,10 @@ impl CodeWorkspace {
             .iter()
             .enumerate()
             .find(|(_, c)| c.contains(line))
+            // Above the first mark (the file's head): the first cell, as VS Code runs it
+            .or_else(|| self.cells.first().filter(|c| line < c.head).map(|c| (0, c)))
             .map(|(i, c)| (i, c.clone()))
-            .ok_or("The caret is above the first cell")?;
+            .ok_or("The script has no cells")?;
         let text = editor.read(cx).text(cx);
         let code = cell.body(&text).to_string();
         let title = (!cell.title.is_empty()).then(|| cell.title.clone());

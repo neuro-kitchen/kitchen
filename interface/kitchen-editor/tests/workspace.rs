@@ -139,7 +139,10 @@ fn scripts_become_commands_and_nodes(cx: &mut TestAppContext) {
     frame(cx, window);
     assert!(!new.exists(), "{} is still there", new.display());
     assert!(cx.update(|cx| ws.read(cx).selected().is_some_and(|s| s.name() == "broken")));
-    let _ = std::fs::remove_dir_all(gallery::dir());
+    // The gallery's folder for this opening (each opening has its own)
+    if let Some(folder) = new.parent() {
+        let _ = std::fs::remove_dir_all(folder);
+    }
 }
 
 #[gpui_kit::test]
@@ -189,24 +192,42 @@ fn a_cell_document_runs_its_cells_in_the_console(cx: &mut TestAppContext) {
     cx.update(|cx| g.shell.update(cx, |s, cx| assert!(s.set_workspace("code", cx))));
     frame(cx, window);
     let ws = g.code.clone();
-    let explore = cx.update(|cx| ws.read(cx).scripts().iter().position(|s| s.name() == "explore")).unwrap();
+    let at = |name: &str, cx: &mut TestAppContext| {
+        cx.update(|cx| ws.read(cx).scripts().iter().position(|s| s.name() == name)).unwrap()
+    };
+    // A Rust script first: the cells must take explore.py's language, not the last script's
+    let spikes = at("spikes", cx);
+    cx.update_window(window, |_, window, cx| ws.update(cx, |w, cx| w.select(spikes, window, cx))).unwrap();
+    frame(cx, window);
+    let explore = at("explore", cx);
+    let names: Vec<String> = cx.update(|cx| ws.read(cx).scripts().iter().map(|s| s.name()).collect());
+    assert_eq!(names[explore], "explore", "{names:?}");
     cx.update_window(window, |_, window, cx| ws.update(cx, |w, cx| w.select(explore, window, cx))).unwrap();
     frame(cx, window);
-    assert!(cx.update(|cx| ws.read(cx).has_cells()));
+    let open = cx.update(|cx| ws.read(cx).selected().map(|s| (s.name(), s.language)));
+    assert!(cx.update(|cx| ws.read(cx).has_cells()), "{open:?}");
+    let console = cx.update(|cx| ws.read(cx).console()).expect("the gallery has a Console");
+    let settle = |cx: &mut TestAppContext| {
+        for _ in 0..1000 {
+            frame(cx, window);
+            if !cx.update(|cx| console.read(cx).is_busy()) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    };
+    // The caret is on line 1, above the first mark: Run cell runs the first cell, once
+    cx.update_window(window, |_, window, cx| window.click("code-run-cell", cx)).unwrap();
+    settle(cx);
+    assert_eq!(cx.update(|cx| console.read(cx).outputs()).len(), 1);
     // The bar offers the cells' runs
     cx.update_window(window, |_, window, cx| window.click("code-run-all", cx)).unwrap();
-    let console = cx.update(|cx| ws.read(cx).console()).expect("the gallery has a Console");
-    for _ in 0..1000 {
-        frame(cx, window);
-        if !cx.update(|cx| console.read(cx).is_busy()) {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(10));
-    }
+    settle(cx);
     let outputs = cx.update(|cx| console.read(cx).outputs());
-    assert_eq!(outputs.len(), 2, "{outputs:?}");
+    assert_eq!(outputs.len(), 3, "{outputs:?}");
     assert_eq!(outputs[0].0, "explore.py · cell 1");
-    assert!(outputs[0].1.contains('3'), "{outputs:?}");
-    assert_eq!(outputs[1].0, "explore.py · cell 2");
-    assert!(outputs[1].1.contains("93.2"), "{outputs:?}");
+    assert_eq!(outputs[1].0, "explore.py · cell 1");
+    assert!(outputs[1].1.contains('3'), "{outputs:?}");
+    assert_eq!(outputs[2].0, "explore.py · cell 2");
+    assert!(outputs[2].1.contains("93.2"), "{outputs:?}");
 }

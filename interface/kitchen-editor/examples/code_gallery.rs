@@ -63,9 +63,13 @@ pub fn write(dir: &Path) {
     }
 }
 
-/// The folder for the demo scripts (unique per process).
+/// A new folder for the demo scripts, one per call (tests open the gallery side by side in one
+/// process, and one rewriting the scripts while another reads them emptied the other's file).
 pub fn dir() -> PathBuf {
-    std::env::temp_dir().join(format!("kitchen-editor-scripts-{}", std::process::id()))
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static N: AtomicUsize = AtomicUsize::new(0);
+    let n = N.fetch_add(1, Ordering::Relaxed);
+    std::env::temp_dir().join(format!("kitchen-editor-scripts-{}-{n}", std::process::id()))
 }
 
 /// The Code workspace over the demo scripts, its commands registered (and kept in step).

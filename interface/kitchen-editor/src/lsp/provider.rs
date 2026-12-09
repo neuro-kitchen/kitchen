@@ -52,6 +52,7 @@ impl CompletionProvider for ServerProvider {
         cx: &mut App,
     ) -> Task<Result<CompletionResponse>> {
         let own = self.app.completions(text, offset, trigger.clone(), window, cx);
+        let replace = crate::complete::word_range(text, &text.to_string(), offset);
         let ((text, offset), lines) = (self.seen(text, offset), self.shift());
         let (client, uri) = (self.client.clone(), self.uri.clone());
         let theirs = cx.background_executor().spawn(async move {
@@ -82,6 +83,15 @@ impl CompletionProvider for ServerProvider {
                             }
                             None => {}
                         }
+                    }
+                }
+                // An item without an edit would replace the editor's idea of the word, dots
+                // and all (`math.ac` → `acos`): it replaces the name after the last `.`
+                for item in &mut more {
+                    if item.text_edit.is_none() {
+                        let new_text = item.insert_text.clone().unwrap_or_else(|| item.label.clone());
+                        item.text_edit =
+                            Some(lsp_types::CompletionTextEdit::Edit(lsp_types::TextEdit { range: replace, new_text }));
                     }
                 }
                 items.extend(more.into_iter().filter(|i| !have.contains(&i.label)));

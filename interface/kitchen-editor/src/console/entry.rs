@@ -215,7 +215,9 @@ impl ConsoleView {
                     )
                 })
         });
+        // flex_none: a card keeps its height and the log scrolls (they squashed onto each other)
         v_flex()
+            .flex_none()
             .rounded(px(theme::RADIUS))
             .border_1()
             .border_color(if hot { color::accent_mark() } else { color::border() })

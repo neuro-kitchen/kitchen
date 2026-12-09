@@ -249,8 +249,7 @@ impl CompletionProvider for Provider {
         _cx: &mut App,
     ) -> Task<Result<CompletionResponse>> {
         let src = text.to_string();
-        let start = offset - prefix_context(&src, offset).1.len();
-        let replace = Range { start: text.offset_to_position(start), end: text.offset_to_position(offset) };
+        let replace = word_range(text, &src, offset);
         let items = self.0.complete(&src, offset).iter().map(|e| e.item(Some(replace))).collect();
         Task::ready(Ok(CompletionResponse::Array(items)))
     }
@@ -322,6 +321,14 @@ fn is_ident(s: &str) -> bool {
     let mut chars = s.chars();
     chars.next().is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
         && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
+/// The range a completion at `offset` replaces: the name typed so far, after the last `.` (so
+/// `math.ac` keeps `math.`).
+pub(crate) fn word_range(text: &Rope, src: &str, offset: usize) -> Range {
+    let offset = floor_char(src, offset);
+    let start = offset - prefix_context(src, offset).1.len();
+    Range { start: text.offset_to_position(start), end: text.offset_to_position(offset) }
 }
 
 /// What an import line asks for at the caret.
@@ -402,6 +409,16 @@ mod tests {
             )],
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn a_completion_replaces_only_the_name_after_the_dot() {
+        let src = "import math\nmath.ac";
+        let r = word_range(&Rope::from(src), src, src.len());
+        assert_eq!((r.start.line, r.start.character, r.end.character), (1, 5, 7));
+        let src = "import ma";
+        let r = word_range(&Rope::from(src), src, src.len());
+        assert_eq!((r.start.character, r.end.character), (7, 9));
     }
 
     #[test]

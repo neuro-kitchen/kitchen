@@ -143,6 +143,8 @@ impl CodeView {
         let sub = cx.subscribe(&editor, |this: &mut Self, editor, e: &InputEvent, cx| {
             if matches!(e, InputEvent::Change) && this.editable {
                 let text = editor.read(cx).value().to_string();
+                // A problem's box shows on a squiggle under the pointer, not while typing over it
+                editor.update(cx, |e, cx| e.clear_diagnostic_popover(cx));
                 // Marks follow the lines they were on; the owner sends new errors when it has them
                 cx.emit(CodeChanged(text));
             }
@@ -364,6 +366,11 @@ impl Render for CodeView {
                 if !numbers {
                     // An input: no fold arrows either, the text starts at the box's edge
                     state.set_folding(false, window, cx);
+                    // Nor a scrollbar: it grows to its lines and a wheel scrolls past them (the
+                    // bar ran past the box's rounded edge)
+                    state.set_scrollbar_renderer(Some(std::rc::Rc::new(|_, _, _| {
+                        gpui_kit::IntoElement::into_any_element(gpui_kit::div())
+                    })));
                 }
             });
             if !numbers {
