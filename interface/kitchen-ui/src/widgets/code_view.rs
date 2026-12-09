@@ -4,8 +4,8 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::component::highlighter::{Diagnostic, DiagnosticSeverity};
 use gpui_kit::component::input::{
-    Editor, EditorMode, EditorState, Enter, GutterDecoration, GutterDecorationCollection, IndentInline, InputEvent,
-    InputModeKind as _, Position,
+    Editor, EditorMode, EditorState, Enter, GutterDecoration, GutterDecorationCollection, GutterStyle, IndentInline,
+    InputEvent, InputModeKind as _, Position,
 };
 use gpui_kit::component::{ActiveTheme as _, Icon, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -84,6 +84,10 @@ pub struct CodeView {
     max_lines: Option<usize>,
     /// Its own frame (off where a panel frames it).
     bordered: bool,
+    /// A one-box input (no gutter gap).
+    input: bool,
+    /// The error list under the editor (off where a Problems panel lists them).
+    error_list: bool,
     /// Line numbers, and the hint shown while empty: handed to the editor at the next frame.
     setup: Option<(bool, Option<SharedString>)>,
     marks: GutterDecorationCollection,
@@ -130,6 +134,8 @@ impl CodeView {
             editable: false,
             max_lines: None,
             bordered: true,
+            input: false,
+            error_list: true,
             setup: None,
             marks,
             changes: Vec::new(),
@@ -159,9 +165,17 @@ impl CodeView {
         self
     }
 
+    /// Without the error list under the editor (a Problems panel lists them; the gutter and
+    /// underlines stay).
+    pub fn without_error_list(mut self) -> Self {
+        self.error_list = false;
+        self
+    }
+
     /// A one-box input: no line numbers, `hint` shown while empty.
     pub fn input(mut self, hint: impl Into<SharedString>) -> Self {
         self.setup = Some((false, Some(hint.into())));
+        self.input = true;
         self
     }
 
@@ -338,6 +352,7 @@ impl Render for CodeView {
         let editor = Editor::new(&self.editor)
             .readonly(!self.editable)
             .bordered(self.bordered)
+            .when(self.input, |e| e.gutter_style(GutterStyle::default().with_gap(px(0.))))
             .when_some(height, |e, h| e.h(h))
             .when(height.is_none(), |e| e.h_full());
         let id = cx.entity_id();
@@ -367,7 +382,7 @@ impl Render for CodeView {
                 .on_click(cx.listener(move |this, _, window, cx| this.go_to_line(line, window, cx)))
                 .test_support()
         });
-        let has_errors = !self.errors.is_empty();
+        let has_errors = self.error_list && !self.errors.is_empty();
         v_flex()
             .w_full()
             .when(height.is_none(), |d| d.h_full())
