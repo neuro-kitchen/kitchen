@@ -46,7 +46,7 @@ impl CodeWorkspace {
         let fresh = self.layout.is_none();
         let area = match &self.layout {
             Some(l) => l.area.clone(),
-            None => kitchen_shell::container::new_dock("kitchen-code", window, cx),
+            None => kitchen_shell::container::new_tabbed_dock("kitchen-code", window, cx),
         };
         let output = PartPanel::new(me.clone(), Part::Output, cx);
         let output_id = PanelId::from(output.entity_id());
@@ -55,8 +55,8 @@ impl CodeWorkspace {
         let mut events = None;
         if let Some(console) = &console {
             let variables = cx.new(|cx| VariablesView::new(console.clone(), cx));
-            pinned.insert(0, panel_handle(PinnedPanel::new("kitchen.console", "Console", console.clone(), cx)));
-            pinned.push(panel_handle(PinnedPanel::new("kitchen.variables", "Variables", variables, cx)));
+            pinned.insert(0, panel_handle(PinnedPanel::new("kitchen.console", IconName::SquareTerminal, "Console", console.clone(), cx)));
+            pinned.push(panel_handle(PinnedPanel::new("kitchen.variables", IconName::Table, "Variables", variables, cx)));
             events = Some(cx.subscribe_in(console, window, |w, _, e: &ConsoleEvent, window, cx| w.console_event(e, window, cx)));
         }
         let (scripts, editor) = (PartPanel::new(me.clone(), Part::Scripts, cx), PartPanel::new(me, Part::Editor, cx));
@@ -168,16 +168,23 @@ impl BasePanel for PartPanel {
 impl Panel for PartPanel {
     fn title(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let w = self.ws.read(cx);
-        match self.part {
-            Part::Scripts => "Scripts".to_string(),
-            Part::Editor => w.selected().map(|s| s.name().to_string()).unwrap_or_else(|| "Editor".into()),
-            Part::Output if w.running.is_some() => "Output · running".into(),
-            Part::Output => "Output".into(),
-            Part::Problems => match w.problems(cx).len() {
-                0 => "Problems".into(),
-                n => format!("Problems {n}"),
+        let (icon, text) = match self.part {
+            Part::Scripts => (IconName::Folder, "Scripts".to_string()),
+            Part::Editor => match w.selected() {
+                Some(s) => (
+                    if s.language == CodeLanguage::Rust { IconName::FileCode } else { IconName::FileText },
+                    format!("{}{}", s.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| s.name()), if w.dirty { " ●" } else { "" }),
+                ),
+                None => (IconName::FileText, "Editor".into()),
             },
-        }
+            Part::Output if w.running.is_some() => (IconName::SquareTerminal, "Output · running".into()),
+            Part::Output => (IconName::SquareTerminal, "Output".into()),
+            Part::Problems => match w.problems(cx).len() {
+                0 => (IconName::TriangleAlert, "Problems".into()),
+                n => (IconName::TriangleAlert, format!("Problems {n}")),
+            },
+        };
+        panels::tab_title(icon, text)
     }
 
     fn zoom_control(&self, _: &App) -> Option<PanelControl> {

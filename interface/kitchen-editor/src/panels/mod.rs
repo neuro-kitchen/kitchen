@@ -9,9 +9,12 @@ use std::sync::Arc;
 
 use gpui_kit::base::dock::{DockLayout, PanelView};
 use gpui_kit::component::dock::{Panel, PanelControl};
+use kitchen_ui::theme::color;
+use gpui_kit::assets::IconName;
+use gpui_kit::component::{Icon, Sizable as _, h_flex};
 use gpui_kit::{
     AnyView, App, AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable, IntoElement,
-    ParentElement as _, Render, SharedString, Styled as _, Window, div,
+    ParentElement as _, Render, SharedString, Styled as _, Window, div, px,
 };
 
 pub mod variables;
@@ -21,6 +24,7 @@ pub use variables::VariablesView;
 /// A view as a pinned dock tab.
 pub struct PinnedPanel {
     name: &'static str,
+    icon: IconName,
     title: SharedString,
     view: AnyView,
     focus: FocusHandle,
@@ -28,9 +32,9 @@ pub struct PinnedPanel {
 
 impl PinnedPanel {
     /// `view` as the tab `title`; `name` keeps it in a saved layout (`kitchen.console`).
-    pub fn new(name: &'static str, title: &str, view: impl Into<AnyView>, cx: &mut App) -> Entity<Self> {
+    pub fn new(name: &'static str, icon: IconName, title: &str, view: impl Into<AnyView>, cx: &mut App) -> Entity<Self> {
         let (title, view) = (SharedString::from(title.to_string()), view.into());
-        cx.new(|cx| Self { name, title, view, focus: cx.focus_handle() })
+        cx.new(|cx| Self { name, icon, title, view, focus: cx.focus_handle() })
     }
 }
 
@@ -58,7 +62,7 @@ impl BasePanel for PinnedPanel {
 
 impl Panel for PinnedPanel {
     fn title(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        self.title.clone()
+        tab_title(self.icon, self.title.clone())
     }
 
     fn zoom_control(&self, _: &App) -> Option<PanelControl> {
@@ -70,6 +74,16 @@ impl Render for PinnedPanel {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         div().size_full().min_h_0().child(self.view.clone())
     }
+}
+
+/// A dock tab's title: a small icon and the name, as every workspace tab shows it.
+pub fn tab_title(icon: IconName, text: impl Into<SharedString>) -> impl IntoElement {
+    h_flex()
+        .gap(px(5.))
+        .items_center()
+        .text_xs()
+        .child(Icon::new(icon).xsmall().text_color(color::text_muted()))
+        .child(text.into())
 }
 
 /// Panels as one tab group, in their order (the first shown).

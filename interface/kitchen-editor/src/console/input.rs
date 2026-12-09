@@ -28,7 +28,11 @@ pub(super) struct Input {
 
 impl Input {
     pub(super) fn new(window: &mut Window, cx: &mut App) -> Self {
-        let editor = cx.new(|cx| CodeView::new(CodeLanguage::Python, "", window, cx).editable(true).max_lines(MAX_LINES));
+        let editor = cx.new(|cx| CodeView::new(CodeLanguage::Python, "", window, cx)
+                .editable(true)
+                .max_lines(MAX_LINES)
+                .borderless()
+                .input("Enter runs · Shift+Enter a new line · Alt+↑ the last one"));
         Self { editor, language: CodeLanguage::Python, recall: None }
     }
 

@@ -258,7 +258,7 @@ impl Render for ConsoleView {
             .gap(px(theme::SM))
             .when(self.entries.is_empty(), |d| {
                 d.child(div().text_xs().text_color(color::text_muted()).child(
-                    "Outputs show here: a cell run in the editor (Ctrl+Enter), a line sent from a script (Shift+Enter), or what you type below.",
+                    "Outputs show here, one per run: type below, or run a script's cells.",
                 ))
             })
             .children((0..self.entries.len()).map(|i| self.entry_view(i, cx)).collect::<Vec<_>>());

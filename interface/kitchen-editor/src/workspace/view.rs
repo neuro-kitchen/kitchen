@@ -24,47 +24,8 @@ impl CodeWorkspace {
         });
         let is_node = selected.as_ref().is_some_and(|s| s.meta.node.is_some());
 
-        // The tab bar: the open script, then what the workspace does
-        let tab = selected.as_ref().map(|s| {
-            h_flex()
-                .flex_none()
-                .min_w_0()
-                .max_w(px(260.))
-                .px(px(theme::SM))
-                .h(px(24.))
-                .gap(px(6.))
-                .items_center()
-                .rounded(px(theme::RADIUS))
-                .bg(color::control())
-                .child(
-                    Icon::new(if s.language == CodeLanguage::Rust { IconName::FileCode } else { IconName::FileText })
-                        .xsmall()
-                        .text_color(color::accent_mark()),
-                )
-                .child(
-                    div()
-                        .min_w_0()
-                        .truncate()
-                        .text_xs()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(color::text())
-                        .child(format!("{}{}", s.name(), if self.dirty { " •" } else { "" })),
-                )
-                .when(self.dirty, |d| {
-                    d.child(
-                        Button::new("code-save")
-                            .ghost()
-                            .xsmall()
-                            .icon(IconName::Save)
-                            .tooltip(with_key("Save", "save"))
-                            .on_click(cx.listener(|w, _, _, cx| {
-                                if let Err(e) = w.save(cx) {
-                                    w.message = Some((true, e));
-                                }
-                            })),
-                    )
-                })
-        });
+        // The bar: what the script is, then what the workspace does (the dock tab names it)
+        let dirty = selected.is_some() && self.dirty;
         let tab_bar = h_flex()
             .flex_none()
             .h(px(34.))
@@ -75,7 +36,6 @@ impl CodeWorkspace {
             .border_color(color::border())
             .bg(color::panel())
             .child(self.side_button("code-toggle-scripts", gpui_kit::base::dock::DockPlacement::Left, cx))
-            .children(tab)
             .children(what.map(|w| div().min_w_0().truncate().text_xs().text_color(color::accent_mark()).child(w)))
             .children(document_name.map(|name| {
                 h_flex()
@@ -92,6 +52,21 @@ impl CodeWorkspace {
             }))
             .child(div().flex_1().min_w_0())
             .when(selected.is_some(), |d| d.child(self.changes_controls(cx)))
+            .when(dirty, |d| {
+                d.child(
+                    Button::new("code-save")
+                        .ghost()
+                        .xsmall()
+                        .icon(IconName::Save)
+                        .label("Save")
+                        .tooltip(with_key("Save", "save"))
+                        .on_click(cx.listener(|w, _, _, cx| {
+                            if let Err(e) = w.save(cx) {
+                                w.message = Some((true, e));
+                            }
+                        })),
+                )
+            })
             .when(selected.is_some(), |d| {
                 d.child(
                     Button::new("code-add-to-pipeline")
