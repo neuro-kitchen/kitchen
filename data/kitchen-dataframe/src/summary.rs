@@ -118,7 +118,10 @@ pub fn describe_numbers(values: impl Iterator<Item = Option<f64>>, bins: usize) 
 
 /// A text column's rows, missing and distinct values, and shape (its most common values, or only
 /// their count past `spec.many_unique`).
-pub fn describe_text<'a>(values: impl Iterator<Item = Option<&'a str>>, spec: &SummarySpec) -> (usize, usize, usize, ColumnShape) {
+pub fn describe_text<'a>(
+    values: impl Iterator<Item = Option<&'a str>>,
+    spec: &SummarySpec,
+) -> (usize, usize, usize, ColumnShape) {
     let (mut rows, mut missing) = (0, 0);
     let mut counts: HashMap<&str, usize> = HashMap::new();
     for v in values {
@@ -153,7 +156,11 @@ pub fn summarize_numbers(name: &str, values: impl Iterator<Item = Option<f64>>, 
 }
 
 /// A text column's summary ([`describe_text`]).
-pub fn summarize_text<'a>(name: &str, values: impl Iterator<Item = Option<&'a str>>, spec: &SummarySpec) -> ColumnSummary {
+pub fn summarize_text<'a>(
+    name: &str,
+    values: impl Iterator<Item = Option<&'a str>>,
+    spec: &SummarySpec,
+) -> ColumnSummary {
     let (rows, missing, unique, shape) = describe_text(values, spec);
     ColumnSummary { name: name.to_string(), rows, missing, unique, shape }
 }
