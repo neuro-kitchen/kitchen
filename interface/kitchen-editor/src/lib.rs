@@ -7,11 +7,13 @@
 //! - [`store`]: where the scripts are kept: files, or memory in the browser.
 //! - [`run`]: running one: JSON in on stdin, its result as JSON on its last line, its errors read
 //!   back onto its own lines.
+//! - [`cells`]: cell documents: a script with `%%` lines cut into cells the Console runs.
 //! - [`changes`]: change tracking: changed lines marked git style, against the last save, the
 //!   opening or the last commit, toggled on and off.
 //! - [`complete`]: completions and hover help from the app's [`Vocabulary`] and the script's own
 //!   names.
 //! - [`console`]: the Console: cells tried on the app's tables, and the variables.
+//! - [`panels`]: the pinned group (Console, Variables, Output, Problems) any workspace docks.
 //! - [`table_code`]: code on the table shown: Python, Rust or SQL steps, kept and exported.
 //! - [`external`]: the script in an external editor (VS Code, Zed, PyCharm…), and the file
 //!   followed while it is edited there.
@@ -24,6 +26,7 @@
 // GPUI's derive macros name `gpui`; through the kit, that is gpui-kit
 extern crate gpui_kit as gpui;
 
+pub mod cells;
 pub mod changes;
 pub mod complete;
 pub mod console;
@@ -36,6 +39,7 @@ pub mod language_servers;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod language_servers_page;
 pub mod lsp;
+pub mod panels;
 pub mod python_check;
 pub mod python_tools;
 pub mod run;
@@ -51,12 +55,13 @@ pub mod workspace;
 
 pub use changes::{ChangeBase, ChangeTracking};
 pub use complete::{Entry, EntryKind, Vocabulary};
-pub use console::{ConsoleHost, ConsoleView};
+pub use console::{ConsoleEvent, ConsoleHost, ConsoleView, Source, language_chip};
 pub use external::ExternalEditor;
 pub use header::{Port, ScriptMeta};
 /// What a Console host speaks.
 pub use kitchen_scripts::{ColumnFile, Sent, Variable, Variables};
 pub use run::{AsyncRunner, RunOutput, Runner, default_runner, script_errors};
+pub use panels::{PinnedPanel, VariablesView};
 pub use script::Script;
 pub use store::{FileStore, MemoryStore, ScriptStore};
 #[cfg(not(target_arch = "wasm32"))]
