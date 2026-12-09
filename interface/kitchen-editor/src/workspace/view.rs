@@ -28,15 +28,25 @@ impl CodeWorkspace {
         let dirty = selected.is_some() && self.dirty;
         let tab_bar = h_flex()
             .flex_none()
-            .h(px(34.))
+            .h(px(40.))
             .px(px(theme::SM))
             .gap(px(theme::XS))
             .items_center()
             .border_b_1()
             .border_color(color::border())
             .bg(color::panel())
-            .child(self.side_button("code-toggle-scripts", gpui_kit::base::dock::DockPlacement::Left, cx))
-            .children(what.map(|w| div().min_w_0().truncate().text_xs().text_color(color::accent_mark()).child(w)))
+            .children(what.map(|w| {
+                div()
+                    .min_w_0()
+                    .px(px(theme::SM))
+                    .py(px(2.))
+                    .rounded(px(theme::RADIUS_SM))
+                    .bg(color::control())
+                    .truncate()
+                    .text_xs()
+                    .text_color(color::text_muted())
+                    .child(w)
+            }))
             .children(document_name.map(|name| {
                 h_flex()
                     .flex_none()
@@ -56,7 +66,7 @@ impl CodeWorkspace {
                 d.child(
                     Button::new("code-save")
                         .ghost()
-                        .xsmall()
+                        .small()
                         .icon(IconName::Save)
                         .label("Save")
                         .tooltip(with_key("Save", "save"))
@@ -71,7 +81,7 @@ impl CodeWorkspace {
                 d.child(
                     Button::new("code-add-to-pipeline")
                         .ghost()
-                        .xsmall()
+                        .small()
                         .icon(IconName::Workflow)
                         .tooltip(if is_node {
                             "Add this step to the open pipeline"
@@ -87,7 +97,7 @@ impl CodeWorkspace {
                 )
                 .child(
                     Button::new("code-run")
-                        .xsmall()
+                        .small()
                         .primary()
                         .icon(IconName::Play)
                         .label(if running { "Running…" } else { "Run" })
@@ -103,7 +113,7 @@ impl CodeWorkspace {
                     row.child(
                         Button::new("code-open-external")
                             .ghost()
-                            .xsmall()
+                            .small()
                             .icon(IconName::ExternalLink)
                             .tooltip(with_key(&format!("Open in {}", self.external_editor().name), "open_external"))
                             .on_click(cx.listener(|w, _, _, cx| {
@@ -113,8 +123,7 @@ impl CodeWorkspace {
                             })),
                     )
                 })
-            })
-            .child(self.side_button("code-toggle-panels", gpui_kit::base::dock::DockPlacement::Right, cx));
+            });
 
         let conflict = (self.conflict.is_some() && document.is_none()).then(|| {
             h_flex()
@@ -165,7 +174,7 @@ impl CodeWorkspace {
                 .child(format!("{names} not found: completions, hover and checks from it are off."))
                 .child(
                     Button::new("code-install-servers")
-                        .xsmall()
+                        .small()
                         .outline()
                         .label("Install…")
                         .tooltip("Programs › Language servers")
@@ -229,23 +238,6 @@ impl CodeWorkspace {
 }
 
 impl CodeWorkspace {
-    /// Shows or minimises a side dock: Scripts (left) or the pinned group (right).
-    fn side_button(
-        &self,
-        id: &'static str,
-        placement: gpui_kit::base::dock::DockPlacement,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement + use<> {
-        let left = placement == gpui_kit::base::dock::DockPlacement::Left;
-        Button::new(id)
-            .ghost()
-            .xsmall()
-            .icon(if left { IconName::PanelLeft } else { IconName::PanelRight })
-            .selected(self.side_open(placement, cx))
-            .tooltip(if left { "Scripts" } else { "Console, Output, Problems, Variables" })
-            .on_click(cx.listener(move |w, _, window, cx| w.toggle_side(placement, window, cx)))
-    }
-
     /// The change marks' toggle, and while on, what they compare against with the count.
     fn changes_controls(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let on = self.show_changes;
@@ -267,7 +259,7 @@ impl CodeWorkspace {
                 row.children(ChangeBase::ALL.into_iter().map(|base| {
                     let unavailable = base == ChangeBase::Commit && !has_commit;
                     Button::new(SharedString::from(format!("code-changes-{base:?}")))
-                        .xsmall()
+                        .small()
                         .ghost()
                         .label(base.title())
                         .selected(self.change_base == base)

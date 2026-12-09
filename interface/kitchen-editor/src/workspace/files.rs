@@ -90,11 +90,6 @@ impl CodeWorkspace {
     /// its language's icon and what it is; it sits left or right of the editor and resizes.
     pub(super) fn files_pane(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         const INDENT: f32 = 14.;
-        let root_name = self
-            .dir
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_else(|| self.dir.display().to_string());
         let root_folded = self.folded.contains(&self.dir);
         let lang_color = |l: CodeLanguage| if l == CodeLanguage::Rust { theme::data(5) } else { theme::data(4) };
         let guide = |depth: usize| {
@@ -133,10 +128,10 @@ impl CodeWorkspace {
                     div()
                         .min_w_0()
                         .truncate()
-                        .text_sm()
+                        .text_xs()
                         .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(color::text())
-                        .child(root_name),
+                        .text_color(color::text_muted())
+                        .child("SCRIPTS"),
                 )
                 .context_menu(move |m: PopupMenu, _, _| Self::folder_menu(menu_me.clone(), menu_dir.clone(), true, m))
                 .into_any_element(),

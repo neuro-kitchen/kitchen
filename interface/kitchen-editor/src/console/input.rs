@@ -2,10 +2,12 @@
 //! a new line, Alt+↑/↓ walk what was typed before; the language is picked by its chips or a
 //! `%py` / `%sql` / `%rs` at the start.
 
+use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{Disableable as _, Icon, Selectable as _, Sizable as _, h_flex};
-use gpui_kit::assets::IconName;
-use gpui_kit::{App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, SharedString, Styled as _, Window, div, px};
+use gpui_kit::{
+    App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, SharedString, Styled as _, Window, div, px,
+};
 use kitchen_ui::theme::{self, color};
 use kitchen_ui::widgets::{CodeLanguage, CodeView};
 
@@ -28,11 +30,13 @@ pub(super) struct Input {
 
 impl Input {
     pub(super) fn new(window: &mut Window, cx: &mut App) -> Self {
-        let editor = cx.new(|cx| CodeView::new(CodeLanguage::Python, "", window, cx)
+        let editor = cx.new(|cx| {
+            CodeView::new(CodeLanguage::Python, "", window, cx)
                 .editable(true)
                 .max_lines(MAX_LINES)
                 .borderless()
-                .input("Enter runs · Shift+Enter a new line · Alt+↑ the last one"));
+                .input("Enter runs")
+        });
         Self { editor, language: CodeLanguage::Python, recall: None }
     }
 
@@ -42,6 +46,9 @@ impl Input {
         lines as f32 * LINE_H + PAD
     }
 }
+
+/// The input box's height at one line: the language chips and Run line up with it.
+const BOX_MIN: f32 = 28.;
 
 /// `code`'s language when it starts with `%py`, `%sql` or `%rs`, and the code after it.
 pub(super) fn prefixed(code: &str) -> Option<(CodeLanguage, &str)> {
@@ -98,7 +105,7 @@ impl ConsoleView {
             let sql_missing = language == CodeLanguage::Sql && !self.has_sql();
             Button::new(SharedString::from(format!("console-lang-{label}")))
                 .ghost()
-                .xsmall()
+                .small()
                 .label(label)
                 .selected(self.input.language == language)
                 .disabled(sql_missing)
@@ -107,9 +114,8 @@ impl ConsoleView {
         };
         h_flex()
             .flex_none()
-            .gap(px(theme::XS))
-            .px(px(theme::SM))
-            .py(px(theme::XS))
+            .gap(px(theme::SM))
+            .p(px(theme::SM))
             .items_start()
             .border_t_1()
             .border_color(color::border())
@@ -117,6 +123,8 @@ impl ConsoleView {
             .child(
                 h_flex()
                     .flex_none()
+                    .h(px(BOX_MIN))
+                    .px(px(2.))
                     .rounded(px(theme::RADIUS))
                     .bg(color::control())
                     .child(chip(CodeLanguage::Python, "Py", cx))
@@ -127,7 +135,7 @@ impl ConsoleView {
                 div()
                     .flex_1()
                     .min_w_0()
-                    .h(px(self.input.height(cx)))
+                    .h(px(self.input.height(cx).max(BOX_MIN)))
                     .rounded(px(theme::RADIUS))
                     .border_1()
                     .border_color(color::border())
@@ -136,13 +144,15 @@ impl ConsoleView {
                     .child(self.input.editor.clone()),
             )
             .child(
-                Button::new("console-run")
-                    .primary()
-                    .xsmall()
-                    .icon(Icon::new(IconName::Play))
-                    .tooltip("Run (Enter) · Shift+Enter: a new line · Alt+↑: what you typed before")
-                    .disabled(self.running)
-                    .on_click(cx.listener(|me, _, window, cx| me.run_input(window, cx))),
+                div().flex_none().h(px(BOX_MIN)).flex().items_center().child(
+                    Button::new("console-run")
+                        .primary()
+                        .small()
+                        .icon(Icon::new(IconName::Play))
+                        .tooltip("Run (Enter) · Shift+Enter: a new line · Alt+↑: what you typed before")
+                        .disabled(self.running)
+                        .on_click(cx.listener(|me, _, window, cx| me.run_input(window, cx))),
+                ),
             )
     }
 }
