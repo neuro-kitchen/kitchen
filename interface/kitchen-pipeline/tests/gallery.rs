@@ -24,7 +24,7 @@ fn frame(cx: &mut TestAppContext, window: AnyWindowHandle) {
 }
 
 fn open(cx: &mut TestAppContext, width: f32) -> (AnyWindowHandle, Entity<Shell>, Entity<PipelineWorkspace>) {
-    let (window, shell, ws) = cx.update(|cx| {
+    let opening = cx.update(|cx| {
         gpui_kit::init(cx);
         theme::use_look(Look::new(Palette::LIME), cx);
         let options = WindowOptions {
@@ -34,9 +34,10 @@ fn open(cx: &mut TestAppContext, width: f32) -> (AnyWindowHandle, Entity<Shell>,
             })),
             ..Default::default()
         };
-        let (window, shell, ws, _, _) = gallery::open(options, cx);
-        (window, shell, ws)
+        gallery::open(options, cx)
     });
+    cx.run_until_parked();
+    let (window, shell, ws, _, _) = kitchen_ui::window::ready(opening).expect("open the window");
     frame(cx, window);
     cx.update(|cx| shell.update(cx, |s, cx| assert!(s.set_workspace("pipeline", cx))));
     frame(cx, window);

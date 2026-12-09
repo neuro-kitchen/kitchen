@@ -1,14 +1,14 @@
 //! The Console: code tried on the app's tables, which are there by name (`sepal`).
 //!
-//! - **Python**: one process kept alive (`kitchen_console.py`), so what a cell makes stays. A column
-//!   is mapped from its file when first used: read-only, not copied.
-//! - **Rust**: a cell is a program compiled with `rustc` (once per text). The tables it names are
-//!   mapped from the same files; what it makes is not kept.
+//! - **Python** (`languages/python/console.rs`): one process kept alive (`kitchen_console.py`),
+//!   so what a cell makes stays. A column is mapped from its file when first used.
+//! - **Rust** (`languages/rust/console.rs`): a cell is a program compiled with `rustc` (once per
+//!   text); `send(&table, "name")` hands a table to the app, as in Python.
+//! - **SQL** (`languages/sql`): a query over the tables where they are.
 //!
 //! The app gives the tables ([`Variables`]) and writes a column's file when a cell first asks for it.
 
-use std::collections::BTreeMap;
-use std::io::{BufRead as _, BufReader, Read as _, Write as _};
+use std::io::{BufReader, Read as _};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Output, Stdio};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -18,8 +18,7 @@ use kitchen_engine::op::Language;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::hash;
-use crate::worker::{RUST_TYPES, Tools, support_dir};
+use crate::worker::Tools;
 
 /// A table the code can name.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -93,6 +92,11 @@ pub trait Variables: Send {
     fn list(&self) -> Vec<Variable>;
     /// The file of a column, written now if it is not there yet (blocking).
     fn column(&self, variable: &str, column: &str) -> Result<ColumnFile, String>;
+    /// The table in memory, when the app holds it there: SQL queries it as it is, without its
+    /// column files. None (the default): the column files are read.
+    fn table(&self, _variable: &str) -> Option<std::sync::Arc<kitchen_dataframe::Table>> {
+        None
+    }
 }
 
 /// Something the code made and kept.
@@ -130,10 +134,26 @@ pub struct CellOutput {
     pub made: Option<Vec<Made>>,
     /// Tables handed to the app.
     pub sent: Vec<Sent>,
+    /// A query's answer (an SQL cell), for its preview.
+    pub answer: Option<Answer>,
+}
+
+/// A query's answer, as the cell that made it holds it. Two are equal when they are the same.
+#[derive(Clone, Debug)]
+pub struct Answer {
+    /// Its name in later cells (`q1`).
+    pub name: String,
+    pub table: Arc<kitchen_dataframe::Table>,
+}
+
+impl PartialEq for Answer {
+    fn eq(&self, other: &Self) -> bool {
+        self.name == other.name && Arc::ptr_eq(&self.table, &other.table)
+    }
 }
 
 impl CellOutput {
-    fn failed(error: impl Into<String>) -> Self {
+    pub(crate) fn failed(error: impl Into<String>) -> Self {
         Self { error: Some(error.into()), ..Self::default() }
     }
 }
@@ -171,11 +191,11 @@ impl Stop {
     }
 
     /// A cell begins.
-    fn begin(&self) {
+    pub(crate) fn begin(&self) {
         self.held().stopped = false;
     }
 
-    fn hold(&self, child: Child) {
+    pub(crate) fn hold(&self, child: Child) {
         let mut held = self.held();
         held.kill();
         held.child = Some(child);
@@ -185,7 +205,7 @@ impl Stop {
     }
 
     /// Runs `command` to its end, held meanwhile; `None` when it was stopped.
-    fn output(&self, command: &mut Command) -> Result<Option<Output>, String> {
+    pub(crate) fn output(&self, command: &mut Command) -> Result<Option<Output>, String> {
         let mut child = command
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
@@ -212,34 +232,16 @@ impl Stop {
 
 /// A Console over a project's folder.
 pub struct Console {
-    folder: PathBuf,
+    pub(crate) folder: PathBuf,
     /// Where cells are compiled and tables handed over.
-    dir: PathBuf,
-    python: Option<(ChildStdin, BufReader<ChildStdout>)>,
-    python_child: Stop,
-    rust_child: Stop,
-}
-
-#[derive(Deserialize)]
-struct Answer {
-    #[serde(default)]
-    need: Option<Need>,
-    #[serde(default)]
-    ok: bool,
-    #[serde(default)]
-    stdout: String,
-    #[serde(default)]
-    error: Option<String>,
-    #[serde(default)]
-    vars: Vec<Made>,
-    #[serde(default)]
-    sent: Vec<Sent>,
-}
-
-#[derive(Deserialize)]
-struct Need {
-    var: String,
-    column: String,
+    pub(crate) dir: PathBuf,
+    pub(crate) python: Option<(ChildStdin, BufReader<ChildStdout>)>,
+    pub(crate) python_child: Stop,
+    pub(crate) rust_child: Stop,
+    /// SQL answers, by name (`q1`…): later SQL cells name them.
+    pub(crate) answers: Vec<(String, Arc<kitchen_dataframe::Table>)>,
+    /// The languages whose program answered once (not checked again until Restart).
+    checked: std::collections::BTreeSet<String>,
 }
 
 impl Console {
@@ -253,6 +255,8 @@ impl Console {
             python: None,
             python_child: Stop::default(),
             rust_child: Stop::default(),
+            answers: Vec::new(),
+            checked: Default::default(),
         }
     }
 
@@ -261,142 +265,86 @@ impl Console {
         [self.python_child.clone(), self.rust_child.clone()]
     }
 
-    /// Runs a cell (blocking).
+    /// Runs a Python or Rust cell (blocking); [`Console::run_cell`] runs any language.
     pub fn run(&mut self, language: Language, code: &str, variables: &dyn Variables) -> CellOutput {
+        let id = match language {
+            Language::Python => "python",
+            Language::Rust => "rust",
+        };
+        self.run_cell(id, code, variables)
+    }
+
+    /// Runs a cell of the language with plugin id `id` (`python`, `rust`, `sql`), blocking. Its
+    /// program is checked first ([`Console::can_run`]): without it nothing is tried, and the cell
+    /// says what is missing.
+    pub fn run_cell(&mut self, id: &str, code: &str, variables: &dyn Variables) -> CellOutput {
         if let Err(e) = std::fs::create_dir_all(&self.dir) {
             return CellOutput::failed(format!("{}: {e}", self.dir.display()));
         }
+        if !self.checked.contains(id) {
+            if let Err(missing) = self.can_run(id) {
+                return CellOutput::failed(missing);
+            }
+            self.checked.insert(id.to_string());
+        }
         self.python_child.begin();
         self.rust_child.begin();
-        let out = match language {
-            Language::Python => self.run_python(code, variables),
-            Language::Rust => self.run_rust(code, variables),
+        let out = match id {
+            "python" => self.run_python(code, variables),
+            "rust" => self.run_rust(code, variables),
+            "sql" => self.run_sql(code, variables),
+            other => Err(format!("no language {other:?} runs cells here")),
         };
         out.unwrap_or_else(CellOutput::failed)
+    }
+
+    /// Whether cells of language `id` can run here (its program is found); else what is missing
+    /// and how to get it. Blocking: it may start the program once (`--version`).
+    pub fn can_run(&self, id: &str) -> Result<(), String> {
+        let tools = Tools::for_project(&self.folder);
+        let runs = |program: &Path| Command::new(program).arg("--version").output().is_ok_and(|o| o.status.success());
+        match id {
+            "python" if runs(&tools.python) => Ok(()),
+            "python" => Err(format!(
+                "Python cells need Python: {} does not run (set the Python program in Settings › Tools)",
+                tools.python.display()
+            )),
+            "rust" if runs(&tools.rustc) => Ok(()),
+            "rust" => Err(format!("Rust cells need rustc: {} does not run (https://rustup.rs)", tools.rustc.display())),
+            "sql" => crate::languages::sql::can_run().map(|_| ()),
+            other => Err(format!("no language {other:?} runs cells here")),
+        }
+    }
+
+    /// Whether the project's Python has a data-frame library (pandas or polars): a table's rows
+    /// as `df` need one; its columns (`t["name"]`) do not. Checked once (until Restart); `Err`
+    /// says how to add one.
+    pub fn has_frames(&mut self) -> Result<(), String> {
+        const KEY: &str = "python:frames";
+        if self.checked.contains(KEY) {
+            return Ok(());
+        }
+        let python = Tools::for_project(&self.folder).python;
+        let has = |module: &str| {
+            Command::new(&python).args(["-c", &format!("import {module}")]).output().is_ok_and(|o| o.status.success())
+        };
+        if has("pandas") || has("polars") {
+            self.checked.insert(KEY.to_string());
+            return Ok(());
+        }
+        Err(format!(
+            "The rows as `df` need pandas or polars in this Python ({}): `uv add polars` in the project, \
+             or `{} -m pip install polars`. Columns work without: t[\"area\"].",
+            python.display(),
+            python.display()
+        ))
     }
 
     /// Forgets what Python holds.
     pub fn reset(&mut self) {
         self.python = None;
+        self.checked.clear();
         self.python_child.stop();
-    }
-
-    fn start_python(&mut self) -> Result<(), String> {
-        let python = Tools::for_project(&self.folder).python;
-        let mut child = Command::new(&python)
-            .arg("-u")
-            .arg(support_dir()?.join("kitchen_console.py"))
-            .arg(&self.dir)
-            .current_dir(&self.folder)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::inherit())
-            .spawn()
-            .map_err(|e| format!("{}: {e} (set the Python program in Settings › Tools)", python.display()))?;
-        let stdin = child.stdin.take().ok_or("no stdin")?;
-        let stdout = BufReader::new(child.stdout.take().ok_or("no stdout")?);
-        self.python_child.hold(child);
-        self.python = Some((stdin, stdout));
-        Ok(())
-    }
-
-    fn run_python(&mut self, code: &str, variables: &dyn Variables) -> Result<CellOutput, String> {
-        if self.python.is_none() {
-            self.start_python()?;
-        }
-        let vars: BTreeMap<String, Value> = variables
-            .list()
-            .into_iter()
-            .map(|v| {
-                let columns: serde_json::Map<String, Value> = v
-                    .columns
-                    .iter()
-                    .map(|(c, number)| (c.clone(), json!(if *number { "number" } else { "text" })))
-                    .collect();
-                (v.name, json!({ "rows": v.rows, "version": v.version, "columns": columns }))
-            })
-            .collect();
-        let mut line = json!({ "code": code, "vars": vars }).to_string();
-        loop {
-            let (stdin, stdout) = self.python.as_mut().ok_or("Python is not running")?;
-            let mut reply = String::new();
-            let sent = writeln!(stdin, "{line}").and_then(|_| stdin.flush());
-            match sent.and_then(|_| stdout.read_line(&mut reply)) {
-                Ok(n) if n > 0 => {}
-                _ => {
-                    self.reset();
-                    return Err("Python stopped. What it held is gone; the next cell starts a new one.".into());
-                }
-            }
-            let a: Answer =
-                serde_json::from_str(reply.trim()).map_err(|e| format!("Python answered {reply:?}: {e}"))?;
-            match a.need {
-                Some(need) => {
-                    line = match variables.column(&need.var, &need.column) {
-                        Ok(f) => f.json(&need.column).to_string(),
-                        Err(e) => json!({ "error": e }).to_string(),
-                    };
-                }
-                None => {
-                    return Ok(CellOutput {
-                        ok: a.ok,
-                        text: a.stdout,
-                        error: a.error,
-                        made: Some(a.vars),
-                        sent: a.sent,
-                    });
-                }
-            }
-        }
-    }
-
-    fn run_rust(&mut self, code: &str, variables: &dyn Variables) -> Result<CellOutput, String> {
-        let used: Vec<Variable> = variables.list().into_iter().filter(|v| names(code, &v.name)).collect();
-        let (source, cell_line) = rust_source(code, &used);
-        let tools = Tools::for_project(&self.folder);
-        let key = &hash(source.as_bytes())[7..23];
-        let cells = self.dir.join("cells");
-        std::fs::create_dir_all(&cells).map_err(|e| format!("{}: {e}", cells.display()))?;
-        let exe = cells.join(if cfg!(windows) { format!("{key}.exe") } else { key.to_string() });
-        if !exe.is_file() {
-            let main = cells.join(format!("{key}.rs"));
-            std::fs::write(&main, &source).map_err(|e| e.to_string())?;
-            // Renamed when whole: a compile that was stopped leaves no program
-            let part = cells.join(format!("{key}.{}.part", std::process::id()));
-            let mut rustc = Command::new(&tools.rustc);
-            rustc.args(["--edition", "2024", "-O", "-o"]).arg(&part).arg(&main);
-            let Some(out) = self.rust_child.output(&mut rustc)? else {
-                return Ok(CellOutput::failed("Stopped"));
-            };
-            if !out.status.success() {
-                let file = main.display().to_string();
-                return Ok(CellOutput::failed(cell_errors(&String::from_utf8_lossy(&out.stderr), &file, cell_line)));
-            }
-            std::fs::rename(&part, &exe).map_err(|e| format!("{}: {e}", exe.display()))?;
-        }
-        // The columns, each in its own file
-        let mut list = String::new();
-        for v in &used {
-            list.push_str(&format!("table\t{}\n", v.name));
-            for (c, _) in &v.columns {
-                list.push_str(&variables.column(&v.name, c)?.line(&v.name, c));
-            }
-        }
-        let inputs = cells.join(format!("{key}.inputs"));
-        std::fs::write(&inputs, list).map_err(|e| e.to_string())?;
-        let mut program = Command::new(&exe);
-        program.arg(&inputs).current_dir(&self.folder);
-        let Some(Output { status, stdout, stderr }) = self.rust_child.output(&mut program)? else {
-            return Ok(CellOutput::failed("Stopped"));
-        };
-        let errors = String::from_utf8_lossy(&stderr).trim().to_string();
-        let mut text = String::from_utf8_lossy(&stdout).into_owned();
-        if status.success() && !errors.is_empty() {
-            text.push_str(&errors);
-            text.push('\n');
-        }
-        let error = (!status.success()).then(|| if errors.is_empty() { status.to_string() } else { errors });
-        Ok(CellOutput { ok: status.success(), text, error, made: None, sent: Vec::new() })
     }
 }
 
@@ -412,6 +360,10 @@ const KEPT_FOR: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 
 /// Removes the Console's own files in `dir` written longer ago than `age`; nothing else there.
 fn remove_old(dir: &Path, age: Duration) {
+    // A browser page has no files of its own, and no std clock (`SystemTime::now` panics there)
+    if cfg!(target_family = "wasm") {
+        return;
+    }
     let Some(before) = SystemTime::now().checked_sub(age) else { return };
     let remove = |dir: &Path, own: fn(&str) -> bool| {
         for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
@@ -428,72 +380,10 @@ fn remove_old(dir: &Path, age: Duration) {
     remove(dir, |n| n.starts_with("sent-"));
 }
 
-/// Whether `code` names `name` as a word.
-fn names(code: &str, name: &str) -> bool {
-    code.split(|c: char| !(c.is_alphanumeric() || c == '_')).any(|w| w == name)
-}
-
-/// A cell as a program, and the line its text starts after.
-fn rust_source(code: &str, used: &[Variable]) -> (String, usize) {
-    let lets: String = used.iter().map(|v| format!("    let {0} = &load({0:?});\n", v.name)).collect();
-    let head = format!(
-        "#![allow(unused, unused_must_use)]\n{}\n{LOAD}\nfn main() {{\n    if let Err(e) = cell() {{\n        eprintln!(\"{{e}}\");\n        std::process::exit(1);\n    }}\n}}\n\nfn cell() -> Result<(), String> {{\n{lets}",
-        RUST_TYPES.replace("#![allow(dead_code)]", ""),
-    );
-    let before = head.lines().count();
-    (format!("{head}{code}\n    ;\n    Ok(())\n}}\n"), before)
-}
-
-/// Maps a table's columns from their files.
-const LOAD: &str = r#"
-fn load(name: &str) -> Table {
-    let list = std::env::args().nth(1).and_then(|p| std::fs::read_to_string(p).ok()).unwrap_or_default();
-    match read_tables(&list) {
-        Ok(mut t) => t.remove(name).unwrap_or_default(),
-        Err(e) => panic!("{e}"),
-    }
-}
-
-impl std::fmt::Display for Table {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        for (n, _) in &self.columns {
-            write!(f, "{n:>14}")?;
-        }
-        writeln!(f)?;
-        for i in 0..self.rows().min(10) {
-            for (_, c) in &self.columns {
-                match c {
-                    Column::Number(v) => write!(f, "{:>14}", v[i])?,
-                    Column::Text(v) => write!(f, "{:>14}", &v[i])?,
-                }
-            }
-            writeln!(f)?;
-        }
-        write!(f, "[{} rows x {} columns]", self.rows(), self.columns.len())
-    }
-}
-"#;
-
-/// The compiler's messages with the cell's own line numbers.
-fn cell_errors(stderr: &str, file: &str, before: usize) -> String {
-    let mut out = String::new();
-    for line in stderr.lines() {
-        let place =
-            line.trim_start().strip_prefix("--> ").and_then(|p| p.strip_prefix(file)).and_then(|p| p.strip_prefix(':'));
-        match place.and_then(|p| p.split(':').next()?.parse::<usize>().ok()) {
-            Some(n) if n > before => out.push_str(&format!(" --> line {}\n", n - before)),
-            _ => {
-                out.push_str(line);
-                out.push('\n');
-            }
-        }
-    }
-    out.trim_end().to_string()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Tools;
 
     struct Sepal(PathBuf);
 
@@ -641,6 +531,9 @@ mod tests {
             &vars,
         );
         assert_eq!((out.ok, out.text.trim()), (true, "true 2"), "{out:?}");
+        let out = c.run(Language::Rust, "println!(\"a\");\nsend(sepal, \"back\")?;", &vars);
+        assert_eq!((out.text.trim(), out.sent.len()), ("a", 1), "{out:?}");
+        assert!(std::fs::read_to_string(&out.sent[0].file).unwrap().contains("bc"));
         let bad = c.run(Language::Rust, "let a = 1;\nlet b: i32 = \"x\";", &vars);
         assert!(bad.error.unwrap().contains("line 2"));
         drop(c);

@@ -5,13 +5,16 @@
 [project]
 license = "MIT OR Apache-2.0"
 
-# Compute, below every layer here, is its own repository (neuro-kitchen/kitchen-compute,
-# decision 0018): any layer may depend on it.
+[build]
+profile = "validate"
+
+# Compute and the shared math, below every layer here, are their own repositories
+# (neuro-kitchen/kitchen-compute, kitchen-math; decision 0018), from crates.io.
 
 [[layers]]
 name = "data"
 # data/: types, ops, results, pipelines; tables; depends on nothing of ours
-crates = ["kitchen-contract", "kitchen-table"]
+crates = ["kitchen-contract", "kitchen-dataframe", "kitchen-time", "kitchen-scene"]
 
 [[layers]]
 name = "runtime"
@@ -26,21 +29,25 @@ crates = [
     "kitchen-server",
     "kitchen-web",
     "kitchen-network",
+    "kitchen-threads",
     "kitchen-downloads",
     "kitchen-tools",
+    "kitchen-scene-store",
 ]
 
 [[layers]]
 name = "interface"
 # interface/: reaches the runtime only through its client (from phase 2, step 4)
-crates = ["kitchen-ui", "kitchen-views", "kitchen-shell", "kitchen-editor", "kitchen-pipeline", "kitchen-chat"]
+crates = ["kitchen-ui", "kitchen-table", "kitchen-plot", "kitchen-views", "kitchen-shell", "kitchen-editor", "kitchen-pipeline", "kitchen-chat"]
 
 [[layers]]
 name = "tools"
 # Never published
-crates = ["xtask"]
+crates = ["xtask", "kitchen-xtask"]
 
 [rules]
 # Upward dependencies that exist, each with why and the step that removes it. None since phase 2,
 # step 3d; the check fails if one is added without being listed here.
 exceptions = []
+max_file_lines = 1000
+line_exceptions = []

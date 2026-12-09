@@ -169,46 +169,80 @@ impl Inspector {
             })
             .collect();
         let catalog = d.catalog().clone();
-        let canvas = self.canvas.downgrade();
-        let add_op = Button::new("pipeline-add-op")
-            .outline()
-            .small()
-            .icon(Icon::new(IconName::Plus))
-            .label("Add operation")
-            .dropdown_menu(move |mut m: PopupMenu, w, cx| {
-                for (family, ops) in catalog.by_family() {
-                    let items: Vec<(String, String)> = ops.iter().map(|o| (o.id.clone(), o.title.clone())).collect();
-                    let canvas = canvas.clone();
-                    m = m.submenu(family, w, cx, move |mut sub, _, _| {
-                        for (id, title) in &items {
-                            let (canvas, id) = (canvas.clone(), id.clone());
-                            sub = sub.item(PopupMenuItem::new(title.clone()).on_click(move |_, _, cx| {
-                                let _ = canvas.update(cx, |c, cx| c.add_op(&id, None, cx));
-                            }));
-                        }
-                        sub
-                    });
-                }
-                m
-            });
         let offered = host.sources(cx);
-        let canvas = self.canvas.downgrade();
-        let add_source = (!offered.is_empty()).then(|| {
-            Button::new("pipeline-add-source")
+        let can_write = crate::outputs::unwritten(p, d.catalog());
+        let empty = p.nodes.is_empty() && p.sources.is_empty();
+        // One Add: an operation, a source, an output
+        let add = {
+            let selected: Vec<crate::graph::ItemId> = self.canvas.read(cx).selected().iter().cloned().collect();
+            let next = crate::outputs::next(p, d.catalog(), &selected);
+            let (doc, canvas) = (self.doc.clone(), self.canvas.downgrade());
+            Button::new("pipeline-add")
                 .outline()
                 .small()
-                .icon(Icon::new(IconName::LogIn))
-                .label("Add source")
-                .dropdown_menu(move |mut m: PopupMenu, _, _| {
-                    for s in &offered {
-                        let (canvas, s) = (canvas.clone(), s.clone());
-                        m = m.item(PopupMenuItem::new(s.title.clone()).on_click(move |_, _, cx| {
-                            let _ = canvas.update(cx, |c, cx| c.add_source(&s.name, s.ty.clone(), None, cx));
-                        }));
+                .icon(Icon::new(IconName::Plus))
+                .label("Add")
+                .tooltip("An operation, a source or an output")
+                .dropdown_menu(move |m: PopupMenu, w, cx| {
+                    let (catalog, canvas_ops) = (catalog.clone(), canvas.clone());
+                    let m = m.submenu("Operation", w, cx, move |mut m, w, cx| {
+                        for (family, ops) in catalog.by_family() {
+                            let items: Vec<(String, String)> =
+                                ops.iter().map(|o| (o.id.clone(), o.title.clone())).collect();
+                            let canvas = canvas_ops.clone();
+                            m = m.submenu(family, w, cx, move |mut sub, _, _| {
+                                for (id, title) in &items {
+                                    let (canvas, id) = (canvas.clone(), id.clone());
+                                    sub = sub.item(PopupMenuItem::new(title.clone()).on_click(move |_, _, cx| {
+                                        let _ = canvas.update(cx, |c, cx| c.add_op(&id, None, cx));
+                                    }));
+                                }
+                                sub
+                            });
+                        }
+                        m
+                    });
+                    let (offered, canvas_src) = (offered.clone(), canvas.clone());
+                    let m = m.submenu("Source", w, cx, move |mut m, _, _| {
+                        if offered.is_empty() {
+                            return m.label("Nothing to add yet: open some data first");
+                        }
+                        for s in &offered {
+                            let (canvas, s) = (canvas_src.clone(), s.clone());
+                            m = m.item(PopupMenuItem::new(s.title.clone()).on_click(move |_, _, cx| {
+                                let _ = canvas.update(cx, |c, cx| c.add_source(&s.name, s.ty.clone(), None, cx));
+                            }));
+                        }
+                        m
+                    });
+                    // One Output: what it writes comes from its input (the selection, else the
+                    // end of the chain)
+                    match next.clone() {
+                        Some(u) => {
+                            let (doc, canvas) = (doc.clone(), canvas.clone());
+                            m.item(PopupMenuItem::new(format!("Output ({})", u.label)).on_click(move |_, _, cx| {
+                                crate::outputs::write(&doc, &canvas, &u, cx);
+                            }))
+                        }
+                        None => m.label(if empty {
+                            "Output: nothing to write yet"
+                        } else {
+                            "Output: the end of each chain is written"
+                        }),
                     }
-                    m
                 })
-        });
+        };
+        // "nothing is written": one click writes the result at the end of the graph
+        let write_last =
+            (p.outputs.is_empty()).then(|| can_write.first().filter(|u| u.last).cloned()).flatten().map(|u| {
+                let (doc, canvas) = (self.doc.clone(), self.canvas.downgrade());
+                Button::new("pipeline-write-last")
+                    .primary()
+                    .xsmall()
+                    .icon(Icon::new(IconName::LogOut))
+                    .label(format!("Write {}", u.label))
+                    .on_click(move |_, _, cx| crate::outputs::write(&doc, &canvas, &u, cx))
+            });
         let doc = self.doc.clone();
         let run = Button::new("pipeline-run")
             .primary()
@@ -265,7 +299,7 @@ impl Inspector {
                 let at = pr.node.clone().map(|n| format!("{n}: ")).unwrap_or_default();
                 s = s.child(div().text_xs().text_color(color::warning()).child(format!("{at}{}", pr.message)));
             }
-            s
+            s.children(write_last)
         });
         v_flex()
             .gap(px(theme::MD))
@@ -273,9 +307,7 @@ impl Inspector {
                 "Graph",
                 div().text_sm().font_family(fonts::MONO).child(format!("{n_nodes} nodes · {n_links} edges")),
             )))
-            .child(
-                h_flex().gap(px(theme::SM)).flex_wrap().child(add_op).children(add_source).child(run).children(recipe),
-            )
+            .child(h_flex().gap(px(theme::SM)).flex_wrap().child(add).child(run).children(recipe))
             .when(!quick.is_empty(), |d| {
                 d.child(
                     v_flex()
@@ -673,6 +705,8 @@ impl Render for Inspector {
                 let d = self.doc.read(cx);
                 let ty = d.pipeline().sources.get(n).cloned();
                 let line = ty.as_ref().and_then(|t| d.host().describe_source(n, t, cx));
+                let host = d.host().clone();
+                let own = host.source_editor(n, window, cx);
                 Section::new("Source")
                     .child(row("Name", div().text_sm().font_family(fonts::MONO).truncate().child(n.clone())))
                     .child(row(
@@ -686,6 +720,7 @@ impl Render for Inspector {
                             .text_color(color::text_muted())
                             .child("What the app feeds in when the pipeline runs."),
                     )
+                    .children(own)
                     .into_any_element()
             }
             [ItemId::Output(n)] => {

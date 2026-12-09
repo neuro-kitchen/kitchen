@@ -20,19 +20,22 @@
 
 pub mod console;
 pub mod interface;
+pub mod languages;
 pub mod probe;
 pub mod review;
 pub mod run;
+pub mod session;
 pub mod worker;
 
 use std::path::{Path, PathBuf};
 
 use sha2::{Digest, Sha256};
 
-pub use console::{CellOutput, ColumnFile, Console, Made, Sent, Stop, Variable, Variables};
+pub use console::{Answer, CellOutput, ColumnFile, Console, Made, Sent, Stop, Variable, Variables};
 pub use interface::{Interface, Options, RawSignature};
 pub use probe::{ProbeResult, probe};
 pub use review::{Approval, Approvals, ConfirmPolicy, Status};
+pub use session::Session;
 pub use worker::{PythonWorker, RustBuild, ScriptOp, Tools};
 
 use kitchen_engine::op::{Language, OpSource, OpSpec};
@@ -142,3 +145,8 @@ mod tests {
         assert!(!plain.is_operation() && plain.spec().is_none());
     }
 }
+
+/// The scripts' module (`import lucem`, `import dspk`: the app's alias of it), as Python.
+pub const PIPELINE_PY: &str = include_str!("languages/python/files/kitchen_pipeline.py");
+/// The Console's and scripts' tables (`Table`: `.column`, `.polars()`, `.pandas()`), as Python.
+pub const TABLES_PY: &str = include_str!("languages/python/files/kitchen_tables.py");

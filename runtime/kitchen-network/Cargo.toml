@@ -29,6 +29,8 @@ hmac.workspace = true
 quinn.workspace = true
 # `x509-parser`: a client's public key read back when it pairs (it makes its own key pair)
 rcgen = { workspace = true, features = ["x509-parser"] }
+# The CA's own name, read from its certificate
+x509-parser = "0.18.1"
 rustls.workspace = true
 # Pairing codes and tokens are drawn from the system's randomness
 getrandom.workspace = true

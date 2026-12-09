@@ -19,6 +19,7 @@
 
 #![warn(missing_docs)]
 
+mod installed;
 pub mod programs;
 pub mod providers;
 
@@ -279,6 +280,51 @@ pub fn sha256_file(path: &Path) -> std::io::Result<String> {
     Ok(hex(&h.finalize()))
 }
 
+/// A quick fingerprint of a large file or folder: its size and the SHA-256 of the size with the
+/// first and last MiB (a folder: of every file's relative path and size, in order). Tells two
+/// recordings apart in milliseconds; not a full hash.
+pub fn quick_sha256(path: &Path) -> std::io::Result<(u64, String)> {
+    use std::io::{Seek, SeekFrom};
+    const PART: u64 = 1 << 20;
+    let mut h = Sha256::new();
+    if path.is_dir() {
+        let mut files: Vec<(String, u64)> = Vec::new();
+        let mut stack = vec![path.to_path_buf()];
+        while let Some(d) = stack.pop() {
+            for e in std::fs::read_dir(&d)?.flatten() {
+                let p = e.path();
+                let m = e.metadata()?;
+                if m.is_dir() {
+                    stack.push(p);
+                } else {
+                    let rel = p.strip_prefix(path).unwrap_or(&p).to_string_lossy().replace('\\', "/");
+                    files.push((rel, m.len()));
+                }
+            }
+        }
+        files.sort();
+        let total = files.iter().map(|f| f.1).sum();
+        for (rel, n) in &files {
+            h.update(rel.as_bytes());
+            h.update(n.to_le_bytes());
+        }
+        return Ok((total, hex(&h.finalize())));
+    }
+    let mut f = File::open(path)?;
+    let len = f.metadata()?.len();
+    h.update(len.to_le_bytes());
+    let mut buf = vec![0u8; PART.min(len) as usize];
+    f.read_exact(&mut buf)?;
+    h.update(&buf);
+    if len > PART {
+        f.seek(SeekFrom::Start(len - PART.min(len - PART)))?;
+        let mut tail = vec![0u8; PART.min(len - PART) as usize];
+        f.read_exact(&mut tail)?;
+        h.update(&tail);
+    }
+    Ok((len, hex(&h.finalize())))
+}
+
 /// Whether `path` holds the expected file (size first, when known, then hash).
 pub fn is_valid(path: &Path, sha256: &str, bytes: u64) -> bool {
     std::fs::metadata(path).is_ok_and(|m| bytes == 0 || m.len() == bytes)
@@ -407,6 +453,30 @@ pub fn fetch_archive(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn quick_fingerprints_tell_files_and_folders_apart() {
+        let dir = std::env::temp_dir().join(format!("kd-quick-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("rec.zarr/0")).unwrap();
+        let big: Vec<u8> = (0..3 << 20).map(|i| (i % 251) as u8).collect();
+        std::fs::write(dir.join("a.bin"), &big).unwrap();
+        let mut other = big.clone();
+        other[(3 << 20) - 1] ^= 1;
+        std::fs::write(dir.join("b.bin"), &other).unwrap();
+        let (n, a) = quick_sha256(&dir.join("a.bin")).unwrap();
+        let (_, b) = quick_sha256(&dir.join("b.bin")).unwrap();
+        assert_eq!(n, 3 << 20);
+        assert_ne!(a, b, "the last MiB is read");
+        std::fs::write(dir.join("small.bin"), b"abc").unwrap();
+        assert_eq!(quick_sha256(&dir.join("small.bin")).unwrap().0, 3);
+        std::fs::write(dir.join("rec.zarr/0/c"), b"chunk").unwrap();
+        let (n, z) = quick_sha256(&dir.join("rec.zarr")).unwrap();
+        assert_eq!(n, 5);
+        std::fs::write(dir.join("rec.zarr/0/d"), b"x").unwrap();
+        assert_ne!(quick_sha256(&dir.join("rec.zarr")).unwrap().1, z);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
     /// The HTTPS client negotiates TLS on aws-lc-rs with a public server.
     #[test]
     #[ignore = "needs the network"]

@@ -191,7 +191,9 @@ pub fn apply(cx: &mut App) {
         k.input = c.hover;
         k.ring = c.focus;
         k.caret = c.text;
-        k.selection = c.accent.opacity(0.45);
+        // Text selection is the selected rows' tint, not the accent (the accent is for marks; at
+        // 0.45 it painted bright blocks over code)
+        k.selection = c.selection;
         k.popover = c.raised;
         k.popover_foreground = c.text;
         k.sidebar = c.chrome;
@@ -213,8 +215,10 @@ pub fn apply(cx: &mut App) {
         k.accent_foreground = c.text;
         k.title_bar = c.chrome;
         k.title_bar_border = c.border;
-        k.tab_bar = c.chrome;
-        k.tab = c.chrome;
+        // Clear: a tab bar takes what it sits on (the chrome, or a pane's card, whose rounded
+        // corners an opaque strip would square)
+        k.tab_bar = gpui_kit::transparent_black();
+        k.tab = gpui_kit::transparent_black();
         k.tab_active = c.panel;
         k.tab_foreground = c.text_muted;
         k.tab_active_foreground = c.text;

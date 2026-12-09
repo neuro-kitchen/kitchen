@@ -23,6 +23,36 @@ pub trait ScriptStore {
     /// Whether the scripts are files that other programs change (an external editor, git): the
     /// workspace then watches the open one and reads git's marks.
     fn is_files(&self) -> bool;
+    /// The folders under `dir` (the tree shows an empty one too); none where folders exist only
+    /// through their files.
+    fn folders(&self, _dir: &Path) -> Vec<PathBuf> {
+        Vec::new()
+    }
+    /// Moves or renames a script or folder.
+    fn rename(&self, _from: &Path, _to: &Path) -> Result<(), String> {
+        Err("scripts cannot be renamed here".into())
+    }
+    /// Removes an empty folder.
+    fn remove_dir(&self, _dir: &Path) -> Result<(), String> {
+        Err("folders cannot be removed here".into())
+    }
+    /// Removes a script (a new one left as its template).
+    fn remove(&self, _path: &Path) -> Result<(), String> {
+        Err("scripts cannot be removed here".into())
+    }
+}
+
+fn collect_dirs(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
+    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    for e in entries.flatten() {
+        let path = e.path();
+        if path.is_dir() && !skipped(&e.file_name().to_string_lossy()) {
+            out.push(path.clone());
+            if depth < 4 {
+                collect_dirs(&path, depth + 1, out);
+            }
+        }
+    }
 }
 
 /// Script files in a folder.
@@ -68,6 +98,30 @@ impl ScriptStore for FileStore {
 
     fn write(&self, path: &Path, text: &str) -> Result<(), String> {
         std::fs::write(path, text).map_err(|e| format!("{}: {e}", path.display()))
+    }
+
+    fn folders(&self, dir: &Path) -> Vec<PathBuf> {
+        let mut out = Vec::new();
+        collect_dirs(dir, 0, &mut out);
+        out
+    }
+
+    fn rename(&self, from: &Path, to: &Path) -> Result<(), String> {
+        if to.exists() {
+            return Err(format!("{} is there already", to.display()));
+        }
+        if let Some(dir) = to.parent() {
+            std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        }
+        std::fs::rename(from, to).map_err(|e| format!("{}: {e}", from.display()))
+    }
+
+    fn remove_dir(&self, dir: &Path) -> Result<(), String> {
+        std::fs::remove_dir(dir).map_err(|_| format!("{} is not empty: only an empty folder is removed", dir.display()))
+    }
+
+    fn remove(&self, path: &Path) -> Result<(), String> {
+        std::fs::remove_file(path).map_err(|e| format!("{}: {e}", path.display()))
     }
 
     fn exists(&self, path: &Path) -> bool {
@@ -116,6 +170,10 @@ impl MemoryStore {
 impl ScriptStore for MemoryStore {
     fn create_dir(&self, _: &Path) {}
 
+    fn remove(&self, path: &Path) -> Result<(), String> {
+        self.files.borrow_mut().remove(path).map(|_| ()).ok_or_else(|| format!("no script {}", path.display()))
+    }
+
     fn list(&self, dir: &Path) -> Vec<PathBuf> {
         self.files
             .borrow()
@@ -148,6 +206,24 @@ impl ScriptStore for MemoryStore {
 
     fn is_files(&self) -> bool {
         false
+    }
+
+    fn rename(&self, from: &Path, to: &Path) -> Result<(), String> {
+        let mut files = self.files.borrow_mut();
+        let moved: Vec<PathBuf> = files.keys().filter(|p| p.starts_with(from)).cloned().collect();
+        if moved.is_empty() {
+            return Err(format!("no {}", from.display()));
+        }
+        for p in moved {
+            let text = files.remove(&p).unwrap_or_default();
+            let new = to.join(p.strip_prefix(from).unwrap_or(&p));
+            let new = if p == from { to.to_path_buf() } else { new };
+            files.insert(new.clone(), text.clone());
+            if let Some(f) = &self.on_save {
+                f(&new, &text);
+            }
+        }
+        Ok(())
     }
 }
 

@@ -94,6 +94,19 @@ struct OpArgs {
 }
 
 #[derive(Deserialize, JsonSchema)]
+struct OutputArgs {
+    /// The node whose output is written (or `source`).
+    #[serde(default)]
+    node: Option<String>,
+    /// The source written as it is (or `node`).
+    #[serde(default)]
+    source: Option<String>,
+    /// The node's output port (0: its first).
+    #[serde(default)]
+    port: usize,
+}
+
+#[derive(Deserialize, JsonSchema)]
 struct SourceArgs {
     /// The source's name in the pipeline.
     name: String,
@@ -210,6 +223,27 @@ impl PipelineWorkspace {
             },
         ));
         let t = this.clone();
+        registry.add(CommandSpec::with_args(
+            "pipeline.add_output",
+            "Write a result as an output",
+            IconName::LogOut,
+            move |a: OutputArgs, _, cx| {
+                let Some(w) = t.upgrade() else { return Ok(Value::Null) };
+                let (doc, canvas) = {
+                    let w = w.read(cx);
+                    (w.doc.clone(), w.canvas.downgrade())
+                };
+                let item = match (a.node, a.source) {
+                    (Some(n), _) => crate::graph::ItemId::Node(n),
+                    (None, Some(s)) => crate::graph::ItemId::Source(s),
+                    (None, None) => return Err("name a node or a source".into()),
+                };
+                let u = crate::outputs::Unwritten { item, port: a.port, label: String::new(), last: false };
+                crate::outputs::write(&doc, &canvas, &u, cx);
+                Ok(Value::Null)
+            },
+        ));
+        let t = this.clone();
         registry.add(CommandSpec::new("pipeline.run", "Run the pipeline", IconName::Play, move |window, cx| {
             if let Some(w) = t.upgrade() {
                 let doc = w.read(cx).doc.clone();
@@ -319,6 +353,33 @@ impl PipelineWorkspace {
                 })
                 .collect()
         });
+        let t = this.clone();
+        registry.provide("pipeline.outputs", move |cx| {
+            let Some(w) = t.upgrade() else { return Vec::new() };
+            let w = w.read(cx);
+            let selected: Vec<crate::graph::ItemId> = w.canvas.read(cx).selected().iter().cloned().collect();
+            let d = w.doc.read(cx);
+            // One Output: what it writes comes from its input (the selection, else the end of
+            // the chain), never a list to pick from
+            match crate::outputs::next(d.pipeline(), d.catalog(), &selected) {
+                Some(u) => {
+                    let args = match &u.item {
+                        crate::graph::ItemId::Node(n) => json!({"node": n, "port": u.port}),
+                        crate::graph::ItemId::Source(s) => json!({"source": s}),
+                        crate::graph::ItemId::Output(_) => json!({}),
+                    };
+                    vec![MenuItem::run(format!("Output ({})", u.label), "pipeline.add_output", args)]
+                }
+                None => {
+                    let why = if d.pipeline().nodes.is_empty() && d.pipeline().sources.is_empty() {
+                        "Nothing to write yet: add a source or an operation"
+                    } else {
+                        "The end of each chain is written: select a step to write it too"
+                    };
+                    vec![MenuItem::label(why)]
+                }
+            }
+        });
         let t = this;
         registry.provide("pipeline.sources", move |cx| {
             let Some(w) = t.upgrade() else { return Vec::new() };
@@ -338,6 +399,7 @@ impl PipelineWorkspace {
     pub fn menu_specs() -> Vec<MenuSpec> {
         vec![
             MenuSpec::new("Sources", vec![MenuItem::provided("pipeline.sources")]),
+            MenuSpec::new("Outputs", vec![MenuItem::provided("pipeline.outputs")]),
             MenuSpec::new("Operations", vec![MenuItem::provided("pipeline.operations")]),
             MenuSpec::new(
                 "Pipeline",
@@ -559,6 +621,22 @@ impl PipelineWorkspace {
             })
             .collect();
         let validated = self.validated.clone();
+        // Nothing written yet: one click writes the result at the end of the graph
+        let write_last = d
+            .pipeline()
+            .outputs
+            .is_empty()
+            .then(|| crate::outputs::unwritten(d.pipeline(), d.catalog()).into_iter().next())
+            .flatten()
+            .map(|u| {
+                let (doc, canvas) = (self.doc.clone(), self.canvas.downgrade());
+                Button::new("pipeline-run-write-last")
+                    .primary()
+                    .xsmall()
+                    .icon(Icon::new(IconName::LogOut))
+                    .label(format!("Write {}", u.label))
+                    .on_click(move |_, _, cx| crate::outputs::write(&doc, &canvas, &u, cx))
+            });
         v_flex()
             .id("pipeline-run-output")
             .flex_none()
@@ -593,6 +671,7 @@ impl PipelineWorkspace {
                     .into_iter()
                     .map(|(id, why)| div().text_xs().text_color(color::danger()).child(format!("{id}: {why}"))),
             )
+            .children(write_last.map(|b| h_flex().pt(px(4.)).child(b)))
     }
 }
 

@@ -25,7 +25,7 @@ fn main() {
         };
         let socket = kitchen_chat::host::default_socket("kitchen-chat-gallery");
         eprintln!("MCP: kitchen-mcp-bridge {}", socket.display());
-        app::open(options, Some(socket), Policy::Ask, cx);
+        app::open(options, Some(socket), Policy::Ask, cx).detach();
         cx.activate(true);
     });
 }

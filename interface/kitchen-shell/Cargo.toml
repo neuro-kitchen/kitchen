@@ -9,7 +9,6 @@ license.workspace = true
 # Published on crates.io: apps that publish their own crates depend on it from there
 publish = true
 repository = "https://github.com/neuro-kitchen/kitchen"
-homepage = "https://github.com/neuro-kitchen/kitchen"
 readme = "README.md"
 keywords = ["gui", "gpui", "commands", "app-shell", "agents"]
 categories = ["gui"]

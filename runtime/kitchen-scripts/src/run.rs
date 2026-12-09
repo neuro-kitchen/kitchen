@@ -4,7 +4,7 @@
 //! kitchen-editor in phase 2, step 3: running is the runtime's, editing the interface's).
 
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 use kitchen_contract::Language;
 use serde_json::Value;
@@ -28,22 +28,14 @@ pub struct RunOutput {
 /// Python with `python3`, Rust with `rust-script` (`cargo install rust-script`).
 pub fn run_file(path: &Path, language: Language, input: &Value) -> Result<RunOutput, String> {
     let mut cmd = match language {
-        Language::Python => {
-            let mut c = Command::new(if cfg!(windows) { "python" } else { "python3" });
-            c.arg("-u").arg(path);
-            c
-        }
-        Language::Rust => {
-            let mut c = Command::new("rust-script");
-            c.arg(path);
-            c
-        }
+        Language::Python => crate::languages::python::run::command(path),
+        Language::Rust => crate::languages::rust::run::command(path),
     };
     let mut child =
         cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(
             |e| match language {
-                Language::Rust => format!("Rust scripts run with rust-script ({e}): cargo install rust-script"),
-                Language::Python => format!("python3: {e}"),
+                Language::Rust => crate::languages::rust::run::not_started(&e),
+                Language::Python => crate::languages::python::run::not_started(&e),
             },
         )?;
     if let Some(mut stdin) = child.stdin.take() {
@@ -70,31 +62,8 @@ pub fn script_errors(path: &Path, language: Language, stderr: &str) -> Vec<(usiz
     let last = stderr.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("").trim().to_string();
     let mut out = Vec::new();
     match language {
-        Language::Python => {
-            let line = stderr
-                .lines()
-                .filter(|l| l.contains("File \"") && l.contains(&file))
-                .filter_map(|l| {
-                    l.split(", line ").nth(1)?.split(|c: char| !c.is_ascii_digit()).next()?.parse::<usize>().ok()
-                })
-                .next_back();
-            if let Some(n) = line {
-                out.push((n, last));
-            }
-        }
-        Language::Rust => {
-            let mut message = String::new();
-            for l in stderr.lines() {
-                if l.starts_with("error") {
-                    message = l.trim().to_string();
-                } else if let Some(at) = l.trim().strip_prefix("--> ")
-                    && at.contains(&file)
-                    && let Some(n) = at.split(':').nth(1).and_then(|n| n.parse::<usize>().ok())
-                {
-                    out.push((n, message.clone()));
-                }
-            }
-        }
+        Language::Python => crate::languages::python::run::errors(&file, &last, stderr, &mut out),
+        Language::Rust => crate::languages::rust::run::errors(&file, stderr, &mut out),
     }
     out
 }

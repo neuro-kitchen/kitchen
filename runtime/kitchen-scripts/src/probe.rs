@@ -8,14 +8,11 @@
 //! - **Rust**: the file is compiled in the harness ([`crate::worker::RustBuild`]); compiler
 //!   errors come back as they are.
 
-use std::path::Path;
-use std::process::Command;
-
 use serde::Deserialize;
 
 use crate::Script;
 use crate::interface::{Interface, Options, RawSignature};
-use crate::worker::{RustBuild, Tools, support_dir};
+use crate::worker::{RustBuild, Tools};
 use kitchen_engine::op::Language;
 
 /// What the check found.
@@ -41,14 +38,14 @@ impl ProbeResult {
 }
 
 #[derive(Deserialize)]
-struct Answer {
-    ok: bool,
+pub(crate) struct Answer {
+    pub(crate) ok: bool,
     #[serde(default)]
-    raw: Option<RawSignature>,
+    pub(crate) raw: Option<RawSignature>,
     #[serde(default)]
-    error: Option<String>,
+    pub(crate) error: Option<String>,
     #[serde(default)]
-    line: Option<usize>,
+    pub(crate) line: Option<usize>,
 }
 
 /// Checks `script` with `tools`.
@@ -59,47 +56,7 @@ pub fn probe(script: &Script, tools: &Tools, opts: &Options) -> ProbeResult {
         return out;
     }
     match script.language {
-        Language::Python => {
-            let support = match support_dir() {
-                Ok(d) => d,
-                Err(e) => {
-                    out.error = Some(e);
-                    return out;
-                }
-            };
-            let answer = Command::new(&tools.python)
-                .arg(support.join("kitchen_probe.py"))
-                .arg(&script.path)
-                .arg(opts.aliases.join(","))
-                .env("PYTHONPATH", python_path(&support))
-                .current_dir(script.path.parent().unwrap_or(Path::new(".")))
-                .output();
-            let answer = match answer {
-                Ok(o) => o,
-                Err(e) => {
-                    out.error =
-                        Some(format!("{}: {e} (set the Python program in Settings › Tools)", tools.python.display()));
-                    return out;
-                }
-            };
-            let line = String::from_utf8_lossy(&answer.stdout).lines().last().unwrap_or("").to_string();
-            match serde_json::from_str::<Answer>(&line) {
-                Ok(a) if a.ok => {
-                    out.ok = true;
-                    if let (Some(raw), Some(text)) = (a.raw, &script.interface) {
-                        out.mismatches = compare(text, &raw, opts);
-                    }
-                }
-                Ok(a) => {
-                    out.error = a.error;
-                    out.line = a.line;
-                }
-                Err(_) => {
-                    out.error =
-                        Some(format!("the check did not answer: {}", String::from_utf8_lossy(&answer.stderr).trim()))
-                }
-            }
-        }
+        Language::Python => crate::languages::python::probe::probe(script, tools, opts, &mut out),
         Language::Rust => match RustBuild::new(tools).build(&script.path) {
             Ok(_) => out.ok = true,
             Err(e) => out.error = Some(e),
@@ -116,19 +73,12 @@ pub fn compare(text: &Interface, probed: &RawSignature, opts: &Options) -> Vec<S
     out
 }
 
-/// `dir` before what `PYTHONPATH` already holds.
-pub(crate) fn python_path(dir: &Path) -> std::ffi::OsString {
-    let mut paths = vec![dir.to_path_buf()];
-    if let Some(existing) = std::env::var_os("PYTHONPATH") {
-        paths.extend(std::env::split_paths(&existing));
-    }
-    std::env::join_paths(paths).unwrap_or_else(|_| dir.as_os_str().to_os_string())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::interface::RawArg;
+    use std::path::Path;
+    use std::process::Command;
 
     #[test]
     fn a_function_that_differs_from_its_text_is_reported() {

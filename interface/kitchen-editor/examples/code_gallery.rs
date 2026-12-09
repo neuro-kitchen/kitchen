@@ -8,7 +8,11 @@ use std::path::{Path, PathBuf};
 
 use gpui_kit::assets::IconName;
 use gpui_kit::{AnyWindowHandle, App, AppContext as _, Entity, Window, WindowOptions};
-use kitchen_editor::{CodeEvent, CodeWorkspace};
+use std::rc::Rc;
+use std::sync::Arc;
+
+use kitchen_dataframe::{ColumnData, Table};
+use kitchen_editor::{CodeEvent, CodeWorkspace, ConsoleView, TablesHost};
 use kitchen_shell::{Registry, Shell, ShellSpec, WorkspaceSpec};
 use serde_json::json;
 
@@ -23,6 +27,16 @@ args = input.get("args") or {}
 min_area = args.get("min_area", 20)
 print(f"Counting on {input['context']['image']} (min area {min_area})")
 print(json.dumps({"image": input["context"]["image"], "cells": 2712 if min_area <= 20 else 2539}))
+"#;
+
+/// A cell document: each `# %%` starts a cell; ▶, Ctrl+Enter or Shift+Enter runs one in the Console.
+pub const EXPLORE: &str = r#"# A cell document: Ctrl+Enter runs a cell, Shift+Enter runs it and moves on
+# %% Areas
+areas = [52.0, 87.5, 140.2]
+len(areas)
+
+# %% Mean area
+sum(areas) / len(areas)
 "#;
 
 pub const BROKEN: &str = r#"# kitchen: command = Broken script
@@ -42,14 +56,20 @@ fn main() {}
 /// Writes the demo scripts into `dir`.
 pub fn write(dir: &Path) {
     std::fs::create_dir_all(dir).unwrap();
-    for (name, text) in [("count_cells.py", COUNT), ("broken.py", BROKEN), ("spikes.rs", SIGNAL)] {
+    for (name, text) in
+        [("count_cells.py", COUNT), ("broken.py", BROKEN), ("spikes.rs", SIGNAL), ("explore.py", EXPLORE)]
+    {
         std::fs::write(dir.join(name), text).unwrap();
     }
 }
 
-/// The folder for the demo scripts (unique per process).
+/// A new folder for the demo scripts, one per call (tests open the gallery side by side in one
+/// process, and one rewriting the scripts while another reads them emptied the other's file).
 pub fn dir() -> PathBuf {
-    std::env::temp_dir().join(format!("kitchen-editor-scripts-{}", std::process::id()))
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static N: AtomicUsize = AtomicUsize::new(0);
+    let n = N.fetch_add(1, Ordering::Relaxed);
+    std::env::temp_dir().join(format!("kitchen-editor-scripts-{}-{n}", std::process::id()))
 }
 
 /// The Code workspace over the demo scripts, its commands registered (and kept in step).
@@ -58,8 +78,10 @@ pub fn workspace(registry: &Registry, window: &mut Window, cx: &mut App) -> Enti
     write(&dir);
     let types = ["image", "mask", "labels", "table"].map(String::from).to_vec();
     let ws = cx.new(|cx| {
-        CodeWorkspace::new(dir, types, |_| json!({"image": "slide-01.ome.zarr", "selection": null}), window, cx)
+        CodeWorkspace::new(dir.clone(), types, |_| json!({"image": "slide-01.ome.zarr", "selection": null}), window, cx)
     });
+    let console = console(&dir, window, cx);
+    ws.update(cx, |w, _| w.set_console(console));
     let r = registry.clone();
     let weak = ws.downgrade();
     ws.update(cx, |w, _| w.register(&r, weak.clone()));
@@ -74,25 +96,45 @@ pub fn workspace(registry: &Registry, window: &mut Window, cx: &mut App) -> Enti
     ws
 }
 
+/// A Console over one demo table, `cells` (Variables lists it and what Python makes).
+fn console(dir: &Path, window: &mut Window, cx: &mut App) -> Entity<ConsoleView> {
+    let cells = Arc::new(
+        Table::from_columns(vec![
+            ("area", ColumnData::OptF64(vec![Some(52.0), Some(87.5), None, Some(140.2)])),
+            ("class", ColumnData::Text(vec!["neuron".into(), "glia".into(), "neuron".into(), "glia".into()])),
+        ])
+        .expect("the demo table"),
+    );
+    let variables = dir.join(".variables");
+    let host = Rc::new(TablesHost {
+        dir: Rc::new(move |_| variables.clone()),
+        tables: Rc::new(move |_| vec![("cells".to_string(), cells.clone(), "1".to_string())]),
+        open: Rc::new(|_, _| {}),
+        sent: Rc::new(|_, _| {}),
+    });
+    let (folder, dir) = (dir.to_path_buf(), dir.to_path_buf());
+    cx.new(|cx| ConsoleView::new(host, folder, dir, window, cx))
+}
+
 /// The workspace in the shared frame, in a window: the shell, the workspace, the registry.
-pub fn open(options: WindowOptions, cx: &mut App) -> (AnyWindowHandle, Entity<Shell>, Entity<CodeWorkspace>, Registry) {
+#[allow(clippy::type_complexity)]
+pub fn open(
+    options: WindowOptions,
+    cx: &mut App,
+) -> gpui_kit::Task<gpui_kit::Result<(AnyWindowHandle, Entity<Shell>, Entity<CodeWorkspace>, Registry)>> {
     let registry = Registry::new(Vec::new());
-    let mut ws = None;
-    let (window, shell) = gpui_kit::open_window(options, cx, |window, cx| {
+    let r = registry.clone();
+    let build = move |window: &mut gpui_kit::Window, cx: &mut App| {
+        let registry = r;
         let code = workspace(&registry, window, cx);
-        let spec = ShellSpec::new(
-            "Code",
-            registry.clone(),
-            vec![
-                WorkspaceSpec::new("code", "Code", IconName::SquareTerminal, code.clone())
-                    .hint("Scripts as commands and pipeline steps"),
-            ],
-        );
-        ws = Some(code);
-        cx.new(|cx| Shell::new(spec, window, cx))
-    })
-    .expect("failed to open the window");
-    (window, shell, ws.expect("the window was built"), registry)
+        let code_spec = WorkspaceSpec::new("code", "Code", IconName::SquareTerminal, code.clone())
+            .hint("Scripts as commands and pipeline steps");
+        let spec =
+            ShellSpec::new("Code", registry.clone(), vec![CodeWorkspace::in_frame(code_spec, &code, &registry, cx)]);
+        let shell = cx.new(|cx| Shell::new(spec, window, cx));
+        (shell, code)
+    };
+    kitchen_ui::window::open(options, cx, build, move |window, shell, code, _| (window, shell, code, registry))
 }
 
 fn main() {
@@ -111,10 +153,17 @@ fn main() {
             ..Default::default()
         };
         kitchen_editor::keys::bind_keys(cx);
-        let (_, _, _, registry) = open(options, cx);
-        for b in registry.bind_keys(None, cx) {
-            eprintln!("key not bound: {b}");
-        }
+        let opening = open(options, cx);
+        cx.spawn(async move |cx| -> gpui_kit::Result<()> {
+            let (_, _, _, registry) = opening.await?;
+            cx.update(|cx| {
+                for b in registry.bind_keys(None, cx) {
+                    eprintln!("key not bound: {b}");
+                }
+            });
+            Ok(())
+        })
+        .detach();
         cx.activate(true);
     });
 }

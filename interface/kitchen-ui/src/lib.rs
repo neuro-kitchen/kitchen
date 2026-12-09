@@ -24,11 +24,12 @@ pub mod chat;
 pub mod diff;
 pub mod icons;
 pub mod param_editor;
-pub mod table;
-pub mod table_pages;
+pub mod range_input;
 pub mod theme;
 pub mod timeline;
+pub mod when;
 pub mod widgets;
+pub mod window;
 
 pub use param_editor::{Commit, ParamEditor, Params};
 pub use theme::{Look, Palette, Rgb};

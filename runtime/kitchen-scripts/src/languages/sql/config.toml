@@ -1,0 +1,8 @@
+# SQL, as the editor and the runtime know it (Zed's config.toml shape).
+id = "sql"
+name = "SQL"
+chip = "SQL"
+path_suffixes = ["sql"]
+line_comment = "--"
+cell_marker = "-- %%"
+grammar = "sql"

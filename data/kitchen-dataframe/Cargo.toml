@@ -1,0 +1,52 @@
+[package]
+name = "kitchen-dataframe"
+description = "One dataframe for the neuro-kitchen apps: Arrow arrays with each column's role, unit and label; typed filters, search, sort, summaries, CSV, Parquet; arrow compute kernels everywhere (wasm too), Polars on native"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository = "https://github.com/neuro-kitchen/kitchen"
+readme = "README.md"
+keywords = ["arrow", "table", "parquet", "polars", "wasm"]
+categories = ["data-structures", "science", "wasm"]
+publish = true
+
+[features]
+default = []
+# Polars (lazy queries, group-by, joins), converted to and from Arrow at the edge. Native only:
+# Polars does not build for wasm32 (polars-core → polars-async → tokio → mio), so the dependency
+# exists only off wasm and the feature does nothing there.
+polars = ["dep:polars", "dep:polars-arrow", "arrow/ffi"]
+
+# SQL Steps (`Step::Sql`) by DataFusion, on Arrow. Off by default: a small binary is a rule, and
+# its size in a browser build is measured before an app turns it on. Native for now.
+sql = ["dep:datafusion", "dep:tokio"]
+
+# Tables larger than memory: columns in memory-mapped Arrow files. Native only.
+mapped = ["dep:memmap2", "dep:fs4", "arrow/ipc", "arrow/csv"]
+
+# JSON Schemas of the steps, for documents that keep them
+schema = ["dep:schemars"]
+
+[dependencies]
+# IPC on every target: rows sent to a screen (`ipc`)
+arrow = { workspace = true, features = ["ipc"] }
+parquet.workspace = true
+bytes.workspace = true
+schemars = { workspace = true, optional = true }
+serde.workspace = true
+thiserror.workspace = true
+
+# Off wasm: zstd for Parquet (C, through zstd-sys), and Polars
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+parquet = { workspace = true, features = ["zstd"] }
+polars = { workspace = true, optional = true }
+datafusion = { workspace = true, optional = true }
+tokio = { workspace = true, optional = true, features = ["rt"] }
+memmap2 = { workspace = true, optional = true }
+fs4 = { workspace = true, optional = true }
+polars-arrow = { workspace = true, optional = true }
+
+[dev-dependencies]
+serde_json.workspace = true

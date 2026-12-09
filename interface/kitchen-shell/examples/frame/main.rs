@@ -24,7 +24,7 @@ fn main() {
             window_min_size: Some(size(px(360.), px(480.))),
             ..Default::default()
         };
-        dspk::open(options, true, cx);
+        dspk::open(options, true, cx).detach();
         cx.activate(true);
     });
 }

@@ -1,0 +1,14 @@
+/* This site's accent: kitchen (Cobalt), from knowledge/app-design/tokens.css. Everything else is the
+   family's, in neuro-kitchen.css. */
+
+:root {
+  --nk-accent: #93a6ff;
+  --nk-on-accent: #0b0e1c;
+  --nk-mark: #93a6ff;
+}
+
+:root[data-theme='light'] {
+  --nk-accent: #3d55c9;
+  --nk-on-accent: #ffffff;
+  --nk-mark: #3d55c9;
+}

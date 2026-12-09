@@ -33,10 +33,8 @@ impl Remote {
     /// Connects with a token from an earlier pairing.
     pub fn connect(options: &RemoteOptions, token: &str) -> ServerResult<Self> {
         let hello = WebHello::Token { token: token.into() };
-        Self::open(options, None, move |send, recv| {
-            Box::pin(async move { say_hello(send, recv, hello).await.map(|()| None) })
-        })
-        .map(|(remote, _)| remote)
+        Self::open(options, None, move |send, recv| Box::pin(async move { say_hello(send, recv, hello).await }))
+            .map(|(remote, ())| remote)
     }
 
     /// Pairs as `name` with a code the server showed (`42-8317-2956`), then connects: the
@@ -50,19 +48,43 @@ impl Remote {
                 let (waiting, proof) = pairing.token(first).map_err(|e| ServerError::Refused(e.to_string()))?;
                 frames::send_json(send, &proof).await?;
                 let last: PairReply = frames::next_json(recv).await.map_err(refused)?;
-                waiting.finish(last).map(Some).map_err(|e| ServerError::Refused(e.to_string()))
+                waiting.finish(last).map_err(|e| ServerError::Refused(e.to_string()))
             })
         })?;
-        Ok((remote, paired.ok_or_else(|| ServerError::Protocol("paired without a token".into()))?))
+        Ok((remote, paired))
+    }
+
+    /// Pairs this computer as `name` with a code the server showed (`42-8317-2956`), for a client
+    /// certificate, on the session itself: SPAKE2 proves both know the code (it never crosses the
+    /// network), this computer makes a key pair and sends only its public half, the server's
+    /// authority signs it a certificate. Returns the session (already let in as the new client) and
+    /// the identity to keep ([`kitchen_network::pairing::Paired::identity_pem`]: certificate,
+    /// private key, the server's CA), with which [`Self::connect_with_certificate`] comes back.
+    pub fn pair_certificate(
+        options: &RemoteOptions,
+        code: &str,
+        name: &str,
+    ) -> ServerResult<(Self, kitchen_network::pairing::Paired)> {
+        let (pairing, hello) = ClientPairing::start(code, name).map_err(|e| ServerError::Refused(e.to_string()))?;
+        Self::open(options, None, move |send, recv| {
+            Box::pin(async move {
+                say_hello(send, recv, WebHello::PairCertificate { pair: hello }).await?;
+                let first: PairReply = frames::next_json(recv).await.map_err(refused)?;
+                let (waiting, key) = pairing.key(first).map_err(|e| ServerError::Refused(e.to_string()))?;
+                frames::send_json(send, &key).await?;
+                let last: PairReply = frames::next_json(recv).await.map_err(refused)?;
+                waiting.finish(last).map_err(|e| ServerError::Refused(e.to_string()))
+            })
+        })
     }
 
     /// Connects as the computer `identity` names: a client certificate the server's authority
     /// issued (enrolled, or paired over QUIC), checked in the handshake (mutual TLS).
     pub fn connect_with_certificate(options: &RemoteOptions, identity: &ClientIdentity) -> ServerResult<Self> {
         Self::open(options, Some(identity), move |send, recv| {
-            Box::pin(async move { say_hello(send, recv, WebHello::Certificate {}).await.map(|()| None) })
+            Box::pin(async move { say_hello(send, recv, WebHello::Certificate {}).await })
         })
-        .map(|(remote, _)| remote)
+        .map(|(remote, ())| remote)
     }
 
     /// What the server said when it let this session in: its name, who it took the caller for,
@@ -71,17 +93,13 @@ impl Remote {
         &self.welcome
     }
 
-    fn open<H>(
-        options: &RemoteOptions,
-        identity: Option<&ClientIdentity>,
-        hello: H,
-    ) -> ServerResult<(Self, Option<PairedToken>)>
+    fn open<H, T>(options: &RemoteOptions, identity: Option<&ClientIdentity>, hello: H) -> ServerResult<(Self, T)>
     where
+        T: Send + 'static,
         H: for<'a> FnOnce(
                 &'a mut wtransport::SendStream,
                 &'a mut wtransport::RecvStream,
-            )
-                -> std::pin::Pin<Box<dyn Future<Output = ServerResult<Option<PairedToken>>> + Send + 'a>>
+            ) -> std::pin::Pin<Box<dyn Future<Output = ServerResult<T>> + Send + 'a>>
             + Send
             + 'static,
     {

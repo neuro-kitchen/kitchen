@@ -52,13 +52,15 @@ enum Seen {
 #[gpui_kit::test]
 fn agents_call_commands_as_tools_under_the_policy(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
-    let (window, g) = cx.update(|cx| {
+    let opening = cx.update(|cx| {
         gpui_kit::init(cx);
         theme::use_look(Look::new(Palette::TEAL), cx);
         let bounds = Bounds { origin: Point::default(), size: size(px(1360.), px(820.)) };
         let options = WindowOptions { window_bounds: Some(WindowBounds::Windowed(bounds)), ..Default::default() };
         app::open(options, None, Policy::Ask, cx)
     });
+    cx.run_until_parked();
+    let (window, g) = kitchen_ui::window::ready(opening).expect("open the window");
     frame(cx, window);
 
     // An MCP client on its own runtime, talking to the host over an in-memory stream

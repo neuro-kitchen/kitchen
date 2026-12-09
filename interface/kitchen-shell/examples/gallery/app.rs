@@ -26,9 +26,12 @@ pub struct Gallery {
 }
 
 /// Opens the gallery in a window; `meters` turns the status bar's CPU and memory on.
-pub fn open(options: WindowOptions, meters: bool, cx: &mut App) -> (AnyWindowHandle, Gallery) {
-    let mut parts = None;
-    let (window, shell) = gpui_kit::open_window(options, cx, |window, cx| {
+pub fn open(
+    options: WindowOptions,
+    meters: bool,
+    cx: &mut App,
+) -> gpui_kit::Task<gpui_kit::Result<(AnyWindowHandle, Gallery)>> {
+    let build = move |window: &mut gpui_kit::Window, cx: &mut App| {
         let state = demo::state(cx);
         let registry = Registry::new(demo::commands(&state));
         let log = cx.new(|cx| LogPage::new(state.clone(), cx));
@@ -72,14 +75,13 @@ pub fn open(options: WindowOptions, meters: bool, cx: &mut App) -> (AnyWindowHan
                 .into_any_element()
         })];
         let shell = cx.new(|cx| Shell::new(spec, window, cx));
-        parts = Some((state, views, changes, dir, registry));
-        shell
+        (shell, (state, views, changes, dir, registry))
+    };
+    kitchen_ui::window::open(options, cx, build, |window, shell, (state, views, changes, project, registry), cx| {
+        let bad = registry.bind_keys(None, cx);
+        for b in bad {
+            eprintln!("key not bound: {b}");
+        }
+        (window, Gallery { shell, state, views, changes, project, registry })
     })
-    .expect("failed to open the gallery window");
-    let (state, views, changes, project, registry) = parts.expect("the window was built");
-    let bad = registry.bind_keys(None, cx);
-    for b in bad {
-        eprintln!("key not bound: {b}");
-    }
-    (window, Gallery { shell, state, views, changes, project, registry })
 }

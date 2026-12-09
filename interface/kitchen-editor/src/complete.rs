@@ -6,16 +6,17 @@
 //! Generalised from lucem's Code workspace, which had it for `lucem`, NumPy and `scipy.ndimage`;
 //! lucem now passes those as its vocabulary.
 
+use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::rc::Rc;
 
 use anyhow::Result;
-use gpui_kit::component::input::{CompletionProvider, HoverProvider, Rope};
+use gpui_kit::component::input::{CompletionProvider, HoverProvider, Rope, RopeExt as _};
 use gpui_kit::{App, Entity, Task, Window};
 use kitchen_ui::widgets::CodeView;
 use lsp_types::{
-    CompletionContext, CompletionItem, CompletionItemKind, CompletionResponse, Documentation, Hover, HoverContents,
-    MarkupContent, MarkupKind,
+    CompletionContext, CompletionItem, CompletionItemKind, CompletionResponse, CompletionTextEdit, Documentation,
+    Hover, HoverContents, MarkupContent, MarkupKind, Range, TextEdit,
 };
 
 /// What a name is, for its icon in the list.
@@ -71,8 +72,11 @@ impl Entry {
         self
     }
 
-    fn item(&self) -> CompletionItem {
+    /// As an editor item replacing `replace` (the word typed so far).
+    fn item(&self, replace: Option<Range>) -> CompletionItem {
+        let text = self.insert.clone().unwrap_or_else(|| self.label.clone());
         CompletionItem {
+            text_edit: replace.map(|range| CompletionTextEdit::Edit(TextEdit { range, new_text: text })),
             label: self.label.clone(),
             kind: Some(self.kind.lsp()),
             detail: (!self.detail.is_empty()).then(|| self.detail.clone()),
@@ -97,6 +101,9 @@ pub struct Vocabulary {
     pub decorators: Vec<Entry>,
     /// Offered after any other `name.` (an array's methods, a table's).
     pub any_member: Vec<Entry>,
+    /// Names that change while the editor is open (the Console's tables and their columns): read
+    /// at each completion.
+    pub live: Option<Rc<RefCell<Vocabulary>>>,
 }
 
 impl Vocabulary {
@@ -142,24 +149,44 @@ impl Vocabulary {
         self.members.extend(other.members);
         self.decorators.extend(other.decorators);
         self.any_member.extend(other.any_member);
+        self.live = other.live.or(self.live);
         self
     }
 
     /// The names offered at `offset` of `src`, the script's own names included.
     pub fn complete(&self, src: &str, offset: usize) -> Vec<Entry> {
+        let mut out = self.complete_own(src, offset);
+        if let Some(live) = &self.live {
+            let seen: BTreeSet<String> = out.iter().map(|e| e.label.clone()).collect();
+            out.extend(live.borrow().complete_own(src, offset).into_iter().filter(|e| !seen.contains(&e.label)));
+        }
+        out
+    }
+
+    fn complete_own(&self, src: &str, offset: usize) -> Vec<Entry> {
         let (qualifier, prefix) = prefix_context(src, offset);
-        let mut out: Vec<Entry> = match qualifier {
-            "" => {
-                let mut list = doc_symbols(src);
-                list.extend(self.top.iter().cloned());
-                list
-            }
-            "@" => self.decorators.clone(),
-            q => self
+        let mut out: Vec<Entry> = match (qualifier, import_context(src, offset)) {
+            // `import a`, `from a`: modules only; `from a import b`: what `a` holds
+            (_, Some(Import::Module)) => self.top.iter().filter(|e| e.kind == EntryKind::Module).cloned().collect(),
+            (_, Some(Import::From(m))) => self
                 .members
                 .iter()
-                .find(|(names, _)| names.iter().any(|n| n == q))
-                .map_or_else(|| self.any_member.clone(), |(_, list)| list.clone()),
+                .find(|(names, _)| names.iter().any(|n| *n == m))
+                .map(|(_, list)| list.clone())
+                .unwrap_or_default(),
+            (qualifier, None) => match qualifier {
+                "" => {
+                    let mut list = doc_symbols(src);
+                    list.extend(self.top.iter().cloned());
+                    list
+                }
+                "@" => self.decorators.clone(),
+                q => self
+                    .members
+                    .iter()
+                    .find(|(names, _)| names.iter().any(|n| n == q))
+                    .map_or_else(|| self.any_member.clone(), |(_, list)| list.clone()),
+            },
         };
         let prefix = prefix.to_ascii_lowercase();
         if !prefix.is_empty() {
@@ -221,7 +248,9 @@ impl CompletionProvider for Provider {
         _window: &mut Window,
         _cx: &mut App,
     ) -> Task<Result<CompletionResponse>> {
-        let items = self.0.complete(&text.to_string(), offset).iter().map(Entry::item).collect();
+        let src = text.to_string();
+        let replace = word_range(text, &src, offset);
+        let items = self.0.complete(&src, offset).iter().map(|e| e.item(Some(replace))).collect();
         Task::ready(Ok(CompletionResponse::Array(items)))
     }
 
@@ -294,6 +323,36 @@ fn is_ident(s: &str) -> bool {
         && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
+/// The range a completion at `offset` replaces: the name typed so far, after the last `.` (so
+/// `math.ac` keeps `math.`).
+pub(crate) fn word_range(text: &Rope, src: &str, offset: usize) -> Range {
+    let offset = floor_char(src, offset);
+    let start = offset - prefix_context(src, offset).1.len();
+    Range { start: text.offset_to_position(start), end: text.offset_to_position(offset) }
+}
+
+/// What an import line asks for at the caret.
+#[derive(Debug, PartialEq, Eq)]
+enum Import<'a> {
+    /// A module (`import a`, `from a`).
+    Module,
+    /// A name from module `m` (`from m import b`).
+    From(&'a str),
+}
+
+/// The import the caret's line is, when it is one.
+fn import_context(src: &str, offset: usize) -> Option<Import<'_>> {
+    let before = &src[..floor_char(src, offset)];
+    let line = before[before.rfind('\n').map_or(0, |i| i + 1)..].trim_start();
+    if let Some(rest) = line.strip_prefix("from ") {
+        return Some(match rest.split_once(" import ") {
+            Some((m, _)) => Import::From(m.trim()),
+            None => Import::Module,
+        });
+    }
+    line.starts_with("import ").then_some(Import::Module)
+}
+
 /// The qualifier before the name being typed (`np` in `np.cl`, `@` after `@`) and the name so far.
 fn prefix_context(src: &str, offset: usize) -> (&str, &str) {
     let before = &src[..floor_char(src, offset)];
@@ -353,8 +412,31 @@ mod tests {
     }
 
     #[test]
+    fn a_completion_replaces_only_the_name_after_the_dot() {
+        let src = "import math\nmath.ac";
+        let r = word_range(&Rope::from(src), src, src.len());
+        assert_eq!((r.start.line, r.start.character, r.end.character), (1, 5, 7));
+        let src = "import ma";
+        let r = word_range(&Rope::from(src), src, src.len());
+        assert_eq!((r.start.character, r.end.character), (7, 9));
+    }
+
+    #[test]
+    fn import_lines_offer_modules_then_what_the_module_holds() {
+        let module = Entry::new("numpy", EntryKind::Module, "", "");
+        let v = Vocabulary::python().with(numpy()).with(Vocabulary { top: vec![module], ..Default::default() });
+        let names = |src: &str| v.complete(src, src.len()).into_iter().map(|e| e.label).collect::<Vec<_>>();
+        let modules = names("import n");
+        assert!(modules.contains(&"numpy".to_string()), "{modules:?}");
+        assert!(!modules.contains(&"print".to_string()), "{modules:?}");
+        assert!(names("from numpy import cl").iter().all(|n| n.starts_with("cl")));
+        assert!(!names("from numpy import ").contains(&"print".to_string()));
+    }
+
+    #[test]
     fn completes_members_decorators_and_the_scripts_names() {
-        let v = Vocabulary::python().with(numpy());
+        let module = Entry::new("numpy", EntryKind::Module, "", "");
+        let v = Vocabulary::python().with(numpy()).with(Vocabulary { top: vec![module], ..Default::default() });
         let src = "import numpy as np\ndef spikes(trace, threshold=4.5):\n    peaks = np.cl";
         let labels = |es: Vec<Entry>| es.into_iter().map(|e| e.label).collect::<Vec<_>>();
         assert_eq!(labels(v.complete(src, src.len())), ["clip"]);

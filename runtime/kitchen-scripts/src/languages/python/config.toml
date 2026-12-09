@@ -1,0 +1,10 @@
+# Python, as the editor and the runtime know it (Zed's config.toml shape).
+id = "python"
+name = "Python"
+chip = "Py"
+path_suffixes = ["py"]
+line_comment = "#"
+cell_marker = "# %%"
+grammar = "python"
+manifest = "pyproject.toml"
+ops = true

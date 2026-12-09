@@ -2,7 +2,8 @@
 //! Zed, PyCharm, Sublime…), and the workspace following the file while it is edited there.
 //!
 //! Which editor ([`resolve`]), first found wins:
-//! 1. the app's setting (a command line with `{file}` and `{line}`: `code -g {file}:{line}`);
+//! 1. the user's setting (a command line with `{file}` and `{line}`: `code -g {file}:{line}`;
+//!    Programs › Language servers › Editor, [`crate::editor_choice`]);
 //! 2. `KITCHEN_EDITOR`, then `VISUAL`, then `EDITOR`, when they name an editor with a window
 //!    (a terminal editor, `vim` or `nano`, has nowhere to draw: it is skipped unless set in the
 //!    app's setting with a terminal around it, `kitty nvim {file}`);
@@ -81,6 +82,12 @@ impl ExternalEditor {
         }
     }
 
+    /// As a command line, the way Settings shows and keeps it (`code -g {file}:{line}`).
+    pub fn command_line(&self) -> String {
+        let quote = |w: &str| if w.contains(' ') { format!("\"{w}\"") } else { w.to_string() };
+        std::iter::once(quote(&self.program)).chain(self.args.iter().map(|a| quote(a))).collect::<Vec<_>>().join(" ")
+    }
+
     /// The arguments for `file` at `line` (1-based).
     pub fn args_for(&self, file: &Path, line: usize) -> Vec<String> {
         let file = file.display().to_string();
@@ -133,6 +140,11 @@ pub fn resolve_with(
         .find(|(p, ..)| on_path(p))
         .and_then(|(p, ..)| ExternalEditor::known(p))
         .unwrap_or_else(ExternalEditor::system)
+}
+
+/// The known editors on the `PATH` (Settings offers them).
+pub fn found_on_path() -> Vec<ExternalEditor> {
+    KNOWN.iter().filter(|(p, ..)| on_path(p)).filter_map(|(p, ..)| ExternalEditor::known(p)).collect()
 }
 
 /// Whether `program` is on the `PATH`.
@@ -258,6 +270,8 @@ mod tests {
             (e.program.as_str(), e.args_for(Path::new("x.rs"), 1)),
             ("/Applications/My Editor", vec!["--wait".to_string(), "x.rs".into()])
         );
+        // Its command line reads back as the same editor
+        assert_eq!(ExternalEditor::from_command(&e.command_line()).unwrap(), e);
     }
 
     #[test]

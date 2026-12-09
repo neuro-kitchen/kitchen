@@ -2,7 +2,7 @@
 # - advisories: no crate with a known vulnerability (RustSec), none yanked;
 # - licenses: only the licences listed (kitchen itself is MIT OR Apache-2.0);
 # - bans: no wildcard version requirements;
-# - sources: crates.io, and git only for neuro-kitchen/kitchen-compute (no other registries).
+# - sources: crates.io only (no git, no other registries).
 
 [graph]
 all-features = true
@@ -59,5 +59,4 @@ allow-wildcard-paths = true
 unknown-registry = "deny"
 unknown-git = "deny"
 allow-registry = ["https://github.com/rust-lang/crates.io-index"]
-# The compute layer, taken from its repository's tags (decision 0018)
-allow-git = ["https://github.com/neuro-kitchen/kitchen-compute"]
+allow-git = []

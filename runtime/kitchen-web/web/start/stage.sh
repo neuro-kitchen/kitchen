@@ -3,7 +3,8 @@
 #
 #   stage.sh DIST APP_JSON
 #
-# - copies index.html, start.css, start.js and ../isolate-sw.js into DIST;
+# - copies index.html, start.css, start.js and ../{isolate-sw,kitchen-transport,files}.js into
+#   DIST (the start page loads the last two before the app's own scripts);
 # - writes each .wasm and .js under DIST compressed twice: `.br` (a kitchen server sends it with
 #   Content-Encoding) and `.gz` (start.js inflates it where the host sends files as they are);
 # - writes DIST/app.json from APP_JSON with the app module's sizes filled in (`app.bytes`, `.br`,
@@ -19,7 +20,8 @@ here=$(cd "$(dirname "$0")" && pwd)
 command -v brotli > /dev/null || { echo "brotli not found" >&2; exit 1; }
 command -v python3 > /dev/null || { echo "python3 not found" >&2; exit 1; }
 
-cp "$here/index.html" "$here/start.css" "$here/start.js" "$here/../isolate-sw.js" "$dist/"
+cp "$here/index.html" "$here/start.css" "$here/start.js" "$here/../isolate-sw.js" \
+    "$here/../kitchen-transport.js" "$here/../files.js" "$dist/"
 find "$dist" \( -name '*.wasm' -o -name '*.js' \) -type f | while read -r f; do
     brotli -f -q 11 "$f" -o "$f.br"
     gzip -9 -k -f -n "$f"

@@ -29,6 +29,35 @@ actions!(
         RunScript,
         /// Saves the open script.
         SaveScript,
+        /// Go to a line (Ctrl+G).
+        GoToLine,
+        /// Go to a function, class or cell of the script (Ctrl+Shift+O).
+        GoToSymbol,
+        /// Where the name at the caret is used (Shift+F12, from the language server).
+        FindReferences,
+        /// Renames the name at the caret everywhere in the script (F2, from the language server).
+        RenameSymbol,
+        /// The next problem (F8) and the one before (Shift+F8).
+        NextProblem,
+        PreviousProblem,
+        /// Comments or uncomments the lines (Ctrl+/).
+        ToggleComment,
+        /// Formats the script (ruff for Python).
+        FormatScript,
+        /// Moves the lines up or down (Alt+↑ / Alt+↓).
+        MoveLinesUp,
+        MoveLinesDown,
+        /// Writes the lines again under them.
+        DuplicateLines,
+        /// Selects the word, then each next match too (Ctrl+D).
+        SelectNextMatch,
+        /// Long lines wrap or not (Alt+Z).
+        ToggleWrap,
+        /// The code's font size (Ctrl+= / Ctrl+- / Ctrl+0), in the editor only: an app's own
+        /// zoom or brush keys stay theirs elsewhere.
+        ZoomIn,
+        ZoomOut,
+        ZoomReset,
     ]
 );
 
@@ -44,6 +73,22 @@ pub const CODE_KEYS: &[(&str, &[&str])] = &[
     ("open_external", &["secondary-shift-e"]),
     ("run", &["secondary-enter"]),
     ("save", &["secondary-s"]),
+    ("go_to_line", &["secondary-g"]),
+    ("go_to_symbol", &["secondary-shift-o"]),
+    ("references", &["shift-f12"]),
+    ("rename", &["f2"]),
+    ("next_problem", &["f8"]),
+    ("previous_problem", &["shift-f8"]),
+    ("toggle_comment", &["secondary-/"]),
+    ("format", &["shift-alt-f"]),
+    ("move_lines_up", &["alt-up"]),
+    ("move_lines_down", &["alt-down"]),
+    ("duplicate_lines", &["secondary-shift-d"]),
+    ("select_next_match", &["secondary-d"]),
+    ("toggle_wrap", &["alt-z"]),
+    ("zoom_in", &["secondary-="]),
+    ("zoom_out", &["secondary--"]),
+    ("zoom_reset", &["secondary-0"]),
 ];
 
 static RESOLVED: Mutex<Option<Keys>> = Mutex::new(None);
@@ -54,6 +99,22 @@ fn action(name: &str) -> Option<Box<dyn Action>> {
         "open_external" => Box::new(OpenExternal),
         "run" => Box::new(RunScript),
         "save" => Box::new(SaveScript),
+        "go_to_line" => Box::new(GoToLine),
+        "go_to_symbol" => Box::new(GoToSymbol),
+        "references" => Box::new(FindReferences),
+        "rename" => Box::new(RenameSymbol),
+        "next_problem" => Box::new(NextProblem),
+        "previous_problem" => Box::new(PreviousProblem),
+        "toggle_comment" => Box::new(ToggleComment),
+        "format" => Box::new(FormatScript),
+        "move_lines_up" => Box::new(MoveLinesUp),
+        "move_lines_down" => Box::new(MoveLinesDown),
+        "duplicate_lines" => Box::new(DuplicateLines),
+        "select_next_match" => Box::new(SelectNextMatch),
+        "toggle_wrap" => Box::new(ToggleWrap),
+        "zoom_in" => Box::new(ZoomIn),
+        "zoom_out" => Box::new(ZoomOut),
+        "zoom_reset" => Box::new(ZoomReset),
         _ => return None,
     })
 }

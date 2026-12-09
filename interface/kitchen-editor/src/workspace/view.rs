@@ -1,9 +1,11 @@
-//! The workspace on screen: the bar, the editor, the run panel and the change marks' controls.
+//! The editor part: the bar, the editor or a document, and the change marks' controls.
 
 use super::*;
+use kitchen_ui::widgets::{code_zoom, set_code_zoom};
 
-impl Render for CodeWorkspace {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+impl CodeWorkspace {
+    /// The editor part (the dock's centre): the tab bar, banners and the editor or a document.
+    pub(super) fn editor_part(&mut self, window: &mut Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         if let Some(text) = self.formatted.take()
             && let Some(editor) = self.editor()
         {
@@ -19,47 +21,66 @@ impl Render for CodeWorkspace {
             (Some(c), Some((i, o))) => format!("Command \"{c}\" · node {} → {}", ports(i), ports(o)),
             (Some(c), None) => format!("Command \"{c}\""),
             (None, Some((i, o))) => format!("Node {} → {}", ports(i), ports(o)),
+            (None, None) if !self.cells.is_empty() => String::new(),
             (None, None) => "A plain script (add `kitchen: command = …` or `node = …` to its header)".into(),
         });
+        // A cell document says so first
+        let what = what.map(|w| match (self.cells.len(), w.is_empty()) {
+            (0, _) => w,
+            (n, true) => format!("Cell document · {n}"),
+            (n, false) => format!("Cell document · {n} · {w}"),
+        });
+        let cells = !self.cells.is_empty();
         let is_node = selected.as_ref().is_some_and(|s| s.meta.node.is_some());
 
-        // The tab bar: the open script, then what the workspace does
-        let tab = selected.as_ref().map(|s| {
-            h_flex()
-                .flex_none()
-                .min_w_0()
-                .max_w(px(260.))
-                .px(px(theme::SM))
-                .h(px(24.))
-                .gap(px(6.))
-                .items_center()
-                .rounded(px(theme::RADIUS))
-                .bg(color::control())
-                .child(
-                    Icon::new(if s.language == CodeLanguage::Rust { IconName::FileCode } else { IconName::FileText })
-                        .xsmall()
-                        .text_color(color::accent_mark()),
-                )
-                .child(
-                    div()
-                        .min_w_0()
-                        .truncate()
-                        .text_xs()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(color::text())
-                        .child(format!("{}{}", s.name(), if self.dirty { " •" } else { "" })),
-                )
+        // The bar, under the tabs (VS Code's breadcrumbs): folder › file › the cell or function at
+        // the caret, what the script is in short (the whole of it in the tooltip), then its actions
+        let dirty = selected.is_some() && self.dirty;
+        let crumbs = selected.as_ref().map(|s| self.crumbs(&s.path, cx));
+        let role = selected.as_ref().map(|s| match (&s.meta.command, &s.meta.node, self.cells.len()) {
+            (Some(_), Some(_), _) => "Command · node",
+            (Some(_), None, _) => "Command",
+            (None, Some(_), _) => "Node",
+            (None, None, n) if n > 0 => "Cells",
+            _ => "Script",
         });
         let tab_bar = h_flex()
             .flex_none()
-            .h(px(34.))
+            .h(px(32.))
             .px(px(theme::SM))
             .gap(px(theme::XS))
             .items_center()
             .border_b_1()
             .border_color(color::border())
             .bg(color::panel())
-            .children(tab)
+            .children(crumbs.map(|c| {
+                h_flex()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .gap(px(theme::XS))
+                    .text_xs()
+                    .text_color(color::text_muted())
+                    .children(c.into_iter().enumerate().map(|(i, part)| {
+                        h_flex()
+                            .flex_none()
+                            .gap(px(theme::XS))
+                            .when(i > 0, |d| d.child("›"))
+                            .child(div().max_w(px(220.)).truncate().child(part))
+                    }))
+            }))
+            .children(role.zip(what).map(|(role, w)| {
+                div()
+                    .id("code-role")
+                    .flex_none()
+                    .px(px(theme::SM))
+                    .py(px(2.))
+                    .rounded(px(theme::RADIUS_SM))
+                    .bg(color::control())
+                    .text_xs()
+                    .text_color(color::text_muted())
+                    .child(role)
+                    .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(w.clone()).build(window, cx))
+            }))
             .children(document_name.map(|name| {
                 h_flex()
                     .flex_none()
@@ -75,66 +96,70 @@ impl Render for CodeWorkspace {
             }))
             .child(div().flex_1().min_w_0())
             .when(selected.is_some(), |d| d.child(self.changes_controls(cx)))
-            .child(
-                Button::new("code-new-py")
-                    .ghost()
-                    .xsmall()
-                    .icon(IconName::FilePlus)
-                    .label("New .py")
-                    .tooltip("A new Python script")
-                    .on_click(cx.listener(|w, _, window, cx| {
-                        if let Err(e) = w.new_script(CodeLanguage::Python, window, cx) {
-                            w.message = Some((true, e));
-                        }
-                    })),
-            )
-            .child(
-                Button::new("code-new-rs")
-                    .ghost()
-                    .xsmall()
-                    .icon(IconName::FilePlus)
-                    .label("New .rs")
-                    .tooltip("A new Rust script (runs with rust-script)")
-                    .on_click(cx.listener(|w, _, window, cx| {
-                        if let Err(e) = w.new_script(CodeLanguage::Rust, window, cx) {
-                            w.message = Some((true, e));
-                        }
-                    })),
-            )
+            .when(dirty, |d| {
+                d.child(
+                    Button::new("code-save")
+                        .ghost()
+                        .small()
+                        .icon(IconName::Save)
+                        .label("Save")
+                        .tooltip(with_key("Save", "save"))
+                        .on_click(cx.listener(|w, _, _, cx| {
+                            if let Err(e) = w.save(cx) {
+                                w.message = Some((true, e));
+                            }
+                        })),
+                )
+            })
             .when(selected.is_some(), |d| {
-                let save = Button::new("code-save")
-                    .xsmall()
-                    .icon(IconName::Save)
-                    .label("Save")
-                    .tooltip(with_key("Save", "save"))
-                    .disabled(!self.dirty)
-                    .on_click(cx.listener(|w, _, _, cx| {
-                        if let Err(e) = w.save(cx) {
-                            w.message = Some((true, e));
-                        }
-                    }));
-                d.child(if self.dirty { save.primary() } else { save.outline() })
-                    .child(
-                        Button::new("code-add-to-pipeline")
-                            .outline()
-                            .xsmall()
-                            .icon(IconName::Workflow)
-                            .label("Add to Pipeline")
-                            .tooltip(if is_node {
-                                "Add this step to the open pipeline"
-                            } else {
-                                "Declare `node = …` in its header first"
-                            })
-                            .disabled(!is_node)
+                d.child(
+                    Button::new("code-add-to-pipeline")
+                        .ghost()
+                        .small()
+                        .icon(IconName::Workflow)
+                        .tooltip(if is_node {
+                            "Add this step to the open pipeline"
+                        } else {
+                            "Declare `node = …` in its header first"
+                        })
+                        .disabled(!is_node)
+                        .on_click(cx.listener(|w, _, _, cx| {
+                            if let Err(e) = w.add_to_pipeline(cx) {
+                                w.message = Some((true, e));
+                            }
+                        })),
+                )
+                .when(cells, |d| {
+                    d.child(
+                        Button::new("code-run-all")
+                            .small()
+                            .ghost()
+                            .label("Run all")
+                            .tooltip("Run every cell in order, in the Console")
                             .on_click(cx.listener(|w, _, _, cx| {
-                                if let Err(e) = w.add_to_pipeline(cx) {
+                                if let Err(e) = w.run_all_cells(cx) {
                                     w.message = Some((true, e));
                                 }
                             })),
                     )
                     .child(
+                        Button::new("code-run-cell")
+                            .small()
+                            .primary()
+                            .icon(IconName::Play)
+                            .label("Run cell")
+                            .tooltip(with_key("Run the cell at the caret (Shift+Enter: and move on)", "run"))
+                            .on_click(cx.listener(|w, _, _, cx| {
+                                if let Err(e) = w.run_cell(cx) {
+                                    w.message = Some((true, e));
+                                }
+                            })),
+                    )
+                })
+                .when(!cells, |d| {
+                    d.child(
                         Button::new("code-run")
-                            .xsmall()
+                            .small()
                             .primary()
                             .icon(IconName::Play)
                             .label(if running { "Running…" } else { "Run" })
@@ -146,57 +171,25 @@ impl Render for CodeWorkspace {
                                 }
                             })),
                     )
-                    .when(self.store.is_files(), |row| {
-                        row.child(
-                            Button::new("code-open-external")
-                                .ghost()
-                                .xsmall()
-                                .icon(IconName::ExternalLink)
-                                .tooltip(with_key(&format!("Open in {}", self.external_editor().name), "open_external"))
-                                .on_click(cx.listener(|w, _, _, cx| {
-                                    if let Err(e) = w.open_external(cx) {
-                                        w.message = Some((true, e));
-                                    }
-                                })),
-                        )
-                    })
-            })
-            .children(self.repl.is_some().then(|| {
-                Button::new("code-toggle-console")
-                    .ghost()
-                    .xsmall()
-                    .label("Console")
-                    .selected(self.repl_open)
-                    .tooltip("Show or hide the Console")
-                    .on_click(cx.listener(|w, _, _, cx| {
-                        w.repl_open = !w.repl_open;
-                        cx.notify();
-                    }))
-            }))
-            .child(
-                Button::new("code-toggle-output")
-                    .ghost()
-                    .xsmall()
-                    .label("Output")
-                    .selected(self.console_open)
-                    .tooltip("Show or hide the output")
-                    .on_click(cx.listener(|w, _, _, cx| {
-                        w.console_open = !w.console_open;
-                        cx.notify();
-                    })),
-            )
-            .child(
-                Button::new("code-toggle-scripts")
-                    .ghost()
-                    .xsmall()
-                    .icon(IconName::PanelRight)
-                    .selected(self.sidebar_open)
-                    .tooltip("Show or hide the scripts")
-                    .on_click(cx.listener(|w, _, _, cx| {
-                        w.sidebar_open = !w.sidebar_open;
-                        cx.notify();
-                    })),
-            );
+                })
+                .when(self.store.is_files(), |row| {
+                    row.child(
+                        Button::new("code-open-external")
+                            .ghost()
+                            .small()
+                            .icon(IconName::ExternalLink)
+                            .tooltip(with_key(
+                                &format!("Open in editor ({})", self.external_editor().name),
+                                "open_external",
+                            ))
+                            .on_click(cx.listener(|w, _, _, cx| {
+                                if let Err(e) = w.open_external(cx) {
+                                    w.message = Some((true, e));
+                                }
+                            })),
+                    )
+                })
+            });
 
         let conflict = (self.conflict.is_some() && document.is_none()).then(|| {
             h_flex()
@@ -231,122 +224,43 @@ impl Render for CodeWorkspace {
                 )
         });
 
-        // The output drawer: what the script is (its header), then its last run
-        let console = self.console_open.then(|| {
-            v_flex()
+        let shown = document.clone().or_else(|| self.editor());
+        // A server that is on but not installed: said once, with the way to install it
+        let missing = (document.is_none() && !self.missing_servers.is_empty()).then(|| {
+            let names = self.missing_servers.join(", ");
+            h_flex()
                 .flex_none()
-                .h(px(160.))
-                .w_full()
-                .border_t_1()
+                .gap(px(theme::SM))
+                .px(px(theme::MD))
+                .py(px(theme::XS))
+                .border_b_1()
                 .border_color(color::border())
-                .bg(color::panel())
+                .text_xs()
+                .text_color(color::warning())
+                .child(format!("{names} not found: completions, hover and checks from it are off."))
                 .child(
-                    h_flex()
-                        .flex_none()
-                        .h(px(28.))
-                        .px(px(theme::MD))
-                        .gap(px(theme::SM))
-                        .items_center()
-                        .border_b_1()
-                        .border_color(color::border())
-                        .child(
-                            div()
-                                .flex_none()
-                                .text_xs()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(color::text_muted())
-                                .child("OUTPUT"),
-                        )
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .truncate()
-                                .text_xs()
-                                .text_color(color::accent_mark())
-                                .child(what.clone().unwrap_or_default()),
-                        )
-                        .child(
-                            Button::new("code-close-output")
-                                .ghost()
-                                .xsmall()
-                                .icon(IconName::Close)
-                                .tooltip("Hide the output")
-                                .on_click(cx.listener(|w, _, _, cx| {
-                                    w.console_open = false;
-                                    cx.notify();
-                                })),
-                        ),
-                )
-                .child(
-                    v_flex()
-                        .id("code-output")
-                        .flex_1()
-                        .min_h_0()
-                        .overflow_y_scroll()
-                        .px(px(theme::MD))
-                        .py(px(theme::XS))
-                        .gap(px(2.))
-                        .children(self.message.clone().map(|(err, m)| {
-                            div().text_xs().text_color(if err { color::danger() } else { color::text_muted() }).child(m)
-                        }))
-                        .when(running, |d| d.child(div().text_xs().text_color(color::warning()).child("Running…")))
-                        .children(self.output.clone().map(|o| {
-                            v_flex()
-                                .gap(px(2.))
-                                .child(
-                                    div()
-                                        .text_xs()
-                                        .text_color(if o.ok { color::success() } else { color::danger() })
-                                        .child(if o.ok { "Finished" } else { "Failed" }),
-                                )
-                                .children(o.result.map(|r| {
-                                    div()
-                                        .text_xs()
-                                        .font_family(theme::fonts::MONO)
-                                        .text_color(color::text())
-                                        .child(format!("Result: {r}"))
-                                }))
-                                .children(
-                                    o.stdout
-                                        .lines()
-                                        .map(|l| {
-                                            div()
-                                                .text_xs()
-                                                .font_family(theme::fonts::MONO)
-                                                .text_color(color::text_muted())
-                                                .child(l.to_string())
-                                        })
-                                        .collect::<Vec<_>>(),
-                                )
-                                .children(
-                                    o.stderr
-                                        .lines()
-                                        .map(|l| {
-                                            div()
-                                                .text_xs()
-                                                .font_family(theme::fonts::MONO)
-                                                .text_color(color::danger())
-                                                .child(l.to_string())
-                                        })
-                                        .collect::<Vec<_>>(),
-                                )
-                        }))
-                        .when(self.message.is_none() && self.output.is_none() && !running, |d| {
-                            d.child(div().text_xs().text_color(color::text_muted()).child(if selected.is_some() {
-                                "Run the script to see its output here."
-                            } else if document.is_some() {
-                                "This document follows the app and is view only."
-                            } else {
-                                "Select a script on the right, or start one with New .py or New .rs."
-                            }))
+                    Button::new("code-install-servers")
+                        .small()
+                        .outline()
+                        .label("Install…")
+                        .tooltip("Programs › Language servers")
+                        .on_click(|_, window, cx| {
+                            window.dispatch_action(
+                                Box::new(kitchen_shell::RunCommand { id: "shell.programs".into() }),
+                                cx,
+                            )
                         }),
                 )
         });
-
-        let shown = document.clone().or_else(|| self.editor());
+        let goto = if document.is_none() { self.goto_view(cx) } else { None };
         let body = match &shown {
-            Some(editor) => div().flex_1().min_h_0().w_full().child(editor.clone()).into_any_element(),
+            Some(editor) => v_flex()
+                .flex_1()
+                .min_h_0()
+                .w_full()
+                .children(missing)
+                .child(div().relative().flex_1().min_h_0().w_full().child(editor.clone()).children(goto))
+                .into_any_element(),
             None => div()
                 .flex_1()
                 .min_h_0()
@@ -354,18 +268,14 @@ impl Render for CodeWorkspace {
                     IconName::SquareTerminal,
                     "No script",
                     format!(
-                        "Scripts in {} become commands and pipeline nodes. Start one with New .py or New .rs.",
+                        "Scripts in {} become commands and pipeline nodes. Start one with + in the scripts list.",
                         self.dir.display()
                     ),
                 ))
                 .into_any_element(),
         };
 
-        let sidebar = self.sidebar_open.then(|| self.files_pane(cx));
-        let left = self.files_left;
-        let (files_left, files_right) = if left { (sidebar, None) } else { (None, sidebar) };
-
-        h_flex()
+        v_flex()
             .id("code-workspace")
             .key_context(keys::CONTEXT)
             .on_action(cx.listener(|w, _: &ToggleChanges, _, cx| w.toggle_changes(cx)))
@@ -379,55 +289,81 @@ impl Render for CodeWorkspace {
                     w.message = Some((true, e));
                 }
             }))
+            // In a cell document Shift+Enter runs the cell and moves on, Alt+Enter runs it and
+            // puts a new cell under it (elsewhere: a new line)
+            .capture_key_down(cx.listener(|w, e: &gpui_kit::KeyDownEvent, window, cx| {
+                let (k, m) = (&e.keystroke, &e.keystroke.modifiers);
+                if k.key != "enter" || m.control || m.platform || !w.has_cells() || m.shift == m.alt {
+                    return;
+                }
+                let ran = if m.shift { w.run_cell_and_move(window, cx) } else { w.run_cell_and_insert(window, cx) };
+                if let Err(e) = ran {
+                    w.message = Some((true, e));
+                }
+                cx.stop_propagation();
+            }))
+            .on_action(
+                cx.listener(|w, _: &keys::GoToLine, window, cx| w.open_goto(super::goto::GoKind::Line, "", window, cx)),
+            )
+            .on_action(cx.listener(|w, _: &keys::GoToSymbol, window, cx| {
+                w.open_goto(super::goto::GoKind::Symbol, "", window, cx)
+            }))
+            .on_action(cx.listener(|w, _: &keys::FindReferences, window, cx| w.find_references(window, cx)))
+            .on_action(cx.listener(|w, _: &keys::RenameSymbol, window, cx| w.start_rename(window, cx)))
+            .on_action(|_: &keys::ZoomIn, window, _| {
+                set_code_zoom(code_zoom() + 0.1);
+                window.refresh();
+            })
+            .on_action(|_: &keys::ZoomOut, window, _| {
+                set_code_zoom(code_zoom() - 0.1);
+                window.refresh();
+            })
+            .on_action(|_: &keys::ZoomReset, window, _| {
+                set_code_zoom(1.0);
+                window.refresh();
+            })
+            .on_action(cx.listener(|w, _: &keys::NextProblem, window, cx| w.next_problem(false, window, cx)))
+            .on_action(cx.listener(|w, _: &keys::PreviousProblem, window, cx| w.next_problem(true, window, cx)))
+            .on_action(cx.listener(|w, _: &keys::ToggleComment, window, cx| w.toggle_comment(window, cx)))
+            .on_action(cx.listener(|w, _: &keys::FormatScript, window, cx| w.format_script(window, cx)))
+            .on_action(cx.listener(|w, _: &keys::MoveLinesUp, window, cx| w.move_lines(true, window, cx)))
+            .on_action(cx.listener(|w, _: &keys::MoveLinesDown, window, cx| w.move_lines(false, window, cx)))
+            .on_action(cx.listener(|w, _: &keys::DuplicateLines, window, cx| w.duplicate_lines(window, cx)))
+            .on_action(cx.listener(|w, _: &keys::SelectNextMatch, _, cx| w.select_next_match(cx)))
+            .on_action(cx.listener(|w, _: &keys::ToggleWrap, window, cx| w.toggle_wrap(window, cx)))
             .on_action(cx.listener(|w, _: &RunScript, _, cx| {
-                if let Err(e) = w.run_selected(Value::Null, cx) {
+                // In a cell document Ctrl+Enter runs the cell at the caret
+                let ran = if w.has_cells() { w.run_cell(cx) } else { w.run_selected(Value::Null, cx) };
+                if let Err(e) = ran {
                     w.message = Some((true, e));
                 }
             }))
             .size_full()
-            .p(px(theme::PANE_GAP))
-            .gap(px(theme::PANE_GAP))
-            .bg(color::chrome())
-            .on_mouse_move(cx.listener(|w, e: &gpui_kit::MouseMoveEvent, _, cx| {
-                if let Some((x0, w0)) = w.files_drag {
-                    if e.pressed_button.is_none() {
-                        w.files_drag = None;
-                        return;
-                    }
-                    let dx = e.position.x.as_f32() - x0;
-                    w.files_w = (if w.files_left { w0 + dx } else { w0 - dx }).clamp(180., 520.);
-                    cx.notify();
-                }
-            }))
-            .on_mouse_up(gpui_kit::MouseButton::Left, cx.listener(|w, _, _, _| w.files_drag = None))
-            .children(files_left)
-            .child(
-                v_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .h_full()
-                    .rounded(px(theme::RADIUS_LG))
-                    .overflow_hidden()
-                    .bg(color::canvas())
-                    .child(tab_bar)
-                    .children(conflict)
-                    .child(body)
-                    .children(console)
-                    .children(self.repl.as_ref().filter(|_| self.repl_open).map(|c| {
-                        div()
-                            .flex_none()
-                            .h(px(320.))
-                            .w_full()
-                            .border_t_1()
-                            .border_color(color::border())
-                            .child(c.clone())
-                    })),
-            )
-            .children(files_right)
+            .min_w_0()
+            .bg(color::canvas())
+            .child(tab_bar)
+            .children(conflict)
+            .child(body)
+            .into_any_element()
     }
 }
 
 impl CodeWorkspace {
+    /// The breadcrumbs of `path`: its folders under the workspace's, its name, and the cell or
+    /// function the caret is in.
+    fn crumbs(&self, path: &Path, cx: &App) -> Vec<String> {
+        let rel = path.strip_prefix(&self.dir).unwrap_or(path);
+        let mut out: Vec<String> = rel.iter().map(|c| c.to_string_lossy().into_owned()).collect();
+        if let Some(editor) = self.editor() {
+            let line = editor.read(cx).cursor_line(cx);
+            let here = crate::cells::at(&self.cells, line)
+                .map(|c| if c.title.is_empty() { "cell".to_string() } else { c.title.clone() })
+                .or_else(|| enclosing(&editor.read(cx).text(cx), line));
+            out.extend(here);
+        }
+        out
+    }
+
     /// The change marks' toggle, and while on, what they compare against with the count.
     fn changes_controls(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let on = self.show_changes;
@@ -446,21 +382,34 @@ impl CodeWorkspace {
                     .on_click(cx.listener(|w, _, _, cx| w.toggle_changes(cx))),
             )
             .when(on, |row| {
-                row.children(ChangeBase::ALL.into_iter().map(|base| {
-                    let unavailable = base == ChangeBase::Commit && !has_commit;
-                    Button::new(SharedString::from(format!("code-changes-{base:?}")))
-                        .xsmall()
-                        .ghost()
-                        .label(base.title())
-                        .selected(self.change_base == base)
-                        .disabled(unavailable)
-                        .tooltip(if unavailable { "Not in a git repository with a commit" } else { base.title() })
-                        .on_click(cx.listener(move |w, _, _, cx| {
-                            if let Err(e) = w.set_change_base(base, cx) {
-                                w.message = Some((true, e));
-                            }
-                        }))
-                }))
+                // One control, as the Console's languages: the baseline the marks compare with
+                row.child(
+                    h_flex()
+                        .h(px(28.))
+                        .px(px(2.))
+                        .gap(px(2.))
+                        .rounded(px(theme::RADIUS))
+                        .bg(color::control())
+                        .children(ChangeBase::ALL.into_iter().map(|base| {
+                            let unavailable = base == ChangeBase::Commit && !has_commit;
+                            Button::new(SharedString::from(format!("code-changes-{base:?}")))
+                                .small()
+                                .ghost()
+                                .label(base.title())
+                                .selected(self.change_base == base)
+                                .disabled(unavailable)
+                                .tooltip(if unavailable {
+                                    "Not in a git repository with a commit"
+                                } else {
+                                    base.title()
+                                })
+                                .on_click(cx.listener(move |w, _, _, cx| {
+                                    if let Err(e) = w.set_change_base(base, cx) {
+                                        w.message = Some((true, e));
+                                    }
+                                }))
+                        })),
+                )
             })
     }
 }
@@ -470,5 +419,46 @@ fn ports(p: &[Port]) -> String {
         "nothing".into()
     } else {
         p.iter().map(|p| format!("{}:{}", p.name, p.ty)).collect::<Vec<_>>().join(", ")
+    }
+}
+
+/// The function or class the line `line` of `text` is in: the nearest `def`, `class`, `fn` or
+/// `impl` above it at a smaller indent.
+fn enclosing(text: &str, line: usize) -> Option<String> {
+    let lines: Vec<&str> = text.split('\n').collect();
+    let indent = |l: &str| l.len() - l.trim_start().len();
+    let mut limit = lines.get(line).map_or(usize::MAX, |l| if l.trim().is_empty() { usize::MAX } else { indent(l) });
+    for l in lines[..line.min(lines.len())].iter().rev() {
+        let t = l.trim_start();
+        if t.is_empty() || indent(l) >= limit {
+            continue;
+        }
+        let head = ["def ", "async def ", "class ", "fn ", "pub fn ", "impl ", "struct "]
+            .iter()
+            .find_map(|k| t.strip_prefix(k));
+        if let Some(rest) = head {
+            let name: String =
+                rest.chars().take_while(|c| c.is_alphanumeric() || *c == '_' || *c == '<' || *c == '>').collect();
+            return (!name.is_empty()).then_some(name);
+        }
+        limit = indent(l);
+        if limit == 0 {
+            return None;
+        }
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::enclosing;
+
+    #[test]
+    fn the_caret_is_in_the_nearest_function_above_at_a_smaller_indent() {
+        let py = "import math\n\ndef main():\n    x = 1\n    return x\n\nprint(1)";
+        assert_eq!(enclosing(py, 4).as_deref(), Some("main"));
+        assert_eq!(enclosing(py, 6), None);
+        let rs = "impl Foo {\n    fn bar(&self) {\n        1\n    }\n}";
+        assert_eq!(enclosing(rs, 2).as_deref(), Some("bar"));
     }
 }

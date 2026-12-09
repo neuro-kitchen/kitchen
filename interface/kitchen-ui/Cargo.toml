@@ -9,7 +9,6 @@ license.workspace = true
 # Published on crates.io (the other workspace crates are not, unless they say so)
 publish = true
 repository = "https://github.com/neuro-kitchen/kitchen"
-homepage = "https://github.com/neuro-kitchen/kitchen"
 readme = "README.md"
 keywords = ["gui", "gpui", "design-tokens", "widgets", "ui"]
 categories = ["gui"]
@@ -21,23 +20,20 @@ similar.workspace = true
 jiff.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-# A kitchen-table table shown in the table widget (`TableData::from_table`); off by default, so the
-# widget's own build has no Arrow
-kitchen-table = { workspace = true, optional = true }
 
 [features]
 default = []
-kitchen-table = ["dep:kitchen-table"]
 
-# Code highlighting (CodeView, fenced code in TextView): tree-sitter with the Rust and Python
-# grammars (JSON comes with the base feature). Not in a browser: gpui-kit has no tree-sitter on
+# Code highlighting (CodeView, fenced code in TextView): tree-sitter with the Rust, Python and
+# SQL grammars (JSON comes with the base feature). Not in a browser: gpui-kit has no tree-sitter on
 # `wasm`, where code shows without colours.
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
-gpui-kit = { workspace = true, features = ["tree-sitter-rust", "tree-sitter-python"] }
+gpui-kit = { workspace = true, features = ["tree-sitter-rust", "tree-sitter-python", "tree-sitter-sql"] }
 
 [dev-dependencies]
 # Headless UI tests (`#[gpui_kit::test]`)
 gpui-kit = { workspace = true, features = ["test-support"] }
+kitchen-table.workspace = true
 
 [[example]]
 name = "gallery"

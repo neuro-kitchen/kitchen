@@ -11,6 +11,11 @@ publish.workspace = true
 readme = "README.md"
 
 [dependencies]
+# The plot an example's answer offers (ConsoleEvent::Plot): kitchen-plot's catalog, on every
+# target (no chart drawing here)
+kitchen-plot.workspace = true
+# ty's lookup interval (std::time::Instant has no clock in a browser page)
+web-time.workspace = true
 # Running scripts is the runtime's
 kitchen-scripts.workspace = true
 kitchen-services.workspace = true
@@ -23,6 +28,16 @@ serde_json.workspace = true
 # Completions and hover help: gpui-kit's editor takes LSP's types
 lsp-types.workspace = true
 anyhow.workspace = true
+# A language server's problems, told to the workspace from the thread that waits for them
+async-channel.workspace = true
+
+# The Console's tables from any app's kitchen-dataframe tables (`TableVariables`): columns written
+# as Arrow files when code first uses them. Native only (the Console runs processes)
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+kitchen-dataframe = { workspace = true, features = ["mapped"] }
+# The plugins' outline queries (`outline.scm`) on gpui-kit's grammars (its version); no grammars
+# in a browser
+tree-sitter = "0.27"
 
 [dev-dependencies]
 # Headless UI tests (`#[gpui_kit::test]`)

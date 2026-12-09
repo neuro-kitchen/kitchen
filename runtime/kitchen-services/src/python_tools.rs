@@ -93,6 +93,9 @@ pub struct PythonTools {
     /// The editor talks to ruff's language server (lint problems, fixes) rather than running
     /// `ruff check` after a save.
     pub ruff_server: bool,
+    /// The Python environment (a venv folder) for projects that have none of their own
+    /// (`crate::python_env`).
+    pub python_env: Option<PathBuf>,
 }
 
 impl Default for PythonTools {
@@ -104,6 +107,7 @@ impl Default for PythonTools {
             format_on_save: true,
             ty_server: true,
             ruff_server: false,
+            python_env: None,
         }
     }
 }
@@ -171,9 +175,17 @@ pub fn find_with(tool: PyTool, tools: &PythonTools) -> Option<PathBuf> {
     }
 }
 
-/// Where `tool` is when nothing picks it: the `PATH`, then where its installer puts it.
+/// Where `tool` is when nothing picks it: the open project's Python environment (ruff and ty
+/// installed with the project's packages), the `PATH`, then where its installer puts it.
 pub fn found(tool: PyTool) -> Option<PathBuf> {
     let exe = tool.exe();
+    let bin = if cfg!(windows) { "Scripts" } else { "bin" };
+    let in_env = crate::python_env::for_project(crate::python_env::project().as_deref())
+        .map(|e| e.root.join(bin).join(&exe))
+        .filter(|p| p.is_file());
+    if in_env.is_some() {
+        return in_env;
+    }
     let on_path =
         std::env::var_os("PATH").and_then(|p| std::env::split_paths(&p).map(|d| d.join(&exe)).find(|c| c.is_file()));
     on_path.or_else(|| {

@@ -60,6 +60,35 @@ fn serve(dir: &std::path::Path, authority: Arc<Authority>, http: Http) -> (Remot
     rx.recv().unwrap()
 }
 
+#[test]
+fn a_computer_pairs_for_a_certificate_on_the_session_and_is_refused_once_revoked() {
+    let dir = folder("pair-cert");
+    let authority = Arc::new(Authority::open_or_create(&dir.join("authority")).unwrap());
+    let (options, _) = serve(&dir, authority.clone(), Http::Off);
+
+    // A wrong code: refused, and nothing enrolled
+    let code = authority.new_pairing_code(Permission::Read).unwrap().display();
+    let wrong = format!("{}-0000-0000", &code[..2]);
+    assert!(Remote::pair_certificate(&options, &wrong, "eve").is_err());
+    assert!(authority.clients().unwrap().iter().all(|c| c.name != "eve"));
+
+    // The code: the session is let in as the new client, and its certificate opens the next one
+    let (first, paired) = Remote::pair_certificate(&options, &code, "lab-pc").unwrap();
+    assert_eq!(first.welcome().peer_name, "lab-pc");
+    assert_eq!(first.welcome().permission, Permission::Read);
+    assert!(first.call(&Caller::new("x", "test"), Request::Types).is_ok());
+    drop(first);
+    let lab = ClientIdentity::from_pem(paired.identity_pem.as_bytes()).unwrap();
+    let again = Remote::connect_with_certificate(&options, &lab).unwrap();
+    assert_eq!(again.welcome().peer_name, "lab-pc");
+    drop(again);
+
+    // Once only; and refused once revoked
+    assert!(Remote::pair_certificate(&options, &code, "lab-pc-2").is_err());
+    authority.revoke("lab-pc").unwrap();
+    assert!(Remote::connect_with_certificate(&options, &lab).is_err());
+}
+
 fn identity(authority: &Authority, name: &str) -> ClientIdentity {
     ClientIdentity::from_pem(authority.enroll(name, Permission::Control).unwrap().pem.as_bytes()).unwrap()
 }
@@ -152,7 +181,11 @@ async fn a_computer_comes_in_by_its_certificate_over_grpc() {
         let (connector, addr) = (tokio_rustls::TlsConnector::from(Arc::new(config)), addr.clone());
         async move {
             let tcp = tokio::net::TcpStream::connect(addr).await.unwrap();
-            TokioIo::new(connector.connect("localhost".try_into().unwrap(), tcp).await.unwrap())
+            let tls = connector.connect("localhost".try_into().unwrap(), tcp).await.unwrap();
+            // Post-quantum key exchange first (rustls on aws-lc-rs, kitchen 0.0.15)
+            let group = tls.get_ref().1.negotiated_key_exchange_group().map(|g| g.name());
+            assert_eq!(group, Some(rustls::NamedGroup::X25519MLKEM768), "the key exchange");
+            TokioIo::new(tls)
         }
     };
 

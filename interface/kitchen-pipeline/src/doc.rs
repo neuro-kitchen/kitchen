@@ -362,6 +362,12 @@ pub trait PipelineHost: 'static {
         None
     }
 
+    /// The app's own part of source `name` in the inspector, under its name and type (the part
+    /// of the recording a run reads…). The host keeps the view. `None`: nothing.
+    fn source_editor(&self, _name: &str, _window: &mut Window, _cx: &mut App) -> Option<AnyView> {
+        None
+    }
+
     /// The app's own section of node `id` in the inspector, under its parameters (a recipe use's
     /// definition: its name, labels, operations). The host keeps the view. `None`: nothing.
     fn node_editor(

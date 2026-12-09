@@ -94,6 +94,22 @@ pub fn new_dock(id: &'static str, window: &mut Window, cx: &mut App) -> Entity<D
     dock
 }
 
+/// [`new_dock`] whose every group shows its tabs, one tab too (a workspace whose parts are named
+/// tabs: Code's Scripts, editor, Console).
+pub fn new_tabbed_dock(id: &'static str, window: &mut Window, cx: &mut App) -> Entity<DockArea> {
+    let mut skin = None;
+    let dock = cx.new(|cx| {
+        let s = DockSkin::new(cx);
+        skin = Some(s.clone());
+        DockArea::new(id, Some(2), window, cx).with_renderer(s)
+    });
+    if let Some(skin) = skin {
+        skin.set_toggle_button_visible(false, cx);
+        skin.set_panel_style(gpui_kit::component::dock::PanelStyle::TabBar, cx);
+    }
+    dock
+}
+
 /// Adds `panel` to the dock's centre, split off `beside` (another view's entity) at `placement`
 /// when it is there.
 pub fn add_beside<P: Panel>(

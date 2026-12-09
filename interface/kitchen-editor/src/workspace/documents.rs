@@ -29,6 +29,21 @@ impl CodeWorkspace {
         cx.notify();
     }
 
+    /// Shows `docs` as the documents named under `prefix` (`runs/`): the ones under it not in
+    /// `docs` go (the open one too: Code shows the script again).
+    pub fn set_documents(&mut self, prefix: &str, docs: Vec<(SharedString, String)>, cx: &mut Context<Self>) {
+        let open = self.document.map(|i| self.documents[i].name.clone());
+        let before = self.documents.len();
+        self.documents.retain(|d| !d.name.starts_with(prefix) || docs.iter().any(|(n, _)| *n == d.name));
+        if self.documents.len() != before {
+            self.document = open.and_then(|n| self.documents.iter().position(|d| d.name == n));
+            cx.notify();
+        }
+        for (name, text) in docs {
+            self.set_document(name, text, cx);
+        }
+    }
+
     /// Opens the document `name` in place of the script; `false` when there is none.
     pub fn open_document(&mut self, name: &str, cx: &mut Context<Self>) -> bool {
         self.document = self.documents.iter().position(|d| d.name.as_ref() == name);

@@ -22,21 +22,27 @@ use std::process::Command;
 /// Where a Python environment comes from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PythonSource {
-    /// The project's own (`scripts/.venv`).
+    /// The one attached to the project (`project.json`; [`crate::python_env`]).
+    Attached,
+    /// The project's own (`.venv`).
     Project,
     /// The one activated in the shell the app started from (`$VIRTUAL_ENV`).
     Active,
     /// The app's default environment (for projects that have none).
     Default,
+    /// The one chosen in Settings › Python tools, for every project.
+    Settings,
 }
 
 impl PythonSource {
     /// What Settings calls it.
     pub fn title(self) -> &'static str {
         match self {
+            PythonSource::Attached => "attached to the project",
             PythonSource::Project => "the project's",
             PythonSource::Active => "the active one ($VIRTUAL_ENV)",
             PythonSource::Default => "the app's default",
+            PythonSource::Settings => "chosen in Settings",
         }
     }
 }
@@ -70,6 +76,7 @@ impl PythonEnv {
                     .filter(|v| !v.is_empty())
                     .and_then(|v| at(PathBuf::from(v), PythonSource::Active))
             })
+            .or_else(|| crate::python_tools::current().python_env.and_then(|r| at(r, PythonSource::Settings)))
             .or_else(|| at(default_root.to_path_buf(), PythonSource::Default))
     }
 

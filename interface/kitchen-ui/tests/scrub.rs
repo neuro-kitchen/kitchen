@@ -39,14 +39,15 @@ fn frame(cx: &mut TestAppContext, window: AnyWindowHandle) {
 fn a_scrub_field_steps_when_dragged_and_asks_to_be_typed_when_clicked(cx: &mut TestAppContext) {
     let (steps, clicks) = (Rc::new(Cell::new(0)), Rc::new(Cell::new(0)));
     let (s, c) = (steps.clone(), clicks.clone());
-    let (window, _field) = cx.update(|cx| {
+    let opening = cx.update(|cx| {
         gpui_kit::init(cx);
         theme::use_look(Look::new(Palette::LIME), cx);
         let bounds = Bounds { origin: Point::default(), size: size(px(400.), px(200.)) };
         let options = WindowOptions { window_bounds: Some(WindowBounds::Windowed(bounds)), ..Default::default() };
         gpui_kit::open_window(options, cx, move |_, cx| cx.new(|_| Field { steps: s, clicks: c }))
-            .expect("open test window")
     });
+    cx.run_until_parked();
+    let (window, _field) = kitchen_ui::window::ready(opening).expect("open test window");
     let window: AnyWindowHandle = window;
     frame(cx, window);
 

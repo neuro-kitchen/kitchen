@@ -22,6 +22,7 @@ pub mod canvas;
 pub mod doc;
 pub mod graph;
 pub mod inspector;
+mod outputs;
 pub mod panes;
 pub mod params;
 pub mod workspace;

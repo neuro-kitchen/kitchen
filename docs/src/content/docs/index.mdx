@@ -1,0 +1,37 @@
+---
+title: kitchen
+description: "The shared runtime, contract and interface of the neuro-kitchen apps."
+template: splash
+hero:
+  tagline: One contract, one runtime and one frame for every neuro-kitchen app. An app brings its data and its operations; kitchen runs them, serves them, and draws them the same way everywhere.
+  actions:
+    - text: What kitchen is
+      link: learn/what-kitchen-is/
+    - text: Build an app on it
+      link: apps/structure/
+      variant: secondary
+    - text: View on GitHub
+      link: https://github.com/neuro-kitchen/kitchen
+      variant: minimal
+---
+
+import { Card, CardGrid } from '@astrojs/starlight/components';
+
+<CardGrid>
+  <Card title="data/" icon="document">
+    The contract as Rust types (types, ops, pipelines, run records), one Arrow dataframe for every
+    app, time and the scene. Depends on nothing of ours.
+  </Card>
+  <Card title="runtime/" icon="setting">
+    The engine that walks an app's data piece by piece, script ops, the store, and the runtime API
+    in-process, over the network and in a browser.
+  </Card>
+  <Card title="interface/" icon="laptop">
+    The frame every app shares (commands, search, keys, Settings, the start screen), the Pipeline,
+    Code and agent workspaces, the table, live plots and views.
+  </Card>
+  <Card title="Apps on it" icon="rocket">
+    dsp-kitchen (signals), lucem (images), garnish (statistics), and every project made from
+    kitchen-template.
+  </Card>
+</CardGrid>

@@ -8,10 +8,15 @@ use serde::Deserialize;
 pub struct Kitchen {
     pub project: Project,
     #[serde(default)]
+    pub build: Build,
+    #[serde(default)]
     pub layers: Vec<Layer>,
     #[serde(default)]
     pub rules: Rules,
 }
+
+/// Shared build flags for `cargo xtask build | test | clippy` (the runner every repository shares)
+pub use kitchen_xtask::Build;
 
 #[derive(Debug, Deserialize)]
 pub struct Project {
@@ -29,6 +34,12 @@ pub struct Rules {
     /// Upward dependencies known and scheduled to go: each names why and when it goes.
     #[serde(default)]
     pub exceptions: Vec<Exception>,
+    /// Maximum lines per Rust source file (default 1000).
+    #[serde(default)]
+    pub max_file_lines: Option<usize>,
+    /// Pre-existing files over `max_file_lines`, scheduled to be split.
+    #[serde(default)]
+    pub line_exceptions: Vec<String>,
 }
 
 #[derive(Debug, Deserialize)]

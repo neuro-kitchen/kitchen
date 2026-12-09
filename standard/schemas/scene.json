@@ -1,0 +1,424 @@
+{
+  "$defs": {
+    "Alignment": {
+      "description": "A map from a source's clock to the reference clock.",
+      "properties": {
+        "ambiguous": {
+          "description": "The pulses were regular, so they were paired from the first one: right only when both\nrecordings saw that first pulse.",
+          "type": "boolean"
+        },
+        "max": {
+          "description": "The largest residual, in seconds.",
+          "format": "double",
+          "type": "number"
+        },
+        "offset": {
+          "format": "double",
+          "type": "number"
+        },
+        "pulses": {
+          "description": "Pulses the line was fitted on (0: set by hand).",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "rms": {
+          "description": "Root mean square of the residuals of those pulses, in seconds.",
+          "format": "double",
+          "type": "number"
+        },
+        "slope": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "slope",
+        "offset",
+        "pulses",
+        "rms",
+        "max",
+        "ambiguous"
+      ],
+      "type": "object"
+    },
+    "Archetype": {
+      "description": "What an entity is drawn as.",
+      "oneOf": [
+        {
+          "const": "series",
+          "description": "Sampled values on channels over time (a recording, a filtered band, a calcium trace).",
+          "type": "string"
+        },
+        {
+          "const": "events",
+          "description": "Points in time, per instance (spikes per unit, stimuli, TTLs).",
+          "type": "string"
+        },
+        {
+          "const": "intervals",
+          "description": "Intervals with a class or label (behaviour bouts, trials, sleep stages).",
+          "type": "string"
+        },
+        {
+          "const": "points",
+          "description": "Points in 2D or 3D with values (a scatter, an embedding, cell centroids).",
+          "type": "string"
+        },
+        {
+          "const": "keypoints",
+          "description": "Positions of named parts per frame, with confidence (pose tracking: DeepLabCut, SLEAP).",
+          "type": "string"
+        },
+        {
+          "const": "image",
+          "description": "One image (a plane, a mosaic).",
+          "type": "string"
+        },
+        {
+          "const": "image_stack",
+          "description": "Frames of images over time or depth (calcium imaging, a z-stack).",
+          "type": "string"
+        },
+        {
+          "const": "video",
+          "description": "A video with exact frame times.",
+          "type": "string"
+        },
+        {
+          "const": "segmentation",
+          "description": "An integer per pixel: objects (cells, ROIs).",
+          "type": "string"
+        },
+        {
+          "const": "table",
+          "description": "Rows and named columns, with or without time.",
+          "type": "string"
+        }
+      ]
+    },
+    "ContentId": {
+      "pattern": "^sha256:[0-9a-f]{64}$",
+      "type": "string"
+    },
+    "EntityEntry": {
+      "description": "One entity: what it is, where its data is, when.",
+      "properties": {
+        "alignment": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Alignment"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Its clock mapped onto the reference clock (absent: already on it)."
+        },
+        "archetype": {
+          "$ref": "#/$defs/Archetype"
+        },
+        "components": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "Which column (tables) or axis (arrays) holds each component, where the store cannot\ntell by itself.",
+          "type": "object"
+        },
+        "id": {
+          "$ref": "#/$defs/EntityId"
+        },
+        "label": {
+          "description": "What people call it (default: the path's last part).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "path": {
+          "$ref": "#/$defs/EntityPath"
+        },
+        "result": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ContentId"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The result it is (the contract's content id): its run record tells how it was made."
+        },
+        "storage": {
+          "$ref": "#/$defs/Storage"
+        },
+        "time": {
+          "$ref": "#/$defs/TimeSource",
+          "description": "When each item was taken, on the entity's own clock. Absent: not in time."
+        },
+        "timeline": {
+          "default": "time",
+          "description": "The timeline its time is on.",
+          "type": "string"
+        },
+        "type": {
+          "$ref": "#/$defs/Type",
+          "description": "Its contract type (`signal`, `events`, `table`, `video`, …)."
+        },
+        "unit": {
+          "description": "The unit of its values (`µV`, `px`, `dF/F`), as the source states it.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "path",
+        "id",
+        "archetype",
+        "type",
+        "storage"
+      ],
+      "type": "object"
+    },
+    "EntityId": {
+      "description": "An entity's id: kept when its path changes, so links and selections survive renames.",
+      "type": "string"
+    },
+    "EntityPath": {
+      "description": "Where an entity sits in the scene's tree: `/`-separated parts of letters, digits, `_`, `-`\nand `.`, starting with `/`. The root is `/`.",
+      "type": "string"
+    },
+    "Format": {
+      "description": "How a stored result is encoded (`ome-zarr`, `parquet`, `svg`).",
+      "pattern": "^[a-z0-9._-]+$",
+      "type": "string"
+    },
+    "Storage": {
+      "description": "Where an entity's data is.",
+      "properties": {
+        "array": {
+          "description": "The array or group inside it (`/acquisition/ElectricalSeries/data`), where there are several.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "format": {
+          "$ref": "#/$defs/Format",
+          "description": "`zarr`, `nwb-zarr`, `raw`, `parquet`, `mp4`, `ome-zarr`, …"
+        },
+        "path": {
+          "description": "The file or folder, relative to the manifest.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "format",
+        "path"
+      ],
+      "type": "object"
+    },
+    "TimeIndex": {
+      "description": "Each item's time on its source's clock.",
+      "oneOf": [
+        {
+          "description": "`len` items at `rate` per second, the first at `start` seconds.",
+          "properties": {
+            "kind": {
+              "const": "rate",
+              "type": "string"
+            },
+            "len": {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "rate": {
+              "format": "double",
+              "type": "number"
+            },
+            "start": {
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "rate",
+            "start",
+            "len"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "One time per item, increasing.",
+          "properties": {
+            "kind": {
+              "const": "timestamps",
+              "type": "string"
+            },
+            "times": {
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "kind",
+            "times"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "TimeSource": {
+      "description": "Where an entity's times come from.",
+      "oneOf": [
+        {
+          "description": "Not in time (an image, an embedding).",
+          "properties": {
+            "from": {
+              "const": "none",
+              "type": "string"
+            }
+          },
+          "required": [
+            "from"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Stated here: a rate and a start, or timestamps.",
+          "properties": {
+            "from": {
+              "const": "index",
+              "type": "string"
+            },
+            "index": {
+              "$ref": "#/$defs/TimeIndex"
+            }
+          },
+          "required": [
+            "from",
+            "index"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A column of the entity's table.",
+          "properties": {
+            "column": {
+              "type": "string"
+            },
+            "from": {
+              "const": "column",
+              "type": "string"
+            }
+          },
+          "required": [
+            "from",
+            "column"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A frame-time table beside the data (a video's), relative to the manifest.",
+          "properties": {
+            "from": {
+              "const": "frame_table",
+              "type": "string"
+            },
+            "path": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "from",
+            "path"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "Timeline": {
+      "description": "A named axis that data is placed on.",
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/TimelineKind"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "kind"
+      ],
+      "type": "object"
+    },
+    "TimelineKind": {
+      "description": "What a timeline counts.",
+      "oneOf": [
+        {
+          "const": "seconds",
+          "description": "Seconds of a clock.",
+          "type": "string"
+        },
+        {
+          "const": "sequence",
+          "description": "Steps: frame numbers, trial numbers.",
+          "type": "string"
+        }
+      ]
+    },
+    "Type": {
+      "description": "A type's name: a shared type (`image`) or an app's (`dspk:sorting`).",
+      "pattern": "^([a-z0-9-]+:)?[a-z0-9-]+$",
+      "type": "string"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "A session's scene.",
+  "properties": {
+    "entities": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/EntityEntry"
+      },
+      "type": "array"
+    },
+    "name": {
+      "description": "What people call it.",
+      "type": "string"
+    },
+    "timelines": {
+      "default": [
+        {
+          "kind": "seconds",
+          "name": "time"
+        }
+      ],
+      "description": "Its timelines; the first is the reference (seconds, `time`).",
+      "items": {
+        "$ref": "#/$defs/Timeline"
+      },
+      "type": "array"
+    },
+    "version": {
+      "description": "The manifest format's version ([`SCENE_VERSION`]).",
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "version",
+    "name"
+  ],
+  "title": "Scene",
+  "type": "object"
+}

@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use kitchen_client::{Caller, Request, Runtime, RuntimeError};
 use kitchen_network::auth::{Authority, Peer};
-use kitchen_network::pair::{PairReply, PairToken, ServeInfo, WebHello, WebWelcome};
+use kitchen_network::pair::{PairKey, PairReply, PairToken, ServeInfo, WebHello, WebWelcome};
 use prost::Message;
 
 use crate::{HELLO_TIMEOUT, MAX_REQUEST, ServerError, ServerResult, frames};
@@ -367,7 +367,8 @@ pub(crate) fn welcome(state: &State, peer: &Peer) -> WebWelcome {
     }
 }
 
-/// Who the caller is: by its token, or by pairing now (it then gets a token). `None`: not let in.
+/// Who the caller is: by its certificate, by its token, or by pairing now (a page then gets a
+/// token, a computer a certificate). `None`: not let in.
 async fn identify(
     send: &mut wtransport::SendStream,
     recv: &mut wtransport::RecvStream,
@@ -392,6 +393,32 @@ async fn identify(
             let reply = state.authority.pairing_finish_token(pairing, &proof, &state.names);
             let peer = match &reply {
                 PairReply::Token { token, .. } => state.authority.authorize_token(token),
+                _ => None,
+            };
+            frames::send_json(send, &reply).await?;
+            Ok(peer)
+        }
+        WebHello::PairCertificate { pair } => {
+            let pairing = match state.authority.pairing_start(&pair) {
+                Ok((pairing, reply)) => {
+                    frames::send_json(send, &reply).await?;
+                    pairing
+                }
+                Err(refusal) => {
+                    frames::send_json(send, &refusal).await?;
+                    return Ok(None);
+                }
+            };
+            let key: PairKey = frames::next_json(recv).await?;
+            let reply = state.authority.pairing_finish(pairing, &key, &state.names);
+            // The session goes on as the client just enrolled: the certificate it was issued
+            let peer = match &reply {
+                PairReply::Paired { certificate_pem, .. } => {
+                    use rustls::pki_types::pem::PemObject as _;
+                    rustls::pki_types::CertificateDer::from_pem_slice(certificate_pem.as_bytes())
+                        .ok()
+                        .and_then(|der| state.authority.authorize(der.as_ref()))
+                }
                 _ => None,
             };
             frames::send_json(send, &reply).await?;

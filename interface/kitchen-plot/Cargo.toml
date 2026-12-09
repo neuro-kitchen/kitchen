@@ -1,0 +1,50 @@
+[package]
+name = "kitchen-plot"
+description = "Live plots for the neuro-kitchen apps: charts as data (layers in the data's own units, colours by meaning), drawn into an image off the UI thread with text axes over it; zoom, pan, lasso and selection that know each mark's row; statistics, xy, series and spatial charts; GPUI behind a feature"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository = "https://github.com/neuro-kitchen/kitchen"
+readme = "README.md"
+publish = true
+
+[lib]
+test = false
+
+[features]
+default = []
+# The chart view for GPUI apps (an image of the chart, text axes, wheel zoom, drag pan, lasso)
+gpui = ["dep:gpui-kit", "dep:kitchen-ui", "dep:image", "dep:smallvec"]
+# The plot catalog's JSON schema (an app's tools describe plots with it)
+schema = ["dep:schemars"]
+
+[dependencies]
+# Rows a mark points back to, the selection a lasso fills
+kitchen-scene.workspace = true
+# Densities, quantiles, bandwidths, the ECDF and bin counts (stats::describe, no GPU)
+kitchen-math.workspace = true
+# A chart's time binding (what part of time it shows)
+kitchen-time.workspace = true
+serde.workspace = true
+# Plot kinds by their names in files (catalog::PlotKind::name, parse)
+serde_json.workspace = true
+schemars = { workspace = true, optional = true }
+# A frame's pixels as the BGRA bytes GPUI uploads, without a copy
+bytemuck.workspace = true
+gpui-kit = { workspace = true, optional = true }
+kitchen-ui = { workspace = true, optional = true }
+image = { workspace = true, optional = true }
+smallvec = { workspace = true, optional = true }
+# The draw timing (std::time::Instant has no clock in a browser page)
+web-time.workspace = true
+
+[dev-dependencies]
+
+[[test]]
+name = "it"
+path = "tests/it/main.rs"
+
+[[example]]
+name = "curation_bar"

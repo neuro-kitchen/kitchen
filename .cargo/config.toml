@@ -1,3 +1,7 @@
 [alias]
 # `cargo xtask <command>`: kitchen's own tasks (xtask/)
 xtask = "run --quiet --package xtask --"
+vb = "xtask build"
+vt = "xtask test"
+vc = "xtask clippy"
+vr = "xtask run"

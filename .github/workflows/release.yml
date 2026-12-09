@@ -46,6 +46,8 @@ jobs:
       # Nothing is published with a known vulnerability, a yanked crate or a licence not allowed
       - uses: EmbarkStudios/cargo-deny-action@81891abc19297b21343b15ef67dc61e4aea74fda # v2.1.4
         with:
+          # The action's own Rust (1.85) cannot read these manifests (newer Cargo features)
+          rust-version: "1.100.1"
           command: check
 
   publish-crates:

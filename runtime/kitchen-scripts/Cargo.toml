@@ -13,6 +13,11 @@ readme = "README.md"
 [dependencies]
 # The contract: op descriptions
 kitchen-contract.workspace = true
+# The app's tables: handed to the SQL program as Parquet (languages/sql), results are tables.
+# No SQL engine here: DataFusion is kitchen-dataframe's own feature, for its table steps
+kitchen-dataframe.workspace = true
+# Each language's config.toml (the version kitchen-contract uses)
+toml = "1.2.3"
 # Script ops are the engine's Operations, run on its Domain's exchange files
 kitchen-engine.workspace = true
 kitchen-services.workspace = true

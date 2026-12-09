@@ -6,6 +6,92 @@ All notable changes to kitchen are written here. The format follows
 
 ## [Unreleased]
 
+## [0.0.16] - 2026-12-09
+
+### Added
+
+- **Dedicated table surface (`interface/kitchen-table`) and renamed `data/kitchen-dataframe`**:
+  `data/kitchen-table` is renamed to `data/kitchen-dataframe` (and gains `parse_filters`); the
+  interactive GPUI table moves out of `kitchen-ui` into `interface/kitchen-table` with modular
+  files (<350 lines each), `DataFrameRows`, row/cell color rules (`RowColorizer`), header context
+  menu, and async cached row thumbnails (`ThumbnailProvider`, `ThumbnailState`).
+- **Computers pair on the session** (`kitchen-network`, `kitchen-server`): `WebHello::PairCertificate`
+  and `Remote::pair_certificate`: SPAKE2 with the code, the computer's own key, a certificate the
+  authority signs, and the same session let in as the new client. No pairing port.
+- **Pairing links** (`kitchen-network::pair::PairLink`): one line with the address, the code and the
+  certificate's hash (`https://host:port/#pair=…&cert=…[&at=…]`); the code stays after `#`, never
+  sent to a server.
+- **Admin commands' core** (`kitchen-server::admin`): `show_secret` (a terminal or a new private file,
+  never a log), `ask_secret`, `computer_name`, `Running` (`serve.json`: where a running server is, for
+  a whole link; `keep`/`RunningGuard` and `remove` clean it up on shutdown) and `pairing_text`.
+- **Paired servers** (`kitchen-server::remotes`): kept per app in `~/.config/<app>/servers/`, pairing
+  by link, enrolled identity files, one shared session per address.
+- **Page sign-in** (`kitchen-web::sign_in`): the link's code (taken out of the address bar), the kept
+  token, then the app's form or `prompt()`.
+- **Page files** (`kitchen-web` `web/files.js`): picking files and folders, drops
+  (`kitchenFiles`); staged and loaded by the start page with `kitchen-transport.js`.
+- **Threads on every target** (`kitchen-threads`, from dsp-kitchen's view pool): rayon on a desktop or
+  a server, a pool of web workers in a page built with threads, one thread elsewhere; `run`, `join`,
+  `map`, `threads`.
+- **The start screen** (`kitchen-shell::home`): `Home`, `HomeAction`, `HomeList`, `HomeEntry`; one
+  start screen for every app.
+- **Code on the table** (`kitchen-editor::table_code`): `TableCode` and `TableCodeHost`: Python,
+  Rust and SQL steps on the rows shown, kept, opened again and exported as one script.
+- **The Code workspace**: folders in the scripts tree; a dock under the editor with Output and
+  Console; **+** makes a script, Save shows in the tab while there are unsaved edits; a new script
+  left as its template is not kept; the language servers page (Programs › Language servers),
+  inline completions, stubs, Console tables; SQL highlighting.
+- **The project's Python environment** (`kitchen-services::python_env`): attached to the project
+  (Settings › Python tools › This project), then its `.venv`, `$VIRTUAL_ENV`, then the one for every
+  project.
+- **The project folder** (`kitchen-services::project::ProjectLayout`): `project.json`, `.<app>/`,
+  `results/`, the same in every app.
+- **SQL steps** (`kitchen-dataframe`, feature `sql`): through DataFusion.
+- **Opening windows** (`kitchen-ui::window`): `open`, `open_then`, `ready` for gpui-kit 0.13's
+  windows that open on a later turn of the event loop.
+- **Live plots** (`kitchen-plot`), **time** (`kitchen-time`), **the scene** (`kitchen-scene`) and
+  **the scene store** (`kitchen-scene-store`); in `kitchen-views`, the time panel, plot and frame
+  views, one selection and blueprints. Densities, quantiles, bandwidths, ECDF and bin counts come
+  from kitchen-math.
+- **The Pipeline workspace**: Add output in the inspector; `PipelineHost::source_editor`.
+- **The frame** (`kitchen-shell`): Settings in groups with setting rows and Help links; the
+  Programs window; the menu row names the workspace and holds its controls.
+- **`kitchen-ui`**: `RangeInput` (the part of a recording to work on), `key_chip`.
+- **`kitchen-downloads`**: installed versions, offline verify and remove of a released program.
+- **The documentation site** (`docs/`, Starlight): Learn, Building an app, Views and plots,
+  Reference.
+
+- **Helpers for an engine page's background work** (`kitchen-web` `web/helpers.js`,
+  `helper-worker.js`): plain workers beside a single-thread engine (CubeCL in the browser cannot
+  run with threads); the engine hands units out (`helper_module`, `helper_next`, `helper_put`,
+  `helper_failed`), their number follows the page's answer times. The engine worker calls
+  `_initialize` once (inventory registrations on wasm).
+- **`kitchen_threads::install`**: rayon code runs on this target's pool (the browser's when there is
+  one), with no serial copy of it.
+- **The Console on a table as a view** (`kitchen-editor::ConsoleView::for_table`): one Console
+  `Session` per project (`kitchen-scripts`), shared by the Code view and every table's Console;
+  examples written for the table's columns, each ending with a plot (`ConsoleEvent::Plot`);
+  Convert to script; SQL cells.
+- **The plot catalogue** (`kitchen-plot::catalog`): 38 kinds by family and their inputs, and table
+  plots (`kitchen-plot::table`: resolve a mapping, draw).
+- **The Code workspace's editor**: scripts as tabs, split right/down, breadcrumbs, a go bar,
+  find/replace, code zoom, cells framed and run above/below, Problems by file, Open in editor.
+- **`kitchen-xtask`**: `cargo vb | vt | vc | vr`, the build runner every repository shares.
+
+### Changed
+
+- **An authority issues under its CA's own name** (`kitchen-network`): read from `ca.pem`, not from
+  the service this process set, so a CA made before `set_service` (or by another build) still
+  chains its clients' certificates.
+- **TLS configs require `set_service` in debug builds** (`kitchen-network`): building QUIC TLS
+  settings before `set_service` now triggers a debug assertion instead of silently negotiating the
+  default `"kitchen"` ALPN.
+- **gpui-kit 0.13**: windows open on a later turn of the event loop; apps and tests open them
+  through `kitchen-ui::window`.
+- **Pages are served with `Referrer-Policy: no-referrer`** (`kitchen-server`).
+- **A page's answers are decoded with the waiting slot's lock let go** (`kitchen-web`, from
+  dsp-kitchen); `tests/framed.test.mjs` checks a large answer never holds the page for 100 ms.
+
 ## [0.0.15] - 2026-12-03
 
 ### Changed

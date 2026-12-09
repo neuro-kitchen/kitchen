@@ -23,7 +23,7 @@ fn main() {
             window_min_size: Some(size(px(800.), px(500.))),
             ..Default::default()
         };
-        app::open(options, true, cx);
+        app::open(options, true, cx).detach();
         cx.activate(true);
     });
 }

@@ -172,6 +172,10 @@ pub fn install(
     let dest = install_dir(program, version).join(program_file_name(program));
     let url = format!("{}/{}", release_url(program, version), asset.file);
     crate::fetch(&url, &dest, &asset.sha256, asset.size, progress, None)?;
+    // The manifest is kept beside it, so [`verify`] checks it later without a network
+    let kept = install_dir(program, version).join(program.manifest_file);
+    let text = serde_json::to_string_pretty(&manifest).map_err(|e| e.to_string())?;
+    std::fs::write(&kept, text).map_err(|e| format!("{}: {e}", kept.display()))?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -180,6 +184,8 @@ pub fn install(
     }
     Ok(dest)
 }
+
+pub use crate::installed::{Installed, installed_versions, remove, verify};
 
 #[cfg(test)]
 mod tests {

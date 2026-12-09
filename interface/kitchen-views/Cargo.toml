@@ -1,6 +1,6 @@
 [package]
 name = "kitchen-views"
-description = "Views the neuro-kitchen apps share: the dock they live in, one clock they follow, clocks aligned by sync pulses, video with keypoints over it"
+description = "Views the neuro-kitchen apps share: the dock they live in, one clock and one selection they follow, the time panel (traces, rasters, spectrograms, events), charts bound to time, video and image stacks with keypoints, ROIs and masks, blueprints"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -18,11 +18,25 @@ default = []
 h264 = ["dep:mp4", "dep:openh264"]
 
 [dependencies]
+# The clock's ticks (std::time::Instant has no clock in a browser page)
+web-time.workspace = true
 gpui-kit.workspace = true
 kitchen-ui.workspace = true
+# Alignments and frame times (moved there; re-exported here as `sync` and `video::times`)
+kitchen-time.workspace = true
+# Charts (the plot view), the frame and palette lanes draw into
+kitchen-plot = { workspace = true, features = ["gpui"] }
+# Ids, the selection, envelopes
+kitchen-scene.workspace = true
 serde.workspace = true
+# Blueprints as JSON
+serde_json.workspace = true
 # Image-sequence frames
 image.workspace = true
 smallvec.workspace = true
 mp4 = { workspace = true, optional = true }
 openh264 = { workspace = true, optional = true }
+
+[[example]]
+name = "gallery"
+path = "examples/gallery/main.rs"

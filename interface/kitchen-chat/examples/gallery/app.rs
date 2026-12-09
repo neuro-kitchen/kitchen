@@ -6,7 +6,7 @@
 use std::path::PathBuf;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::{AnyWindowHandle, App, AppContext as _, Entity, WindowOptions};
+use gpui_kit::{AnyWindowHandle, App, AppContext as _, Entity, Task, WindowOptions};
 use kitchen_chat::workspace::{self, AgentWorkspace};
 use kitchen_chat::{AgentEvent, McpHost, Policy};
 use kitchen_shell::{ChangesPanel, CommandSpec, MenuItem, MenuSpec, Registry, Shell, ShellSpec, WorkspaceSpec};
@@ -104,9 +104,9 @@ pub fn open(
     socket: Option<PathBuf>,
     policy: Policy,
     cx: &mut App,
-) -> (AnyWindowHandle, Gallery) {
-    let mut parts = None;
-    let (window, shell) = gpui_kit::open_window(options, cx, |window, cx| {
+) -> Task<gpui_kit::Result<(AnyWindowHandle, Gallery)>> {
+    let listen = socket.clone();
+    let build = move |window: &mut gpui_kit::Window, cx: &mut App| {
         let dir = std::env::temp_dir().join(format!("kitchen-chat-gallery-{}", std::process::id()));
         let changes = project::panel(&dir, cx);
         let registry = Registry::new(commands(dir.clone(), &changes));
@@ -146,19 +146,23 @@ pub fn open(
         spec.meters = false;
         spec.settings = vec![workspace::settings_section(host.clone(), socket.clone())];
         let shell = cx.new(|cx| Shell::new(spec, window, cx));
-        parts = Some((host, agents, changes, registry, dir));
-        shell
-    })
-    .expect("failed to open the gallery window");
-    let (host, agents, changes, registry, project) = parts.expect("built");
-    registry.add(workspace::open_command(&shell, "agents"));
-    host.read(cx).refresh_tools();
-    let _ = registry.bind_keys(None, cx);
-    #[cfg(unix)]
-    if let Some(path) = socket
-        && let Err(e) = host.read(cx).listen(path)
-    {
-        eprintln!("MCP socket: {e}");
-    }
-    (window, Gallery { shell, host, agents, changes, registry, project })
+        (shell, (host, agents, changes, registry, dir))
+    };
+    kitchen_ui::window::open(
+        options,
+        cx,
+        build,
+        move |window, shell, (host, agents, changes, registry, project), cx| {
+            registry.add(workspace::open_command(&shell, "agents"));
+            host.read(cx).refresh_tools();
+            let _ = registry.bind_keys(None, cx);
+            #[cfg(unix)]
+            if let Some(path) = listen
+                && let Err(e) = host.read(cx).listen(path)
+            {
+                eprintln!("MCP socket: {e}");
+            }
+            (window, Gallery { shell, host, agents, changes, registry, project })
+        },
+    )
 }

@@ -1,0 +1,32 @@
+[package]
+name = "kitchen-scene"
+description = "The neuro-kitchen scene: what is shown and how it lines up in time. Entities with stable ids, their archetypes and components, the scene.json manifest, queries and the shared selection; plain data, no I/O"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository = "https://github.com/neuro-kitchen/kitchen"
+readme = "README.md"
+publish = true
+
+[lib]
+test = false
+
+[dependencies]
+kitchen-contract.workspace = true
+kitchen-time.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+schemars.workspace = true
+# Ids: UUIDv7 from the time and random bits
+getrandom.workspace = true
+web-time.workspace = true
+
+[target.'cfg(target_family = "wasm")'.dependencies]
+# In a page, random bits come from the browser (Crypto.getRandomValues)
+getrandom = { workspace = true, features = ["wasm_js"] }
+
+[[test]]
+name = "it"
+path = "tests/it/main.rs"
