@@ -14,8 +14,13 @@ use crate::error::{StoreError, StoreResult};
 /// The table in `path`, stored as `format`.
 pub(super) fn read(path: &Path, format: &str) -> StoreResult<Table> {
     match format {
-        "parquet" => kitchen_dataframe::parquet::read_parquet_file(path)
-            .map_err(|e| StoreError::Io(format!("{}: {e}", path.display()))),
+        // The bytes, then the table: the same on every target (the page's files arrive as bytes)
+        "parquet" => std::fs::read(path)
+            .map_err(|e| StoreError::Io(format!("{}: {e}", path.display())))
+            .and_then(|bytes| {
+                kitchen_dataframe::parquet::from_parquet(bytes)
+                    .map_err(|e| StoreError::Io(format!("{}: {e}", path.display())))
+            }),
         other => Err(StoreError::UnsupportedFormat(format!("{other} tables (Parquet is the standard's)"))),
     }
 }
