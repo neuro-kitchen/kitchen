@@ -11,6 +11,9 @@ publish.workspace = true
 readme = "README.md"
 
 [dependencies]
+# The plot an example's answer offers (ConsoleEvent::Plot): kitchen-plot's catalog, on every
+# target (no chart drawing here)
+kitchen-plot.workspace = true
 # ty's lookup interval (std::time::Instant has no clock in a browser page)
 web-time.workspace = true
 # Running scripts is the runtime's
@@ -32,8 +35,6 @@ async-channel.workspace = true
 # as Arrow files when code first uses them. Native only (the Console runs processes)
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 kitchen-dataframe = { workspace = true, features = ["mapped"] }
-# The plot an example step ends with: kitchen-plot's catalog (no chart drawing here)
-kitchen-plot.workspace = true
 # The plugins' outline queries (`outline.scm`) on gpui-kit's grammars (its version); no grammars
 # in a browser
 tree-sitter = "0.27"

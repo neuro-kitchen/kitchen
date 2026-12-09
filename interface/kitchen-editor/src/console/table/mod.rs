@@ -80,6 +80,17 @@ pub(super) struct TableMode {
 }
 
 impl TableMode {
+    /// The plot an example's answer offers, when it is `code`'s (its card is being added).
+    pub(super) fn take_plot_for(
+        &mut self,
+        code: &str,
+    ) -> Option<(kitchen_plot::catalog::PlotKind, kitchen_plot::table::Mapping)> {
+        if self.unplaced_plot.as_ref().is_some_and(|(c, _)| c == code) {
+            return self.unplaced_plot.take().map(|(_, p)| p);
+        }
+        None
+    }
+
     /// The variables a step runs on: the rows shown, read when the cell first asks (off the UI
     /// thread). None shown: why.
     pub(super) fn variables(&self, cx: &mut App) -> Result<Box<dyn Variables>, String> {

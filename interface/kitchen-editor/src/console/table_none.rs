@@ -14,6 +14,13 @@ impl TableMode {
     pub(super) fn variables(&self, _: &mut App) -> Result<Box<dyn Variables>, String> {
         match *self {}
     }
+
+    pub(super) fn take_plot_for(
+        &mut self,
+        _: &str,
+    ) -> Option<(kitchen_plot::catalog::PlotKind, kitchen_plot::table::Mapping)> {
+        match *self {}
+    }
 }
 
 pub(super) fn wrap(_: CodeLanguage, code: &str) -> String {
@@ -26,4 +33,6 @@ impl ConsoleView {
     pub(super) fn table_bar(&self, _: &mut Context<Self>) -> Option<Div> {
         None
     }
+
+    pub(super) fn table_reset(&mut self, _: &mut Context<Self>) {}
 }

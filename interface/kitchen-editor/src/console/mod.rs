@@ -296,9 +296,9 @@ impl ConsoleView {
         }
         // A table step's answer that came before its card: its plot, offered on the card
         if let Some(t) = self.table.as_mut()
-            && t.unplaced_plot.as_ref().is_some_and(|(code, _)| code == entry.code.trim())
+            && let Some(plot) = t.take_plot_for(entry.code.trim())
         {
-            entry.plot = t.unplaced_plot.take().map(|(_, p)| p);
+            entry.plot = Some(plot);
         }
         entry.n = self.next;
         self.next += 1;
