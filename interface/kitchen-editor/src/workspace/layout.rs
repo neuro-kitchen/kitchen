@@ -390,10 +390,9 @@ impl BasePanel for EditorPanel {
         "kitchen.code.editor"
     }
 
-    /// A tab closes unless it has unsaved edits or is the last one.
-    fn closable(&self, cx: &App) -> bool {
-        let w = self.ws.read(cx);
-        self.path.as_deref().is_some_and(|p| !w.tab_dirty(p)) && w.open.len() > 1
+    /// The tab draws its own ×: closable here would add the dock's "…" menu with Close.
+    fn closable(&self, _: &App) -> bool {
+        false
     }
 
     fn zoomable(&self, _: &App) -> bool {
@@ -425,9 +424,44 @@ impl Panel for EditorPanel {
             return panels::tab_title(IconName::FileCode, "Editor".to_string()).into_any_element();
         };
         let name = path.file_name().map_or_else(|| "Editor".into(), |n| n.to_string_lossy().into_owned());
-        let text = if w.tab_dirty(path) { format!("{name} ●") } else { name };
-        let title = panels::tab_title(IconName::FileCode, text);
-        title.into_any_element()
+        // × closes the tab (VS Code, Zed); an unsaved one shows ● there instead, and the last one
+        // has none
+        let (dirty, last) = (w.tab_dirty(path), w.open.len() < 2);
+        let id = SharedString::from(format!("code-tab-close-{name}"));
+        let end = if dirty {
+            div()
+                .id(id)
+                .size(px(16.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_color(color::text_muted())
+                .child("●")
+                .tooltip(|window, cx| {
+                    gpui_kit::component::tooltip::Tooltip::new("Unsaved: save it (Ctrl+S) to close").build(window, cx)
+                })
+                .into_any_element()
+        } else if last {
+            div().into_any_element()
+        } else {
+            let (ws, path) = (self.ws.downgrade(), path.clone());
+            Button::new(id)
+                .ghost()
+                .xsmall()
+                .icon(Icon::new(IconName::Close))
+                .tooltip("Close")
+                .on_click(move |_, window, cx| {
+                    cx.stop_propagation();
+                    let _ = ws.update(cx, |w, cx| w.close_tab(&path, window, cx));
+                })
+                .into_any_element()
+        };
+        h_flex()
+            .gap(px(2.))
+            .items_center()
+            .child(panels::tab_title(IconName::FileCode, name))
+            .child(end)
+            .into_any_element()
     }
 
     fn zoom_control(&self, _: &App) -> Option<PanelControl> {

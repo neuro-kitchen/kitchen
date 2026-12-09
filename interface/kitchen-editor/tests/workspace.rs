@@ -304,6 +304,12 @@ fn each_script_opens_in_its_own_tab_and_keeps_its_edits(cx: &mut TestAppContext)
     assert_eq!(tabs(cx), before + 2);
     select(at("broken", cx), cx);
     assert_eq!(tabs(cx), before + 2, "a script with a tab shows it");
+    // × closes a tab; the unsaved one has ● instead
+    cx.update_window(window, |_, window, cx| window.click("code-tab-close-explore.py", cx)).unwrap();
+    frame(cx, window);
+    frame(cx, window);
+    assert_eq!(tabs(cx), before + 1, "× closed it");
+    assert!(cx.update_window(window, |_, window, _| window.try_find("code-tab-close-spikes.rs").is_none()).unwrap());
     // Back on the edited tab: its edits and its unsaved state are as they were left
     select(at("spikes", cx), cx);
     let text = cx.update(|cx| ws.read(cx).editor().map(|e| e.read(cx).text(cx))).unwrap();
