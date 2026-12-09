@@ -22,7 +22,7 @@ mod text_view;
 
 pub use accent_picker::{AccentChanged, AccentPicker};
 pub use button::icon_button;
-pub use code_view::{CellMark, CellRun, CodeChanged, CodeLanguage, CodeView};
+pub use code_view::{CellMark, CellRun, CellRunKind, CodeChanged, CodeLanguage, CodeView};
 pub use diff_view::{DiffEvent, DiffMode, DiffView, HunkDecision};
 pub use empty::EmptyState;
 pub use key_chip::{key_chip, key_label};

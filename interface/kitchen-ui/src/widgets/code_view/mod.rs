@@ -23,7 +23,7 @@ use crate::theme::{self, color};
 
 mod cells;
 
-pub use cells::{CellMark, CellRun};
+pub use cells::{CellMark, CellRun, CellRunKind};
 
 /// The languages a [`CodeView`] highlights.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -398,6 +398,8 @@ impl Render for CodeView {
             .when_some(height, |e, h| e.h(h))
             .when(height.is_none(), |e| e.h_full());
         let id = cx.entity_id();
+        // Before the borrows below: the overlay's actions need the context
+        let overlay = if self.cells.marks.borrow().is_empty() { Vec::new() } else { self.cell_overlay(cx) };
         let list = self.errors.iter().enumerate().map(|(i, (line, message))| {
             let line = *line;
             h_flex()
@@ -443,7 +445,7 @@ impl Render for CodeView {
                             if e.button == gpui_kit::MouseButton::Left
                                 && let Some(line) = this.cell_at(e.position, cx)
                             {
-                                cx.emit(CellRun { line });
+                                cx.emit(CellRun { line, what: cells::CellRunKind::Cell });
                                 cx.stop_propagation();
                             }
                         }))
@@ -471,7 +473,7 @@ impl Render for CodeView {
                                 .absolute()
                                 .size_full(),
                         )
-                        .children(self.cell_overlay(cx))
+                        .children(overlay)
                     })
             })
             .when(has_errors, |d| {
