@@ -191,7 +191,9 @@ pub fn apply(cx: &mut App) {
         k.input = c.hover;
         k.ring = c.focus;
         k.caret = c.text;
-        k.selection = c.accent.opacity(0.45);
+        // Text selection is the selected rows' tint, not the accent (the accent is for marks; at
+        // 0.45 it painted bright blocks over code)
+        k.selection = c.selection;
         k.popover = c.raised;
         k.popover_foreground = c.text;
         k.sidebar = c.chrome;
