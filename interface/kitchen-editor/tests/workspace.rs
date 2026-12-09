@@ -31,6 +31,10 @@ struct Opened {
 
 /// The Code workspace in the shared frame, in a 1180 × 760 test window.
 fn open(cx: &mut TestAppContext) -> (AnyWindowHandle, Opened) {
+    // No language servers: what is installed on this machine must not change what the tests see
+    // (ty's and ruff's problems would replace a run's error marks)
+    use kitchen_services::python_tools::{self, PythonTools};
+    python_tools::set_current(PythonTools { ty_server: false, ruff_server: false, ..PythonTools::default() });
     let opening = cx.update(|cx| {
         gpui_kit::init(cx);
         theme::use_look(Look::new(Palette::LIME), cx);
