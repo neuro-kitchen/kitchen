@@ -1,0 +1,12 @@
+[package]
+name = "kitchen-xtask"
+version = "0.0.0"
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "The build runner every neuro-kitchen repository's xtask uses: `cargo vb | vt | vc | vr` with one profile and feature set, so kache reuses the same artifacts"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+toml = "1.2.3"
