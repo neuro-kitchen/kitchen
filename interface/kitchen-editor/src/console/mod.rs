@@ -78,7 +78,7 @@ pub struct ConsoleView {
     /// The Console's files (SQL results are written under `results/`).
     dir: PathBuf,
     /// SQL results, by name (`q1`…): later SQL cells name them.
-    results: Vec<(String, Arc<kitchen_dataframe::Table>)>,
+    results: Vec<(String, Arc<sql::Table>)>,
 }
 
 /// A run waiting its turn.
@@ -219,9 +219,7 @@ impl ConsoleView {
             (self.host.variables(cx), code.to_string(), self.results.clone(), name.clone());
         let task = cx.background_spawn(async move {
             let (table, preview, took) = sql::run(&text, &n, variables.as_ref(), &kept)?;
-            let bytes = kitchen_dataframe::ipc::to_ipc(&table).map_err(|e| e.to_string())?;
-            std::fs::create_dir_all(file.parent().unwrap_or(&file)).map_err(|e| e.to_string())?;
-            std::fs::write(&file, bytes).map_err(|e| format!("{}: {e}", file.display()))?;
+            sql::write(&table, &file)?;
             Ok::<_, String>((table, preview, took, file))
         });
         let code = code.trim_end().to_string();

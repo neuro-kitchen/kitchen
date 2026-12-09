@@ -89,7 +89,8 @@ impl CodeWorkspace {
                 let (tell, told) = async_channel::unbounded::<()>();
                 let waits = std::thread::Builder::new().name(format!("{name}-problems")).spawn(move || {
                     while published.recv().is_ok() {
-                        if tell.send_blocking(()).is_err() {
+                        // Unbounded: never full, so only a closed channel fails (and wasm has no send_blocking)
+                        if tell.try_send(()).is_err() {
                             break;
                         }
                     }

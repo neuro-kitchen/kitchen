@@ -1,13 +1,25 @@
 //! SQL cells: DataFusion over the app's tables, each there by its name (`SELECT … FROM cells`),
 //! and over the earlier results (`q1`, `q2`…). A table is read from the column files the app
 //! writes for Python and Rust (only the tables the query names), so every app's tables work.
-//! Feature `sql`; without it a SQL cell says so.
+//! Feature `sql`, native builds only; elsewhere a SQL cell says so.
 
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+#[cfg(not(target_arch = "wasm32"))]
+use std::time::Instant;
 
-use kitchen_dataframe::{ColumnData, Table};
-use kitchen_scripts::{ColumnFile, Variables};
+#[cfg(not(target_arch = "wasm32"))]
+use kitchen_dataframe::ColumnData;
+/// A result kept for later cells.
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) use kitchen_dataframe::Table;
+#[cfg(not(target_arch = "wasm32"))]
+use kitchen_scripts::ColumnFile;
+use kitchen_scripts::Variables;
+
+/// A page keeps no results: SQL cells run in the desktop app.
+#[cfg(target_arch = "wasm32")]
+pub(super) struct Table;
 
 /// Rows of a result shown before "N more rows".
 pub(super) const SHOWN_ROWS: usize = 10;
@@ -25,6 +37,7 @@ pub struct Preview {
     pub total: usize,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 impl Preview {
     fn of(name: &str, table: &Table) -> Self {
         let columns = table.names();
@@ -38,8 +51,34 @@ impl Preview {
 }
 
 /// Whether this build runs SQL cells.
-pub(super) const HAS_SQL: bool = cfg!(feature = "sql");
+pub(super) const HAS_SQL: bool = cfg!(all(feature = "sql", not(target_arch = "wasm32")));
 
+/// A page has no SQL cells.
+#[cfg(target_arch = "wasm32")]
+pub(super) fn run(
+    _: &str,
+    _: &str,
+    _: &dyn Variables,
+    _: &[(String, Arc<Table>)],
+) -> Result<(Arc<Table>, Preview, Duration), String> {
+    Err("SQL cells run in the desktop app".into())
+}
+
+/// A page writes no files.
+#[cfg(target_arch = "wasm32")]
+pub(super) fn write(_: &Table, _: &std::path::Path) -> Result<(), String> {
+    Err("SQL cells run in the desktop app".into())
+}
+
+/// Writes `table` to `file` as Arrow IPC (the file handed to the app).
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) fn write(table: &Table, file: &std::path::Path) -> Result<(), String> {
+    let bytes = kitchen_dataframe::ipc::to_ipc(table).map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(file.parent().unwrap_or(file)).map_err(|e| e.to_string())?;
+    std::fs::write(file, bytes).map_err(|e| format!("{}: {e}", file.display()))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 /// Runs `code` over the tables it names in `variables` and the `kept` results; the result is
 /// `name`. Off the UI thread: it reads the column files.
 pub(super) fn run(
@@ -72,10 +111,12 @@ pub(super) fn run(
 }
 
 /// The words of `code` that could name a table.
+#[cfg(not(target_arch = "wasm32"))]
 fn words(code: &str) -> Vec<String> {
     code.split(|c: char| !(c.is_alphanumeric() || c == '_')).filter(|w| !w.is_empty()).map(str::to_string).collect()
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 /// A column from its file: little-endian `f64` (NaN: missing), or UTF-8 with `i64` offsets.
 fn read_column(f: &ColumnFile, numeric: bool) -> Result<ColumnData, String> {
     let bytes = std::fs::read(&f.file).map_err(|e| format!("{}: {e}", f.file.display()))?;
