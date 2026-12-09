@@ -79,7 +79,9 @@ impl RangeInput {
     pub fn new(default_length: Option<f64>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let start = cx.new(|cx| InputState::new(window, cx).default_value("0"));
         let length = cx.new(|cx| {
-            InputState::new(window, cx).placeholder("to the end").default_value(default_length.map(trim).unwrap_or_default())
+            InputState::new(window, cx)
+                .placeholder("to the end")
+                .default_value(default_length.map(trim).unwrap_or_default())
         });
         let changed = |this: &mut Self, _: Entity<InputState>, e: &InputEvent, cx: &mut Context<Self>| {
             if matches!(e, InputEvent::Change) {
@@ -224,7 +226,12 @@ impl Render for RangeInput {
                 })
         };
         let whole = button("range-whole", "Whole", RangePreset::Whole, None);
-        let visible = button("range-visible", "Visible", RangePreset::Visible, self.window.is_none().then_some("Nothing is shown yet"));
+        let visible = button(
+            "range-visible",
+            "Visible",
+            RangePreset::Visible,
+            self.window.is_none().then_some("Nothing is shown yet"),
+        );
         let at = match self.preset {
             Some(RangePreset::Epoch(i)) => Some(i),
             _ => None,
@@ -262,7 +269,9 @@ impl Render for RangeInput {
                     .children(swatch.map(|c| div().flex_none().size(px(8.)).rounded(px(2.)).bg(c)))
                     .child(div().flex_1().min_w_0().child(epochs)),
             )
-            .child(h_flex().gap(px(theme::SM)).child(field("Start", &self.start)).child(field("Duration", &self.length)))
+            .child(
+                h_flex().gap(px(theme::SM)).child(field("Start", &self.start)).child(field("Duration", &self.length)),
+            )
     }
 }
 

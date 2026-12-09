@@ -35,9 +35,11 @@ fn each_language_has_its_comment_and_bare_marks_count() {
 fn a_plain_script_has_no_cells_and_lookalikes_are_not_marks() {
     assert!(parse("# kitchen: command = Count\nprint(1)\n", CodeLanguage::Python).is_empty());
     assert!(parse("x = 1 # %% not at the start\n#%%%\n", CodeLanguage::Python).is_empty());
-    assert!(parse("# %%python is a title, not a language\n", CodeLanguage::Python)
-        .first()
-        .is_none_or(|c| c.language == CodeLanguage::Python));
+    assert!(
+        parse("# %%python is a title, not a language\n", CodeLanguage::Python)
+            .first()
+            .is_none_or(|c| c.language == CodeLanguage::Python)
+    );
 }
 
 #[test]

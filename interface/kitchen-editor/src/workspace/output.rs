@@ -78,7 +78,14 @@ impl CodeWorkspace {
                         }
                     }))
                     .child(Icon::new(IconName::TriangleAlert).xsmall().text_color(color::danger()))
-                    .child(div().flex_none().text_xs().font_family(theme::fonts::MONO).text_color(color::text_muted()).child(format!("{}", line + 1)))
+                    .child(
+                        div()
+                            .flex_none()
+                            .text_xs()
+                            .font_family(theme::fonts::MONO)
+                            .text_color(color::text_muted())
+                            .child(format!("{}", line + 1)),
+                    )
                     .child(div().flex_1().min_w_0().truncate().text_xs().text_color(color::text()).child(text))
             }))
     }

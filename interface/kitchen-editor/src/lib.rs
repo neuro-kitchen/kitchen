@@ -60,8 +60,8 @@ pub use external::ExternalEditor;
 pub use header::{Port, ScriptMeta};
 /// What a Console host speaks.
 pub use kitchen_scripts::{ColumnFile, Sent, Variable, Variables};
-pub use run::{AsyncRunner, RunOutput, Runner, default_runner, script_errors};
 pub use panels::{PinnedPanel, VariablesView};
+pub use run::{AsyncRunner, RunOutput, Runner, default_runner, script_errors};
 pub use script::Script;
 pub use store::{FileStore, MemoryStore, ScriptStore};
 #[cfg(not(target_arch = "wasm32"))]

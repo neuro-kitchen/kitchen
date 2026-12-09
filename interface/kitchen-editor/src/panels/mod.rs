@@ -7,15 +7,15 @@
 use gpui_kit::base::dock::{Panel as BasePanel, PanelEvent};
 use std::sync::Arc;
 
+use gpui_kit::assets::IconName;
 use gpui_kit::base::dock::{DockLayout, PanelView};
 use gpui_kit::component::dock::{Panel, PanelControl};
-use kitchen_ui::theme::color;
-use gpui_kit::assets::IconName;
 use gpui_kit::component::{Icon, Sizable as _, h_flex};
 use gpui_kit::{
     AnyView, App, AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable, IntoElement,
     ParentElement as _, Render, SharedString, Styled as _, Window, div, px,
 };
+use kitchen_ui::theme::color;
 
 pub mod variables;
 
@@ -32,7 +32,13 @@ pub struct PinnedPanel {
 
 impl PinnedPanel {
     /// `view` as the tab `title`; `name` keeps it in a saved layout (`kitchen.console`).
-    pub fn new(name: &'static str, icon: IconName, title: &str, view: impl Into<AnyView>, cx: &mut App) -> Entity<Self> {
+    pub fn new(
+        name: &'static str,
+        icon: IconName,
+        title: &str,
+        view: impl Into<AnyView>,
+        cx: &mut App,
+    ) -> Entity<Self> {
         let (title, view) = (SharedString::from(title.to_string()), view.into());
         cx.new(|cx| Self { name, icon, title, view, focus: cx.focus_handle() })
     }

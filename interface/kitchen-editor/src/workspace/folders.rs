@@ -171,11 +171,11 @@ impl CodeWorkspace {
         }
         let me2 = me.clone();
         let d = dir.clone();
-        m.separator()
-            .item(item("Rename", NameEdit::Rename(dir)))
-            .item(PopupMenuItem::new("Remove (when empty)").on_click(move |_, _, cx| {
+        m.separator().item(item("Rename", NameEdit::Rename(dir))).item(
+            PopupMenuItem::new("Remove (when empty)").on_click(move |_, _, cx| {
                 let _ = me2.update(cx, |w, cx| w.remove_folder(&d, cx));
-            }))
+            }),
+        )
     }
 
     /// The right-click menu of a script row.

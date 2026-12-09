@@ -15,8 +15,8 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, AppContext as _, Context, EventEmitter, InteractiveElement as _, IntoElement, ParentElement as _, Render, ScrollHandle,
-    StatefulInteractiveElement as _, Styled as _, Window, div, px,
+    App, AppContext as _, Context, EventEmitter, InteractiveElement as _, IntoElement, ParentElement as _, Render,
+    ScrollHandle, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 use kitchen_contract::Language;
 use kitchen_scripts::{CellOutput, Console, Made, Sent, Stop, Variables};
@@ -76,7 +76,13 @@ impl EventEmitter<ConsoleEvent> for ConsoleView {}
 
 impl ConsoleView {
     /// A Console for the project in `folder`, its files in `dir`.
-    pub fn new(host: Rc<dyn ConsoleHost>, folder: PathBuf, dir: PathBuf, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        host: Rc<dyn ConsoleHost>,
+        folder: PathBuf,
+        dir: PathBuf,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let console = Console::new(&folder, &dir);
         let stops = console.stops();
         let input = input::Input::new(window, cx);
@@ -122,7 +128,14 @@ impl ConsoleView {
 
     /// Runs `code` in `language` off the UI thread: a cell (`title` its mark's), a line, or what
     /// was typed; its output joins the others.
-    pub fn run_code(&mut self, code: &str, language: CodeLanguage, title: Option<String>, source: Source, cx: &mut Context<Self>) {
+    pub fn run_code(
+        &mut self,
+        code: &str,
+        language: CodeLanguage,
+        title: Option<String>,
+        source: Source,
+        cx: &mut Context<Self>,
+    ) {
         if self.running || code.trim().is_empty() {
             return;
         }
@@ -206,7 +219,9 @@ impl ConsoleView {
     fn bar(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let tables: Vec<String> = self.host.variables(cx).list().into_iter().map(|v| v.name).collect();
         let all_folded = !self.entries.is_empty() && self.entries.iter().all(|e| e.folded);
-        let button = |id: &'static str, label: &'static str, tip: &'static str| Button::new(id).ghost().xsmall().label(label).tooltip(tip);
+        let button = |id: &'static str, label: &'static str, tip: &'static str| {
+            Button::new(id).ghost().xsmall().label(label).tooltip(tip)
+        };
         h_flex()
             .flex_none()
             .h(px(28.))
@@ -215,11 +230,9 @@ impl ConsoleView {
             .items_center()
             .border_b_1()
             .border_color(color::border())
-            .child(div().flex_1().min_w_0().truncate().text_xs().text_color(color::text_muted()).child(if tables.is_empty() {
-                "No tables open".to_string()
-            } else {
-                format!("Tables: {}", tables.join(", "))
-            }))
+            .child(div().flex_1().min_w_0().truncate().text_xs().text_color(color::text_muted()).child(
+                if tables.is_empty() { "No tables open".to_string() } else { format!("Tables: {}", tables.join(", ")) },
+            ))
             .when(self.running, |d| {
                 d.child(button("console-stop", "Stop", "Stop the run").on_click(cx.listener(|me, _, _, _| {
                     for s in &me.stops {
@@ -227,12 +240,17 @@ impl ConsoleView {
                     }
                 })))
             })
-            .child(button("console-fold-all", if all_folded { "Show all" } else { "Fold all" }, "Fold or show every output").on_click(
-                cx.listener(move |me, _, _, cx| {
+            .child(
+                button(
+                    "console-fold-all",
+                    if all_folded { "Show all" } else { "Fold all" },
+                    "Fold or show every output",
+                )
+                .on_click(cx.listener(move |me, _, _, cx| {
                     me.entries.iter_mut().for_each(|e| e.folded = !all_folded);
                     cx.notify();
-                }),
-            ))
+                })),
+            )
             .child(
                 button("console-restart", "Restart", "Stop, and forget what Python holds (Rust cells keep nothing)")
                     .on_click(cx.listener(|me, _, _, cx| me.restart(cx))),
@@ -257,9 +275,12 @@ impl Render for ConsoleView {
             .p(px(theme::SM))
             .gap(px(theme::SM))
             .when(self.entries.is_empty(), |d| {
-                d.child(div().text_xs().text_color(color::text_muted()).child(
-                    "Outputs show here, one per run: type below, or run a script's cells.",
-                ))
+                d.child(
+                    div()
+                        .text_xs()
+                        .text_color(color::text_muted())
+                        .child("Outputs show here, one per run: type below, or run a script's cells."),
+                )
             })
             .children((0..self.entries.len()).map(|i| self.entry_view(i, cx)).collect::<Vec<_>>());
         v_flex()

@@ -55,7 +55,8 @@ impl CodeWorkspace {
         let text = self.store.read(&s.path).unwrap_or_default();
         let language = s.language;
         let problems = s.meta.problems.clone();
-        let editor = cx.new(|cx| CodeView::new(language, text.clone(), window, cx).editable(true).borderless().errors(problems));
+        let editor =
+            cx.new(|cx| CodeView::new(language, text.clone(), window, cx).editable(true).borderless().errors(problems));
         let sub = cx.subscribe(&editor, |this, _, e: &CodeChanged, cx| {
             if this.shown_formatted.as_deref() == Some(e.0.as_str()) {
                 this.shown_formatted = None;

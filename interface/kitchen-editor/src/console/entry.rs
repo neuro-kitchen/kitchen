@@ -4,9 +4,9 @@
 
 use std::path::PathBuf;
 
+use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{Icon, Sizable as _, h_flex, v_flex};
-use gpui_kit::assets::IconName;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Context, Div, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
@@ -74,7 +74,14 @@ pub(super) struct Entry {
 }
 
 impl Entry {
-    pub(super) fn new(n: usize, language: CodeLanguage, code: &str, title: Option<String>, source: Source, out: &CellOutput) -> Self {
+    pub(super) fn new(
+        n: usize,
+        language: CodeLanguage,
+        code: &str,
+        title: Option<String>,
+        source: Source,
+        out: &CellOutput,
+    ) -> Self {
         let title = title.filter(|t| !t.is_empty()).unwrap_or_else(|| first_line(code));
         let error = out.error.as_deref().unwrap_or_default();
         Self {
@@ -135,7 +142,8 @@ impl ConsoleView {
     pub(super) fn entry_view(&self, i: usize, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let e = &self.entries[i];
         let hot = self.hot == Some(i);
-        let mono = |l: &str, c: gpui_kit::Hsla| div().text_xs().font_family(fonts::MONO).text_color(c).child(l.to_string());
+        let mono =
+            |l: &str, c: gpui_kit::Hsla| div().text_xs().font_family(fonts::MONO).text_color(c).child(l.to_string());
         let lines: Vec<&str> = e.text.lines().chain(e.error.lines()).collect();
         let (n_text, more) = (e.text.lines().count(), lines.len().saturating_sub(SHOWN));
         let shown = if e.expanded { lines.len() } else { lines.len().min(SHOWN) };
@@ -145,7 +153,14 @@ impl ConsoleView {
             .py(px(3.))
             .items_center()
             .bg(color::panel())
-            .child(div().flex_none().w(px(28.)).text_xs().text_color(if e.ok { color::text_muted() } else { color::danger() }).child(format!("[{}]", e.n)))
+            .child(
+                div()
+                    .flex_none()
+                    .w(px(28.))
+                    .text_xs()
+                    .text_color(if e.ok { color::text_muted() } else { color::danger() })
+                    .child(format!("[{}]", e.n)),
+            )
             .child(language_chip(e.language))
             .child(
                 div()
@@ -177,9 +192,12 @@ impl ConsoleView {
             v_flex()
                 .px(px(theme::SM))
                 .py(px(3.))
-                .children(lines[..shown].iter().enumerate().map(|(k, l)| {
-                    mono(l, if k < n_text { color::text() } else { color::danger() })
-                }))
+                .children(
+                    lines[..shown]
+                        .iter()
+                        .enumerate()
+                        .map(|(k, l)| mono(l, if k < n_text { color::text() } else { color::danger() })),
+                )
                 .when(more > 0 && !e.expanded, |d| {
                     d.child(
                         Button::new(SharedString::from(format!("console-more-{i}")))

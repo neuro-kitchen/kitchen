@@ -39,7 +39,18 @@ pub fn setting_group(title: Option<&str>, rows: impl IntoIterator<Item = Div>) -
         .border_1()
         .border_color(color::border())
         .when_some(title, |d, t| {
-            d.child(div().px(px(theme::LG)).pt(px(theme::MD)).text_sm().font_weight(gpui_kit::FontWeight::SEMIBOLD).child(t.to_string()))
+            d.child(
+                div()
+                    .px(px(theme::LG))
+                    .pt(px(theme::MD))
+                    .text_sm()
+                    .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                    .child(t.to_string()),
+            )
         })
-        .children(rows.into_iter().enumerate().map(|(i, r)| r.when(i < last, |r| r.border_b_1().border_color(color::border()))))
+        .children(
+            rows.into_iter()
+                .enumerate()
+                .map(|(i, r)| r.when(i < last, |r| r.border_b_1().border_color(color::border()))),
+        )
 }

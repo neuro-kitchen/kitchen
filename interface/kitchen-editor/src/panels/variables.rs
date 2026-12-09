@@ -88,7 +88,13 @@ impl Render for VariablesView {
             .bg(color::canvas())
             .child(head)
             .when(rows.is_empty(), |d| {
-                d.child(div().p(px(theme::SM)).text_xs().text_color(color::text_muted()).child("Open a table to use it here."))
+                d.child(
+                    div()
+                        .p(px(theme::SM))
+                        .text_xs()
+                        .text_color(color::text_muted())
+                        .child("Open a table to use it here."),
+                )
             })
             .children(rows.into_iter().map(|r| {
                 let (host, name) = (host.clone(), r.name.clone());
@@ -108,8 +114,19 @@ impl Render for VariablesView {
                             .flex_1()
                             .min_w_0()
                             .gap(px(theme::XS))
-                            .child(Icon::new(if r.table { IconName::Table } else { IconName::Dash }).xsmall().text_color(color::text_muted()))
-                            .child(div().truncate().text_xs().font_family(fonts::MONO).text_color(color::text()).child(r.name)),
+                            .child(
+                                Icon::new(if r.table { IconName::Table } else { IconName::Dash })
+                                    .xsmall()
+                                    .text_color(color::text_muted()),
+                            )
+                            .child(
+                                div()
+                                    .truncate()
+                                    .text_xs()
+                                    .font_family(fonts::MONO)
+                                    .text_color(color::text())
+                                    .child(r.name),
+                            ),
                     )
                     .child(cell(90., r.ty, color::text()))
                     .child(cell(90., r.size, color::text()))

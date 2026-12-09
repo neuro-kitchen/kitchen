@@ -124,9 +124,18 @@ fn body(state: &Rc<RefCell<State>>, python: &dyn Fn(&mut App) -> AnyElement, cx:
                         .text_sm()
                         .child(div().w(px(70.)).flex_none().child(*lang))
                         .child(div().w(px(110.)).flex_none().font_family(fonts::MONO).child(tool.name))
-                        .child(div().w(px(130.)).flex_none().truncate().text_xs().child(h.version.clone().unwrap_or_else(|| "—".into())))
+                        .child(
+                            div()
+                                .w(px(130.))
+                                .flex_none()
+                                .truncate()
+                                .text_xs()
+                                .child(h.version.clone().unwrap_or_else(|| "—".into())),
+                        )
                         .child(div().w(px(200.)).flex_none().truncate().text_xs().text_color(tone).child(h.summary()))
-                        .child(div().flex_1().min_w_0().truncate().text_xs().text_color(color::text_muted()).child(where_))
+                        .child(
+                            div().flex_1().min_w_0().truncate().text_xs().text_color(color::text_muted()).child(where_),
+                        )
                         .children(action),
                 );
             }

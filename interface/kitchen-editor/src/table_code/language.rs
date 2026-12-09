@@ -82,7 +82,9 @@ impl TableLanguage {
             TableLanguage::Rust => {
                 "// `df` is the rows shown: df.number(\"col\")?, df.text(\"col\")?, df.filter(|row| …), df.with(\"name\", values).\nlet keep: Vec<bool> = df.number(df.columns[0].0.as_str())?.iter().map(|x| !x.is_nan()).collect();\ndf = df.filter(|row| keep[row]);\n"
             }
-            TableLanguage::Sql => "-- The rows shown are the table `t`; the answer becomes the table shown.\nSELECT *\nFROM t\nLIMIT 100\n",
+            TableLanguage::Sql => {
+                "-- The rows shown are the table `t`; the answer becomes the table shown.\nSELECT *\nFROM t\nLIMIT 100\n"
+            }
         }
     }
 
@@ -117,7 +119,8 @@ pub fn wrapped(language: TableLanguage, code: &str) -> String {
 /// comments, to run separately. `from` names where they were written (`lucem's Analyze`).
 pub fn export(from: &str, language: TableLanguage, steps: &[(TableLanguage, String)]) -> String {
     let c = language.comment();
-    let mut out = format!("{c} Table steps exported from {from} ({}); each runs on the one before.\n", language.title());
+    let mut out =
+        format!("{c} Table steps exported from {from} ({}); each runs on the one before.\n", language.title());
     for (i, (l, code)) in steps.iter().enumerate() {
         out.push_str(&format!("\n{c} Step {}\n", i + 1));
         if *l != language {
@@ -140,11 +143,17 @@ mod tests {
 
     #[test]
     fn steps_of_other_languages_are_kept_as_comments() {
-        let steps = [(TableLanguage::Sql, "SELECT * FROM t".to_string()), (TableLanguage::Python, "df = df.head(3)".to_string())];
+        let steps = [
+            (TableLanguage::Sql, "SELECT * FROM t".to_string()),
+            (TableLanguage::Python, "df = df.head(3)".to_string()),
+        ];
         let out = export("an app", TableLanguage::Sql, &steps);
         assert!(out.contains("-- Step 1\nSELECT * FROM t;"), "{out}");
         assert!(out.contains("-- Python step, run separately:\n-- df = df.head(3)"), "{out}");
-        assert_eq!([TableLanguage::Python, TableLanguage::Rust, TableLanguage::Sql].map(TableLanguage::extension), ["py", "rs", "sql"]);
+        assert_eq!(
+            [TableLanguage::Python, TableLanguage::Rust, TableLanguage::Sql].map(TableLanguage::extension),
+            ["py", "rs", "sql"]
+        );
     }
 
     #[test]
