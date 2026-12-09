@@ -523,7 +523,7 @@ impl Panel for PartPanel {
         let w = self.ws.read(cx);
         let text = match self.part {
             Part::Output if w.running.is_some() => "Output · running".to_string(),
-            Part::Problems => match w.problems(cx).len() {
+            Part::Problems => match w.all_problems(cx).iter().map(|g| g.2.len()).sum::<usize>() {
                 0 => "Problems".into(),
                 n => format!("Problems {n}"),
             },

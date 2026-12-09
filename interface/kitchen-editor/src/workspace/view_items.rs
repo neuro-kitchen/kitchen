@@ -176,7 +176,7 @@ impl CodeWorkspace {
                 .on_click(move |_, window, cx| {
                     let _ = me2.update(cx, |w, cx| w.toggle_bottom(window, cx));
                 });
-            let problems = w.problems(cx).len();
+            let problems: usize = w.all_problems(cx).iter().map(|g| g.2.len()).sum();
             let part = |part: Part, label: Option<String>| {
                 let me = me.clone();
                 let id = SharedString::from(format!("code-status-{}", part.name().to_lowercase()));

@@ -351,3 +351,34 @@ fn line_commands_edit_the_script_and_the_go_bar_jumps(cx: &mut TestAppContext) {
     frame(cx, window);
     assert!(!cx.update(|cx| ws.read(cx).go_bar_open()), "a pick closes it");
 }
+
+#[gpui_kit::test]
+fn problems_are_grouped_by_file_and_a_click_opens_it(cx: &mut TestAppContext) {
+    let (window, g) = open(cx);
+    cx.update(|cx| g.shell.update(cx, |s, cx| assert!(s.set_workspace("code", cx))));
+    frame(cx, window);
+    let ws = g.code.clone();
+    let select = |name: &str, cx: &mut TestAppContext| {
+        let i = cx.update(|cx| ws.read(cx).scripts().iter().position(|s| s.name() == name)).unwrap();
+        cx.update_window(window, |_, window, cx| ws.update(cx, |w, cx| w.select(i, window, cx))).unwrap();
+        frame(cx, window);
+    };
+    // broken gets an edit (its tab is kept) and a problem, then another script opens
+    select("broken", cx);
+    let editor = cx.update(|cx| ws.read(cx).editor()).unwrap();
+    cx.update_window(window, |_, _, cx| {
+        editor.update(cx, |e, cx| cx.emit(kitchen_ui::widgets::CodeChanged(e.text(cx))))
+    })
+    .unwrap();
+    frame(cx, window);
+    cx.update(|cx| editor.update(cx, |e, cx| e.set_errors(vec![(4, "division by zero".into())], cx)));
+    frame(cx, window);
+    select("explore", cx);
+    assert_eq!(cx.update(|cx| ws.read(cx).problem_counts(cx)), vec![("broken".to_string(), 1)]);
+    let broken = cx.update(|cx| ws.read(cx).scripts().iter().find(|s| s.name() == "broken").unwrap().path.clone());
+    cx.update_window(window, |_, window, cx| ws.update(cx, |w, cx| w.open_problem(&broken, 4, window, cx))).unwrap();
+    frame(cx, window);
+    let now = cx.update(|cx| ws.read(cx).selected().map(|s| s.name().to_string()));
+    assert_eq!(now.as_deref(), Some("broken"), "a click opens the file");
+    assert_eq!(cx.update(|cx| ws.read(cx).editor().unwrap().read(cx).cursor_line(cx)), 3, "at the line");
+}
