@@ -4,7 +4,8 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::component::highlighter::{Diagnostic, DiagnosticSeverity};
 use gpui_kit::component::input::{
-    Editor, EditorState, GutterDecoration, GutterDecorationCollection, InputEvent, Position,
+    Editor, EditorMode, EditorState, Enter, GutterDecoration, GutterDecorationCollection, IndentInline, InputEvent,
+    InputModeKind as _, Position,
 };
 use gpui_kit::component::{ActiveTheme as _, Icon, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -340,7 +341,29 @@ impl Render for CodeView {
             .w_full()
             .when(height.is_none(), |d| d.h_full())
             .gap(px(theme::XS))
-            .child(div().w_full().min_h_0().when(height.is_none(), |d| d.flex_1()).child(editor))
+            .child({
+                // Tab takes the completion the menu shows (as Enter does); with no menu, it indents
+                let state = self.editor.clone();
+                div()
+                    .w_full()
+                    .min_h_0()
+                    .when(height.is_none(), |d| d.flex_1())
+                    .capture_action(move |_: &IndentInline, window, cx| {
+                        let taken = state.update(cx, |s, cx| {
+                            EditorMode::is_context_menu_open(s, cx)
+                                && EditorMode::handle_context_menu_action(
+                                    s,
+                                    Box::new(Enter { secondary: false, shift: false }),
+                                    window,
+                                    cx,
+                                )
+                        });
+                        if taken {
+                            cx.stop_propagation();
+                        }
+                    })
+                    .child(editor)
+            })
             .when(has_errors, |d| {
                 d.child(
                     v_flex()
