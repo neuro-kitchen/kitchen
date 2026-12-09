@@ -99,6 +99,7 @@ impl Console {
                         error: a.error,
                         made: Some(a.vars),
                         sent: a.sent,
+                        answer: None,
                     });
                 }
             }

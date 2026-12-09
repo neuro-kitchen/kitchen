@@ -10,16 +10,11 @@ repository = "https://github.com/neuro-kitchen/kitchen"
 publish.workspace = true
 readme = "README.md"
 
-[features]
-default = []
-# SQL (languages/sql) by DataFusion through kitchen-dataframe. Off by default (a small binary is a
-# rule); an app turns it on for its computer build. Native only: a page says SQL runs on the desktop
-sql = ["kitchen-dataframe/sql"]
-
 [dependencies]
 # The contract: op descriptions
 kitchen-contract.workspace = true
-# The app's tables: SQL queries them (languages/sql), results are tables
+# The app's tables: handed to the SQL program as Parquet (languages/sql), results are tables.
+# No SQL engine here: DataFusion is kitchen-dataframe's own feature, for its table steps
 kitchen-dataframe.workspace = true
 # Each language's config.toml (the version kitchen-contract uses)
 toml = "1.2.3"

@@ -24,13 +24,15 @@ pub mod languages;
 pub mod probe;
 pub mod review;
 pub mod run;
+pub mod session;
 pub mod worker;
 
 use std::path::{Path, PathBuf};
 
 use sha2::{Digest, Sha256};
 
-pub use console::{CellOutput, ColumnFile, Console, Made, Sent, Stop, Variable, Variables};
+pub use console::{Answer, CellOutput, ColumnFile, Console, Made, Sent, Stop, Variable, Variables};
+pub use session::Session;
 pub use interface::{Interface, Options, RawSignature};
 pub use probe::{ProbeResult, probe};
 pub use review::{Approval, Approvals, ConfirmPolicy, Status};

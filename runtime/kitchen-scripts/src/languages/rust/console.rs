@@ -56,7 +56,7 @@ impl Console {
             text.push('\n');
         }
         let error = (!status.success()).then(|| if errors.is_empty() { status.to_string() } else { errors });
-        Ok(CellOutput { ok: status.success(), text, error, made: None, sent })
+        Ok(CellOutput { ok: status.success(), text, error, made: None, sent, answer: None })
     }
 }
 

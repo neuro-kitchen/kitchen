@@ -18,6 +18,8 @@ use kitchen_engine::op::Language;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use crate::worker::Tools;
+
 /// A table the code can name.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Variable {
@@ -132,6 +134,22 @@ pub struct CellOutput {
     pub made: Option<Vec<Made>>,
     /// Tables handed to the app.
     pub sent: Vec<Sent>,
+    /// A query's answer (an SQL cell), for its preview.
+    pub answer: Option<Answer>,
+}
+
+/// A query's answer, as the cell that made it holds it. Two are equal when they are the same.
+#[derive(Clone, Debug)]
+pub struct Answer {
+    /// Its name in later cells (`q1`).
+    pub name: String,
+    pub table: Arc<kitchen_dataframe::Table>,
+}
+
+impl PartialEq for Answer {
+    fn eq(&self, other: &Self) -> bool {
+        self.name == other.name && Arc::ptr_eq(&self.table, &other.table)
+    }
 }
 
 impl CellOutput {
@@ -220,6 +238,10 @@ pub struct Console {
     pub(crate) python: Option<(ChildStdin, BufReader<ChildStdout>)>,
     pub(crate) python_child: Stop,
     pub(crate) rust_child: Stop,
+    /// SQL answers, by name (`q1`…): later SQL cells name them.
+    pub(crate) answers: Vec<(String, Arc<kitchen_dataframe::Table>)>,
+    /// The languages whose program answered once (not checked again until Restart).
+    checked: std::collections::BTreeSet<String>,
 }
 
 impl Console {
@@ -233,6 +255,8 @@ impl Console {
             python: None,
             python_child: Stop::default(),
             rust_child: Stop::default(),
+            answers: Vec::new(),
+            checked: Default::default(),
         }
     }
 
@@ -241,23 +265,87 @@ impl Console {
         [self.python_child.clone(), self.rust_child.clone()]
     }
 
-    /// Runs a cell (blocking).
+    /// Runs a Python or Rust cell (blocking); [`Console::run_cell`] runs any language.
     pub fn run(&mut self, language: Language, code: &str, variables: &dyn Variables) -> CellOutput {
+        let id = match language {
+            Language::Python => "python",
+            Language::Rust => "rust",
+        };
+        self.run_cell(id, code, variables)
+    }
+
+    /// Runs a cell of the language with plugin id `id` (`python`, `rust`, `sql`), blocking. Its
+    /// program is checked first ([`Console::can_run`]): without it nothing is tried, and the cell
+    /// says what is missing.
+    pub fn run_cell(&mut self, id: &str, code: &str, variables: &dyn Variables) -> CellOutput {
         if let Err(e) = std::fs::create_dir_all(&self.dir) {
             return CellOutput::failed(format!("{}: {e}", self.dir.display()));
         }
+        if !self.checked.contains(id) {
+            if let Err(missing) = self.can_run(id) {
+                return CellOutput::failed(missing);
+            }
+            self.checked.insert(id.to_string());
+        }
         self.python_child.begin();
         self.rust_child.begin();
-        let out = match language {
-            Language::Python => self.run_python(code, variables),
-            Language::Rust => self.run_rust(code, variables),
+        let out = match id {
+            "python" => self.run_python(code, variables),
+            "rust" => self.run_rust(code, variables),
+            "sql" => self.run_sql(code, variables),
+            other => Err(format!("no language {other:?} runs cells here")),
         };
         out.unwrap_or_else(CellOutput::failed)
+    }
+
+    /// Whether cells of language `id` can run here (its program is found); else what is missing
+    /// and how to get it. Blocking: it may start the program once (`--version`).
+    pub fn can_run(&self, id: &str) -> Result<(), String> {
+        let tools = Tools::for_project(&self.folder);
+        let runs = |program: &Path| {
+            Command::new(program).arg("--version").output().is_ok_and(|o| o.status.success())
+        };
+        match id {
+            "python" if runs(&tools.python) => Ok(()),
+            "python" => Err(format!(
+                "Python cells need Python: {} does not run (set the Python program in Settings › Tools)",
+                tools.python.display()
+            )),
+            "rust" if runs(&tools.rustc) => Ok(()),
+            "rust" => Err(format!("Rust cells need rustc: {} does not run (https://rustup.rs)", tools.rustc.display())),
+            "sql" => crate::languages::sql::can_run().map(|_| ()),
+            other => Err(format!("no language {other:?} runs cells here")),
+        }
+    }
+
+    /// Whether the project's Python has a data-frame library (pandas or polars): a table's rows
+    /// as `df` need one; its columns (`t["name"]`) do not. Checked once (until Restart); `Err`
+    /// says how to add one.
+    pub fn has_frames(&mut self) -> Result<(), String> {
+        const KEY: &str = "python:frames";
+        if self.checked.contains(KEY) {
+            return Ok(());
+        }
+        let python = Tools::for_project(&self.folder).python;
+        let has = |module: &str| {
+            Command::new(&python).args(["-c", &format!("import {module}")]).output().is_ok_and(|o| o.status.success())
+        };
+        if has("pandas") || has("polars") {
+            self.checked.insert(KEY.to_string());
+            return Ok(());
+        }
+        Err(format!(
+            "The rows as `df` need pandas or polars in this Python ({}): `uv add polars` in the project, \
+             or `{} -m pip install polars`. Columns work without: t[\"area\"].",
+            python.display(),
+            python.display()
+        ))
     }
 
     /// Forgets what Python holds.
     pub fn reset(&mut self) {
         self.python = None;
+        self.checked.clear();
         self.python_child.stop();
     }
 

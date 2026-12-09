@@ -49,11 +49,13 @@ pub struct Tool {
     pub install: Install,
 }
 
-/// The servers and formatters of the language with `id`, as it declares them.
+/// The programs of the language with `id`, as it declares them: its servers and formatters, and
+/// for SQL the programs that run it (DuckDB, datafusion-cli).
 pub fn of(id: &str) -> Vec<Tool> {
     match id {
         "python" => super::python::servers(),
         "rust" => super::rust::servers(),
+        "sql" => super::sql::engines(),
         _ => Vec::new(),
     }
 }
@@ -133,7 +135,9 @@ mod tests {
         let py: Vec<&str> = of("python").iter().map(|t| t.name).collect();
         assert_eq!(py, ["ty", "ruff"]);
         assert_eq!(of("rust")[0].install.command().unwrap(), "rustup component add rust-analyzer");
-        assert!(of("sql").is_empty());
+        let sql: Vec<&str> = of("sql").iter().map(|t| t.name).collect();
+        assert_eq!(sql, ["duckdb", "datafusion-cli"]);
+        assert!(of("sql").iter().all(|t| t.server_args.is_none()), "they run queries, they are not servers");
         assert_eq!(Install::Uv("ty").command().unwrap(), "uv tool install ty");
     }
 
