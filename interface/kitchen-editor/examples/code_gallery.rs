@@ -8,7 +8,11 @@ use std::path::{Path, PathBuf};
 
 use gpui_kit::assets::IconName;
 use gpui_kit::{AnyWindowHandle, App, AppContext as _, Entity, Window, WindowOptions};
-use kitchen_editor::{CodeEvent, CodeWorkspace};
+use std::rc::Rc;
+use std::sync::Arc;
+
+use kitchen_dataframe::{ColumnData, Table};
+use kitchen_editor::{CodeEvent, CodeWorkspace, ConsoleView, TablesHost};
 use kitchen_shell::{Registry, Shell, ShellSpec, WorkspaceSpec};
 use serde_json::json;
 
@@ -58,8 +62,10 @@ pub fn workspace(registry: &Registry, window: &mut Window, cx: &mut App) -> Enti
     write(&dir);
     let types = ["image", "mask", "labels", "table"].map(String::from).to_vec();
     let ws = cx.new(|cx| {
-        CodeWorkspace::new(dir, types, |_| json!({"image": "slide-01.ome.zarr", "selection": null}), window, cx)
+        CodeWorkspace::new(dir.clone(), types, |_| json!({"image": "slide-01.ome.zarr", "selection": null}), window, cx)
     });
+    let console = console(&dir, window, cx);
+    ws.update(cx, |w, _| w.set_console(console));
     let r = registry.clone();
     let weak = ws.downgrade();
     ws.update(cx, |w, _| w.register(&r, weak.clone()));
@@ -72,6 +78,26 @@ pub fn workspace(registry: &Registry, window: &mut Window, cx: &mut App) -> Enti
     })
     .detach();
     ws
+}
+
+/// A Console over one demo table, `cells` (Variables lists it and what Python makes).
+fn console(dir: &Path, window: &mut Window, cx: &mut App) -> Entity<ConsoleView> {
+    let cells = Arc::new(
+        Table::from_columns(vec![
+            ("area", ColumnData::OptF64(vec![Some(52.0), Some(87.5), None, Some(140.2)])),
+            ("class", ColumnData::Text(vec!["neuron".into(), "glia".into(), "neuron".into(), "glia".into()])),
+        ])
+        .expect("the demo table"),
+    );
+    let variables = dir.join(".variables");
+    let host = Rc::new(TablesHost {
+        dir: Rc::new(move |_| variables.clone()),
+        tables: Rc::new(move |_| vec![("cells".to_string(), cells.clone(), "1".to_string())]),
+        open: Rc::new(|_, _| {}),
+        sent: Rc::new(|_, _| {}),
+    });
+    let (folder, dir) = (dir.to_path_buf(), dir.to_path_buf());
+    cx.new(|cx| ConsoleView::new(host, folder, dir, window, cx))
 }
 
 /// The workspace in the shared frame, in a window: the shell, the workspace, the registry.
