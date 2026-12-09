@@ -137,20 +137,21 @@ impl CodeWorkspace {
                 w.toggle_wrap(window, cx)
             }),
         ];
-        let splits: [(&str, &str, &str, IconName, Run); 2] = [
-            ("code.split_right", "Split Right", "secondary-\\", IconName::PanelRight, |w, window, cx| {
+        // No default keys: Ctrl+\\ is the shell's panels (kitchen-shell), and dragging a file to the
+        // right of the editor splits too
+        let splits: [(&str, &str, IconName, Run); 2] = [
+            ("code.split_right", "Split Right", IconName::PanelRight, |w, window, cx| {
                 w.split_tab(gpui_kit::base::Placement::Right, window, cx)
             }),
-            ("code.split_down", "Split Down", "secondary-k secondary-\\", IconName::PanelBottom, |w, window, cx| {
+            ("code.split_down", "Split Down", IconName::PanelBottom, |w, window, cx| {
                 w.split_tab(gpui_kit::base::Placement::Bottom, window, cx)
             }),
         ];
-        for (id, title, key, icon, f) in splits {
+        for (id, title, icon, f) in splits {
             registry.add(
                 CommandSpec::new(id, title, icon, on(&me, f))
                     .group("View")
-                    .key(key)
-                    .hint("The open script beside the others: two scripts side by side"),
+                    .hint("The open script beside the others (or drag a file to the editor's right half)"),
             );
         }
         for (id, title, group, key, icon, f) in edits {
