@@ -320,6 +320,10 @@ impl Render for CodeView {
         if let Some((numbers, hint)) = self.setup.take() {
             self.editor.update(cx, |state, cx| {
                 state.set_line_number(numbers, window, cx);
+                if !numbers {
+                    // An input: no fold arrows either, the text starts at the box's edge
+                    state.set_folding(false, window, cx);
+                }
                 if let Some(hint) = hint {
                     state.set_placeholder(hint, window, cx);
                 }
