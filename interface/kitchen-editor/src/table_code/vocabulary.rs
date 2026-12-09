@@ -78,9 +78,9 @@ pub fn vocabulary(language: TableLanguage) -> Vocabulary {
             ..Default::default()
         },
         TableLanguage::Sql => Vocabulary {
-            top: ["SELECT", "FROM", "WHERE", "GROUP BY", "ORDER BY", "LIMIT", "AS", "AND", "OR", "COUNT", "AVG", "df"]
+            top: ["SELECT", "FROM", "WHERE", "GROUP BY", "ORDER BY", "LIMIT", "AS", "AND", "OR", "COUNT", "AVG", "t"]
                 .into_iter()
-                .map(|k| Entry::new(k, EntryKind::Keyword, "SQL", if k == "df" { "The rows shown." } else { "" }))
+                .map(|k| Entry::new(k, EntryKind::Keyword, "SQL", if k == "t" { "The rows shown." } else { "" }))
                 .collect(),
             ..Default::default()
         },
