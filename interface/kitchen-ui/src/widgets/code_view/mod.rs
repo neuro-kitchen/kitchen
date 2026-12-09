@@ -22,6 +22,7 @@ use crate::diff::{ChangeMark, LineChange};
 use crate::theme::{self, color};
 
 mod cells;
+mod editing;
 
 pub use cells::{CellMark, CellRun, CellRunKind};
 
@@ -136,6 +137,8 @@ impl CodeView {
         let text: SharedString = text.into();
         let editor = cx.new(|cx| {
             let mut state = EditorState::new(window, cx)
+                // Ctrl+F finds, Ctrl+H replaces (an input turns it off)
+                .searchable(true)
                 .language(language.name())
                 .default_value(text)
                 .gutter_decorations_width(px(4.));
@@ -379,6 +382,7 @@ impl Render for CodeView {
                 if !numbers {
                     // An input: no fold arrows either, the text starts at the box's edge
                     state.set_folding(false, window, cx);
+                    state.set_searchable(false, cx);
                     // Nor a scrollbar: it grows to its lines and a wheel scrolls past them (the
                     // bar ran past the box's rounded edge)
                     state.set_scrollbar_renderer(Some(std::rc::Rc::new(|_, _, _| {
