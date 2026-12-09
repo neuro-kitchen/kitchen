@@ -119,6 +119,9 @@ impl CodeWorkspace {
         }
         all.sort_by_key(|(line, _)| *line);
         if let Some(editor) = self.editor() {
+            // ty on save and ty's server often report the same problem: one row each
+            all.sort();
+            all.dedup();
             editor.update(cx, |e, cx| e.set_errors(all, cx));
         }
         cx.notify();

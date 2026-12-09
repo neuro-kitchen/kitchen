@@ -29,7 +29,8 @@ impl Part {
 
     fn icon(self) -> IconName {
         match self {
-            Part::Console | Part::Output => IconName::SquareTerminal,
+            Part::Console => IconName::SquareTerminal,
+            Part::Output => IconName::FileText,
             Part::Problems => IconName::TriangleAlert,
             Part::Variables => IconName::Table,
         }

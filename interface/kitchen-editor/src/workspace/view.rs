@@ -256,21 +256,34 @@ impl CodeWorkspace {
                     .on_click(cx.listener(|w, _, _, cx| w.toggle_changes(cx))),
             )
             .when(on, |row| {
-                row.children(ChangeBase::ALL.into_iter().map(|base| {
-                    let unavailable = base == ChangeBase::Commit && !has_commit;
-                    Button::new(SharedString::from(format!("code-changes-{base:?}")))
-                        .small()
-                        .ghost()
-                        .label(base.title())
-                        .selected(self.change_base == base)
-                        .disabled(unavailable)
-                        .tooltip(if unavailable { "Not in a git repository with a commit" } else { base.title() })
-                        .on_click(cx.listener(move |w, _, _, cx| {
-                            if let Err(e) = w.set_change_base(base, cx) {
-                                w.message = Some((true, e));
-                            }
-                        }))
-                }))
+                // One control, as the Console's languages: the baseline the marks compare with
+                row.child(
+                    h_flex()
+                        .h(px(28.))
+                        .px(px(2.))
+                        .gap(px(2.))
+                        .rounded(px(theme::RADIUS))
+                        .bg(color::control())
+                        .children(ChangeBase::ALL.into_iter().map(|base| {
+                            let unavailable = base == ChangeBase::Commit && !has_commit;
+                            Button::new(SharedString::from(format!("code-changes-{base:?}")))
+                                .small()
+                                .ghost()
+                                .label(base.title())
+                                .selected(self.change_base == base)
+                                .disabled(unavailable)
+                                .tooltip(if unavailable {
+                                    "Not in a git repository with a commit"
+                                } else {
+                                    base.title()
+                                })
+                                .on_click(cx.listener(move |w, _, _, cx| {
+                                    if let Err(e) = w.set_change_base(base, cx) {
+                                        w.message = Some((true, e));
+                                    }
+                                }))
+                        })),
+                )
             })
     }
 }

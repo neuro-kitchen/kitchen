@@ -150,7 +150,7 @@ impl ConsoleView {
         let head = h_flex()
             .gap(px(theme::SM))
             .px(px(theme::SM))
-            .py(px(3.))
+            .py(px(theme::XS))
             .items_center()
             .bg(color::panel())
             .child(
@@ -190,8 +190,7 @@ impl ConsoleView {
             );
         let body = (!e.folded && !lines.is_empty()).then(|| {
             v_flex()
-                .px(px(theme::SM))
-                .py(px(3.))
+                .p(px(theme::SM))
                 .children(
                     lines[..shown]
                         .iter()
