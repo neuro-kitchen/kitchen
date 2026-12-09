@@ -7,6 +7,7 @@
 //! - [`entry`]: one output.
 //! - [`input`]: the input.
 
+use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
@@ -27,7 +28,7 @@ mod entry;
 mod input;
 
 use entry::Entry;
-pub use entry::{Source, language_chip};
+pub use entry::{Source, language_chip, language_label};
 
 /// The app's part.
 pub trait ConsoleHost {
@@ -69,7 +70,17 @@ pub struct ConsoleView {
     hot: Option<usize>,
     made: Vec<Made>,
     running: bool,
+    /// Runs asked for while one runs (Run all): taken in order.
+    queue: VecDeque<Queued>,
     scroll: ScrollHandle,
+}
+
+/// A run waiting its turn.
+struct Queued {
+    code: String,
+    language: CodeLanguage,
+    title: Option<String>,
+    source: Source,
 }
 
 impl EventEmitter<ConsoleEvent> for ConsoleView {}
@@ -97,6 +108,7 @@ impl ConsoleView {
             hot: None,
             made: Vec::new(),
             running: false,
+            queue: VecDeque::new(),
             scroll: ScrollHandle::new(),
         }
     }
@@ -112,6 +124,16 @@ impl ConsoleView {
     }
 
     /// Whether a run is going.
+    /// The outputs, oldest first: where each came from and what it printed.
+    pub fn outputs(&self) -> Vec<(String, String)> {
+        self.entries.iter().map(|e| (e.source.label(), e.text.clone())).collect()
+    }
+
+    /// Whether code runs now, or waits its turn.
+    pub fn is_busy(&self) -> bool {
+        self.running || !self.queue.is_empty()
+    }
+
     pub fn is_running(&self) -> bool {
         self.running
     }
@@ -136,7 +158,12 @@ impl ConsoleView {
         source: Source,
         cx: &mut Context<Self>,
     ) {
-        if self.running || code.trim().is_empty() {
+        if code.trim().is_empty() {
+            return;
+        }
+        if self.running {
+            self.queue.push_back(Queued { code: code.to_string(), language, title, source });
+            cx.notify();
             return;
         }
         let run_as = match language {
@@ -170,6 +197,9 @@ impl ConsoleView {
                     me.host.clone().sent(output.sent.clone(), cx);
                 }
                 me.push(Entry::new(0, language, &code, title, source, &output), cx);
+                if let Some(q) = me.queue.pop_front() {
+                    me.run_code(&q.code, q.language, q.title, q.source, cx);
+                }
             });
         })
         .detach();
@@ -206,6 +236,7 @@ impl ConsoleView {
     }
 
     fn restart(&mut self, cx: &mut Context<Self>) {
+        self.queue.clear();
         for s in &self.stops {
             s.stop();
         }
@@ -234,11 +265,14 @@ impl ConsoleView {
                 if tables.is_empty() { "No tables open".to_string() } else { format!("Tables: {}", tables.join(", ")) },
             ))
             .when(self.running, |d| {
-                d.child(button("console-stop", "Stop", "Stop the run").on_click(cx.listener(|me, _, _, _| {
-                    for s in &me.stops {
-                        s.stop();
-                    }
-                })))
+                d.child(button("console-stop", "Stop", "Stop the run and the runs waiting").on_click(cx.listener(
+                    |me, _, _, _| {
+                        me.queue.clear();
+                        for s in &me.stops {
+                            s.stop();
+                        }
+                    },
+                )))
             })
             .child(
                 button(

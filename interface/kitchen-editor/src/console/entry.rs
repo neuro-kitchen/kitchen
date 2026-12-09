@@ -67,7 +67,7 @@ pub(super) struct Entry {
     pub(super) title: String,
     pub(super) source: Source,
     pub(super) ok: bool,
-    text: String,
+    pub(super) text: String,
     error: String,
     pub(super) folded: bool,
     pub(super) expanded: bool,
@@ -119,13 +119,18 @@ pub(super) fn kept(text: &str) -> String {
     out
 }
 
-/// A language's chip: `Py`, `SQL`, `Rs` on its colour (the editor's toolbar and marks use it too).
-pub fn language_chip(language: CodeLanguage) -> Div {
-    let (label, c) = match language {
+/// A language's short name and colour: `Py`, `SQL`, `Rs`.
+pub fn language_label(language: CodeLanguage) -> (&'static str, gpui_kit::Hsla) {
+    match language {
         CodeLanguage::Rust => ("Rs", theme::data(5)),
         CodeLanguage::Sql => ("SQL", theme::data(2)),
         _ => ("Py", theme::data(4)),
-    };
+    }
+}
+
+/// A language's chip: `Py`, `SQL`, `Rs` on its colour (the editor's toolbar and marks use it too).
+pub fn language_chip(language: CodeLanguage) -> Div {
+    let (label, c) = language_label(language);
     div()
         .flex_none()
         .px(px(5.))
