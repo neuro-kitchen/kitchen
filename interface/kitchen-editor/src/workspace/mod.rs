@@ -368,15 +368,17 @@ impl CodeWorkspace {
         self.vocabulary = Rc::new(Vocabulary::python().with(vocabulary));
     }
 
-    /// Uses `command` (`code -g {file}:{line}`) as the external editor; none: the environment's
-    /// or a known one (`external::resolve`). The app's Settings set it.
+    /// Uses `command` (`code -g {file}:{line}`) as the external editor for this workspace; none:
+    /// the user's choice (Programs › Language servers › Editor), else one found
+    /// (`external::resolve`).
     pub fn set_external_editor(&mut self, command: Option<String>) {
         self.external_setting = command.filter(|c| !c.trim().is_empty());
     }
 
     /// The editor "Open in editor" starts.
     pub fn external_editor(&self) -> ExternalEditor {
-        external::resolve(self.external_setting.as_deref())
+        let chosen = self.external_setting.clone().or_else(crate::editor_choice::current);
+        external::resolve(chosen.as_deref())
     }
 }
 

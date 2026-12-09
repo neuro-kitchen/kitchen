@@ -31,6 +31,8 @@ pub mod changes;
 pub mod complete;
 pub mod console;
 pub mod external;
+/// The user's editor for "Open in editor" (Programs › Language servers › Editor).
+pub mod editor_choice;
 pub mod header;
 pub mod inline_lsp;
 pub mod keys;

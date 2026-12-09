@@ -178,7 +178,7 @@ impl CodeWorkspace {
                             .ghost()
                             .small()
                             .icon(IconName::ExternalLink)
-                            .tooltip(with_key(&format!("Open in {}", self.external_editor().name), "open_external"))
+                            .tooltip(with_key(&format!("Open in editor ({})", self.external_editor().name), "open_external"))
                             .on_click(cx.listener(|w, _, _, cx| {
                                 if let Err(e) = w.open_external(cx) {
                                     w.message = Some((true, e));

@@ -1,6 +1,7 @@
 //! Programs › Language servers: each language's server and formatter, where it is, its version
 //! and its health (✓ answers, ✗ not found…), with Install (a job, its log shown) and Check
 //! again; under them, the Python tools' choices (which program, format on save, which servers).
+//! Above them, the editor "Open in editor" starts ([`crate::editor_choice`]).
 
 use std::cell::RefCell;
 use std::path::PathBuf;
@@ -28,8 +29,13 @@ struct State {
 /// The page; the Python tools' choices kept at `python_tools_file`.
 pub fn page(python_tools_file: PathBuf) -> kitchen_shell::ProgramsPage {
     let state = Rc::new(RefCell::new(State::default()));
+    // The editor's choice kept beside the Python tools' (`editor.json`)
+    let editor = crate::editor_choice::block(python_tools_file.with_file_name("editor.json"));
     let python = crate::python_tools::section_body(python_tools_file);
-    kitchen_shell::ProgramsPage::new("Language servers", IconName::FileCode, move |_, cx| body(&state, &python, cx))
+    kitchen_shell::ProgramsPage::new("Language servers", IconName::FileCode, move |window, cx| {
+        let editor = editor(window, cx);
+        v_flex().gap(px(theme::XL)).child(editor).child(body(&state, &python, cx)).into_any_element()
+    })
 }
 
 /// Checks every tool off the UI thread, then redraws.
