@@ -52,8 +52,8 @@ impl CodeWorkspace {
                 window.refresh();
             })
             .group("View")
-            .key(key)
-            .hint("The code's font size, in every editor")
+            // In the editor only (keys.rs): globally Ctrl+= / Ctrl+- are an app's (lucem's brush)
+            .hint(with_key("The code's font size, in every editor", key))
         };
         registry.add(zoom("code.zoom_in", "Zoom In", "secondary-=", |z| z + 0.1));
         registry.add(zoom("code.zoom_out", "Zoom Out", "secondary--", |z| z - 0.1));

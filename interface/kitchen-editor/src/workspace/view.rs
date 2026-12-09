@@ -1,6 +1,7 @@
 //! The editor part: the bar, the editor or a document, and the change marks' controls.
 
 use super::*;
+use kitchen_ui::widgets::{code_zoom, set_code_zoom};
 
 impl CodeWorkspace {
     /// The editor part (the dock's centre): the tab bar, banners and the editor or a document.
@@ -306,6 +307,18 @@ impl CodeWorkspace {
             }))
             .on_action(cx.listener(|w, _: &keys::FindReferences, window, cx| w.find_references(window, cx)))
             .on_action(cx.listener(|w, _: &keys::RenameSymbol, window, cx| w.start_rename(window, cx)))
+            .on_action(|_: &keys::ZoomIn, window, _| {
+                set_code_zoom(code_zoom() + 0.1);
+                window.refresh();
+            })
+            .on_action(|_: &keys::ZoomOut, window, _| {
+                set_code_zoom(code_zoom() - 0.1);
+                window.refresh();
+            })
+            .on_action(|_: &keys::ZoomReset, window, _| {
+                set_code_zoom(1.0);
+                window.refresh();
+            })
             .on_action(cx.listener(|w, _: &keys::NextProblem, window, cx| w.next_problem(false, window, cx)))
             .on_action(cx.listener(|w, _: &keys::PreviousProblem, window, cx| w.next_problem(true, window, cx)))
             .on_action(cx.listener(|w, _: &keys::ToggleComment, window, cx| w.toggle_comment(window, cx)))

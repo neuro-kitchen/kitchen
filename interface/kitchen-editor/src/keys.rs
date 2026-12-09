@@ -53,6 +53,11 @@ actions!(
         SelectNextMatch,
         /// Long lines wrap or not (Alt+Z).
         ToggleWrap,
+        /// The code's font size (Ctrl+= / Ctrl+- / Ctrl+0), in the editor only: an app's own
+        /// zoom or brush keys stay theirs elsewhere.
+        ZoomIn,
+        ZoomOut,
+        ZoomReset,
     ]
 );
 
@@ -81,6 +86,9 @@ pub const CODE_KEYS: &[(&str, &[&str])] = &[
     ("duplicate_lines", &["secondary-shift-d"]),
     ("select_next_match", &["secondary-d"]),
     ("toggle_wrap", &["alt-z"]),
+    ("zoom_in", &["secondary-="]),
+    ("zoom_out", &["secondary--"]),
+    ("zoom_reset", &["secondary-0"]),
 ];
 
 static RESOLVED: Mutex<Option<Keys>> = Mutex::new(None);
@@ -104,6 +112,9 @@ fn action(name: &str) -> Option<Box<dyn Action>> {
         "duplicate_lines" => Box::new(DuplicateLines),
         "select_next_match" => Box::new(SelectNextMatch),
         "toggle_wrap" => Box::new(ToggleWrap),
+        "zoom_in" => Box::new(ZoomIn),
+        "zoom_out" => Box::new(ZoomOut),
+        "zoom_reset" => Box::new(ZoomReset),
         _ => return None,
     })
 }
