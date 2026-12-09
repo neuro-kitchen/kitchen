@@ -221,9 +221,7 @@ impl CodeWorkspace {
                                 .pr(px(theme::SM))
                                 .items_center()
                                 .rounded(px(theme::RADIUS_SM))
-                                .when(selected, |d| {
-                                    d.bg(color::selection()).border_l_2().border_color(color::selection_edge())
-                                })
+                                .when(selected, |d| d.bg(color::selection()))
                                 .when(!selected, |d| d.hover(|d| d.bg(color::hover())))
                                 .cursor_pointer()
                                 .on_click(cx.listener(move |w, _, window, cx| w.select(index, window, cx)))

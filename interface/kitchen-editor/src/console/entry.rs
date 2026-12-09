@@ -134,7 +134,7 @@ pub fn language_chip(language: CodeLanguage) -> Div {
     div()
         .flex_none()
         .px(px(5.))
-        .rounded(px(3.))
+        .rounded(px(theme::RADIUS_SM))
         .bg(c)
         .text_color(gpui_kit::white())
         .text_size(px(10.))

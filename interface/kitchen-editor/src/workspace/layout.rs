@@ -12,7 +12,7 @@ use gpui_kit::base::dock::{DockArea, Panel as BasePanel, PanelEvent, PanelId, Pa
 use gpui_kit::component::dock::{Panel, PanelControl, panel_handle};
 use gpui_kit::{AnyElement, DragMoveEvent, EntityId, FocusHandle, Focusable, WeakEntity};
 use kitchen_ui::widgets::{
-    PaneResize, PaneSide, RAIL_W, RailItem, RailMenu, pane, pane_drag_size, pane_edge, rail_groups,
+    PaneResize, PaneSide, RAIL_W, RailItem, RailMenu, pane, pane_corners, pane_drag_size, pane_edge, rail_groups,
 };
 
 use super::*;
@@ -293,7 +293,7 @@ impl Render for CodeWorkspace {
                 PaneSide::Left => RAIL_W + 2. * gap,
                 _ => gap,
             };
-            card.child(body).child(pane_edge(key, side, offset)).into_any_element()
+            card.child(body).child(pane_corners()).child(pane_edge(key, side, offset)).into_any_element()
         };
         let mut sides: Vec<(PaneSide, AnyElement)> = Vec::new();
         if l.scripts_open {
@@ -306,7 +306,8 @@ impl Render for CodeWorkspace {
         }
         let mut take = |side: PaneSide| sides.iter().position(|(s, _)| *s == side).map(|i| sides.remove(i).1);
         let (left, right, bottom) = (take(PaneSide::Left), take(PaneSide::Right), take(PaneSide::Bottom));
-        let editor = pane().flex_1().min_w_0().h_full().child(self.editor_part(window, cx));
+        let editor =
+            pane().relative().flex_1().min_w_0().h_full().child(self.editor_part(window, cx)).child(pane_corners());
         let row = h_flex().flex_1().min_h_0().gap(px(gap)).children(left).child(editor).children(right);
         h_flex()
             .size_full()
