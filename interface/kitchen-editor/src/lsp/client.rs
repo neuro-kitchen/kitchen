@@ -1,32 +1,22 @@
-//! A language server for the open Python script (Settings › Python tools): ty's (`ty server`:
-//! type problems as you type, hover with types and docs, completions from the installed packages,
-//! go to definition) and ruff's (`ruff server`: lint problems). One server process per tool and
-//! folder, spoken to in LSP over its stdin and stdout (JSON-RPC, `Content-Length` frames), the
-//! whole text sent on each change. Its answers join the app's own: completions are the app's
-//! vocabulary and the server's, hover and definitions the server's when it has them. Desktop only
-//! (a browser runs no programs).
+//! One running server: started for a folder, initialised, then spoken to in LSP (JSON-RPC in
+//! `Content-Length` frames); its answers wait on a channel, its problems are kept by document.
 
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Child, ChildStdin, Command, Stdio};
-use std::rc::Rc;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use anyhow::{Context as _, Result, anyhow};
-use gpui_kit::component::input::{CompletionProvider, DefinitionProvider, HoverProvider, Rope};
-use gpui_kit::{App, Task, Window};
-use lsp_types::{CompletionContext, CompletionResponse, GotoDefinitionResponse, Hover, LocationLink};
 use serde_json::{Value, json};
+
+use super::{Problem, position, uri};
 
 /// How long a request waits for its answer.
 const WAIT: Duration = Duration::from_secs(5);
-
-/// A problem the server published: its line (1-based) and what it says.
-pub type Problem = (usize, String);
 
 /// One running server.
 pub struct LspClient {
@@ -51,20 +41,6 @@ impl Drop for LspClient {
             let _ = c.kill();
         }
     }
-}
-
-/// The `file://` uri of `path`.
-pub fn uri(path: &Path) -> String {
-    let p = path.to_string_lossy().replace('\\', "/");
-    if p.starts_with('/') { format!("file://{p}") } else { format!("file:///{p}") }
-}
-
-/// LSP's position (line, UTF-16 column) of byte `offset` in `text`.
-pub fn position(text: &str, offset: usize) -> (u32, u32) {
-    let before = &text[..offset.min(text.len())];
-    let line = before.matches('\n').count() as u32;
-    let start = before.rfind('\n').map_or(0, |i| i + 1);
-    (line, before[start..].encode_utf16().count() as u32)
 }
 
 impl LspClient {
@@ -224,7 +200,7 @@ impl LspClient {
     }
 
     /// A request at byte `offset` of `text` (the document synced first).
-    fn at(&self, method: &str, uri: &str, text: &str, offset: usize, extra: Value) -> Result<Value> {
+    pub(super) fn at(&self, method: &str, uri: &str, text: &str, offset: usize, extra: Value) -> Result<Value> {
         self.sync(uri, text)?;
         let (line, character) = position(text, offset);
         let mut params = json!({"textDocument": {"uri": uri}, "position": {"line": line, "character": character}});
@@ -236,7 +212,7 @@ impl LspClient {
 }
 
 /// One message from the server: headers, a blank line, then `Content-Length` bytes of JSON.
-fn read_message(r: &mut impl BufRead) -> Option<Value> {
+pub(super) fn read_message(r: &mut impl BufRead) -> Option<Value> {
     let mut len = None;
     loop {
         let mut line = String::new();
@@ -279,197 +255,4 @@ pub fn diagnostics(list: &Value) -> Vec<Problem> {
                 .collect()
         })
         .unwrap_or_default()
-}
-
-/// The servers of a process, one per tool and folder (started on first use, kept while it runs).
-#[derive(Default)]
-pub struct Servers {
-    running: HashMap<(&'static str, PathBuf), Arc<LspClient>>,
-    /// Folders a server would not start in (not tried again).
-    failed: Vec<(&'static str, PathBuf)>,
-}
-
-impl Servers {
-    /// The server `name` (`ty`, `ruff`, `rust-analyzer`) for `root`, started with `program args`.
-    pub fn get(&mut self, name: &'static str, program: &Path, args: &[&str], root: &Path) -> Option<Arc<LspClient>> {
-        let key = (name, root.to_path_buf());
-        if let Some(c) = self.running.get(&key) {
-            return Some(c.clone());
-        }
-        if self.failed.contains(&key) {
-            return None;
-        }
-        match LspClient::start(name, program, args, root) {
-            Ok(c) => {
-                self.running.insert(key, c.clone());
-                Some(c)
-            }
-            Err(_) => {
-                self.failed.push(key);
-                None
-            }
-        }
-    }
-}
-
-/// The editor's providers over ty's server for the script at `uri`, joined with the app's own
-/// (`app`: completions and hover from the vocabulary).
-pub struct ServerProvider {
-    pub client: Arc<LspClient>,
-    pub uri: String,
-    pub app: Rc<dyn CompletionProvider>,
-    pub app_hover: Rc<dyn HoverProvider>,
-    /// Lines the server sees before the area's text and the user does not (`df: pl.DataFrame`):
-    /// names the area is given. Empty for a file.
-    pub prelude: Arc<str>,
-}
-
-impl ServerProvider {
-    /// What the server sees: the prelude, then `text`; `offset` moved past the prelude.
-    fn seen(&self, text: &Rope, offset: usize) -> (String, usize) {
-        (format!("{}{}", self.prelude, text), self.prelude.len() + offset)
-    }
-
-    /// The prelude's lines, taken off a range the server gave.
-    fn shift(&self) -> u32 {
-        self.prelude.matches('\n').count() as u32
-    }
-}
-
-/// `range` (a server's, in the text with the prelude) in the area's own lines.
-fn unshift(range: &mut lsp_types::Range, lines: u32) {
-    range.start.line = range.start.line.saturating_sub(lines);
-    range.end.line = range.end.line.saturating_sub(lines);
-}
-
-impl CompletionProvider for ServerProvider {
-    fn completions(
-        &self,
-        text: &Rope,
-        offset: usize,
-        trigger: CompletionContext,
-        window: &mut Window,
-        cx: &mut App,
-    ) -> Task<Result<CompletionResponse>> {
-        let own = self.app.completions(text, offset, trigger.clone(), window, cx);
-        let ((text, offset), lines) = (self.seen(text, offset), self.shift());
-        let (client, uri) = (self.client.clone(), self.uri.clone());
-        let theirs = cx.background_executor().spawn(async move {
-            let trigger = serde_json::to_value(&trigger).unwrap_or(Value::Null);
-            client.at("textDocument/completion", &uri, &text, offset, json!({"context": trigger}))
-        });
-        cx.spawn(async move |_| {
-            let mut items = match own.await {
-                Ok(CompletionResponse::Array(a)) => a,
-                Ok(CompletionResponse::List(l)) => l.items,
-                Err(_) => Vec::new(),
-            };
-            if let Ok(v) = theirs.await
-                && let Ok(r) = serde_json::from_value::<CompletionResponse>(v)
-            {
-                let have: std::collections::HashSet<String> = items.iter().map(|i| i.label.clone()).collect();
-                let mut more = match r {
-                    CompletionResponse::Array(a) => a,
-                    CompletionResponse::List(l) => l.items,
-                };
-                if lines > 0 {
-                    for item in &mut more {
-                        match &mut item.text_edit {
-                            Some(lsp_types::CompletionTextEdit::Edit(e)) => unshift(&mut e.range, lines),
-                            Some(lsp_types::CompletionTextEdit::InsertAndReplace(e)) => {
-                                unshift(&mut e.insert, lines);
-                                unshift(&mut e.replace, lines);
-                            }
-                            None => {}
-                        }
-                    }
-                }
-                items.extend(more.into_iter().filter(|i| !have.contains(&i.label)));
-            }
-            Ok(CompletionResponse::Array(items))
-        })
-    }
-
-    fn is_completion_trigger(&self, offset: usize, new_text: &str, cx: &mut App) -> bool {
-        self.app.is_completion_trigger(offset, new_text, cx)
-    }
-}
-
-impl HoverProvider for ServerProvider {
-    fn hover(&self, text: &Rope, offset: usize, window: &mut Window, cx: &mut App) -> Task<Result<Option<Hover>>> {
-        let own = self.app_hover.hover(text, offset, window, cx);
-        let ((text, offset), lines) = (self.seen(text, offset), self.shift());
-        let (client, uri) = (self.client.clone(), self.uri.clone());
-        let theirs = cx
-            .background_executor()
-            .spawn(async move { client.at("textDocument/hover", &uri, &text, offset, json!({})) });
-        cx.spawn(async move |_| {
-            if let Ok(v) = theirs.await
-                && let Ok(Some(mut h)) = serde_json::from_value::<Option<Hover>>(v)
-            {
-                if let Some(r) = &mut h.range {
-                    unshift(r, lines);
-                }
-                return Ok(Some(h));
-            }
-            own.await
-        })
-    }
-}
-
-impl DefinitionProvider for ServerProvider {
-    fn definitions(
-        &self,
-        text: &Rope,
-        offset: usize,
-        _window: &mut Window,
-        cx: &mut App,
-    ) -> Task<Result<Vec<LocationLink>>> {
-        let ((text, offset), lines) = (self.seen(text, offset), self.shift());
-        let (client, uri) = (self.client.clone(), self.uri.clone());
-        cx.background_executor().spawn(async move {
-            let v = client.at("textDocument/definition", &uri, &text, offset, json!({}))?;
-            let mut links = match serde_json::from_value::<Option<GotoDefinitionResponse>>(v)? {
-                None => Vec::new(),
-                Some(GotoDefinitionResponse::Link(links)) => links,
-                Some(GotoDefinitionResponse::Scalar(l)) => vec![link(l)],
-                Some(GotoDefinitionResponse::Array(ls)) => ls.into_iter().map(link).collect(),
-            };
-            // Places in the area itself: in its own lines (the prelude is not shown)
-            for l in &mut links {
-                if l.target_uri.as_str() == uri {
-                    unshift(&mut l.target_range, lines);
-                    unshift(&mut l.target_selection_range, lines);
-                }
-            }
-            Ok(links)
-        })
-    }
-}
-
-fn link(l: lsp_types::Location) -> LocationLink {
-    LocationLink {
-        origin_selection_range: None,
-        target_uri: l.uri,
-        target_range: l.range,
-        target_selection_range: l.range,
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn frames_positions_and_diagnostics() {
-        let body = r#"{"jsonrpc":"2.0","id":1,"result":null}"#;
-        let framed = format!("Content-Length: {}\r\nContent-Type: x\r\n\r\n{body}", body.len());
-        let msg = read_message(&mut std::io::Cursor::new(framed)).expect("one message");
-        assert_eq!(msg["id"], 1);
-        assert_eq!(position("ab\nαβc", 3 + 4), (1, 2), "UTF-16 columns");
-        let d = json!([{"range": {"start": {"line": 4, "character": 0}}, "severity": 1, "code": "unresolved-reference",
-                        "message": "Name `x` used when not defined"}]);
-        assert_eq!(diagnostics(&d), vec![(5, "error[unresolved-reference] Name `x` used when not defined".into())]);
-        assert_eq!(uri(Path::new("/s/a.py")), "file:///s/a.py");
-    }
 }
