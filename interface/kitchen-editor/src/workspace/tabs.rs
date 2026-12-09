@@ -84,7 +84,7 @@ impl CodeWorkspace {
             cx.notify();
         });
         self.cell_runs = Some(Self::watch_cells(&editor, cx));
-        complete::attach(&editor, self.vocabulary.clone(), cx);
+        complete::attach(&editor, self.words_for(language), cx);
         self.attach_servers(&s, &text, &editor, cx);
         self.tracking = Some(ChangeTracking::open(&s.path, &text, self.change_base));
         self.watched = Some(Watched::new(&s.path, &text));

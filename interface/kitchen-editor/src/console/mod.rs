@@ -324,6 +324,10 @@ impl Render for ConsoleView {
             .capture_key_down(cx.listener(|me, e: &gpui_kit::KeyDownEvent, window, cx| {
                 let k = &e.keystroke;
                 let m = &k.modifiers;
+                // The completion menu takes Enter (the name is put in; the next Enter runs)
+                if me.input.editor.read(cx).menu_open(cx) {
+                    return;
+                }
                 let done = match k.key.as_str() {
                     "enter" if !m.shift && !m.alt => {
                         me.run_input(window, cx);

@@ -316,6 +316,15 @@ impl CodeWorkspace {
         self.editor.as_ref().map(|(e, _)| e.clone())
     }
 
+    /// What a script in `language` completes: Python's names and the app's for Python; for
+    /// another language only the script's own (its server adds the rest).
+    pub(super) fn words_for(&self, language: CodeLanguage) -> Rc<Vocabulary> {
+        match language {
+            CodeLanguage::Python => self.vocabulary.clone(),
+            _ => Rc::new(Vocabulary::default()),
+        }
+    }
+
     /// Completes `vocabulary`'s names (the app's API and the libraries its scripts use) besides
     /// Python's and the script's own; scripts opened from now on get it.
     pub fn set_vocabulary(&mut self, vocabulary: Vocabulary) {

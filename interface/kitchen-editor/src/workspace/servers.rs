@@ -42,7 +42,7 @@ impl CodeWorkspace {
         let Some(root) = s.path.parent().map(Path::to_path_buf) else { return };
         for (name, program, args) in wanted {
             let (servers, root, path, text) = (self.servers.clone(), root.clone(), s.path.clone(), text.to_string());
-            let (editor, vocabulary) = (editor.downgrade(), self.vocabulary.clone());
+            let (editor, vocabulary) = (editor.downgrade(), self.words_for(s.language));
             cx.spawn(async move |this, cx| {
                 let uri = crate::lsp::uri(&path);
                 let u = uri.clone();
