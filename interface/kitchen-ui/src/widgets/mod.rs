@@ -27,7 +27,10 @@ pub use diff_view::{DiffEvent, DiffMode, DiffView, HunkDecision};
 pub use empty::EmptyState;
 pub use key_chip::{key_chip, key_label};
 pub use menu_select::MenuSelect;
-pub use panes::{MAX_PANE, MIN_PANE, PaneResize, PaneSide, RAIL_W, RailItem, pane, pane_drag_size, pane_edge, rail};
+pub use panes::{
+    MAX_PANE, MIN_PANE, PaneResize, PaneSide, RAIL_W, RailItem, RailMenu, pane, pane_drag_size, pane_edge, rail,
+    rail_groups,
+};
 pub use row::row;
 pub use section::Section;
 pub use setting::{setting, setting_group};

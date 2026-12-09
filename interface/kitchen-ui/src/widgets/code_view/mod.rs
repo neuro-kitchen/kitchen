@@ -365,6 +365,13 @@ impl Render for CodeView {
                     // An input: no fold arrows either, the text starts at the box's edge
                     state.set_folding(false, window, cx);
                 }
+            });
+            if !numbers {
+                // Nor the strip of gutter marks: the editor keeps its width while a collection is there
+                self.marks.dispose(cx);
+                self.change_marks.dispose(cx);
+            }
+            self.editor.update(cx, |state, cx| {
                 if let Some(hint) = hint {
                     state.set_placeholder(hint, window, cx);
                 }
