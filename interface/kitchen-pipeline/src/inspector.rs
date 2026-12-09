@@ -22,7 +22,7 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
-use gpui_kit::component::{Disableable as _, Icon, Sizable as _, h_flex, v_flex};
+use gpui_kit::component::{Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
@@ -169,70 +169,67 @@ impl Inspector {
             })
             .collect();
         let catalog = d.catalog().clone();
-        let canvas = self.canvas.downgrade();
-        let add_op = Button::new("pipeline-add-op")
-            .outline()
-            .small()
-            .icon(Icon::new(IconName::Plus))
-            .label("Add operation")
-            .dropdown_menu(move |mut m: PopupMenu, w, cx| {
-                for (family, ops) in catalog.by_family() {
-                    let items: Vec<(String, String)> = ops.iter().map(|o| (o.id.clone(), o.title.clone())).collect();
-                    let canvas = canvas.clone();
-                    m = m.submenu(family, w, cx, move |mut sub, _, _| {
-                        for (id, title) in &items {
-                            let (canvas, id) = (canvas.clone(), id.clone());
-                            sub = sub.item(PopupMenuItem::new(title.clone()).on_click(move |_, _, cx| {
-                                let _ = canvas.update(cx, |c, cx| c.add_op(&id, None, cx));
+        let offered = host.sources(cx);
+        let can_write = crate::outputs::unwritten(p, d.catalog());
+        let empty = p.nodes.is_empty() && p.sources.is_empty();
+        // One Add: an operation, a source, an output
+        let add = {
+            let (doc, canvas, items) = (self.doc.clone(), self.canvas.downgrade(), can_write.clone());
+            Button::new("pipeline-add")
+                .outline()
+                .small()
+                .icon(Icon::new(IconName::Plus))
+                .label("Add")
+                .tooltip("An operation, a source or an output")
+                .dropdown_menu(move |m: PopupMenu, w, cx| {
+                    let (catalog, canvas_ops) = (catalog.clone(), canvas.clone());
+                    let m = m.submenu("Operation", w, cx, move |mut m, w, cx| {
+                        for (family, ops) in catalog.by_family() {
+                            let items: Vec<(String, String)> =
+                                ops.iter().map(|o| (o.id.clone(), o.title.clone())).collect();
+                            let canvas = canvas_ops.clone();
+                            m = m.submenu(family, w, cx, move |mut sub, _, _| {
+                                for (id, title) in &items {
+                                    let (canvas, id) = (canvas.clone(), id.clone());
+                                    sub = sub.item(PopupMenuItem::new(title.clone()).on_click(move |_, _, cx| {
+                                        let _ = canvas.update(cx, |c, cx| c.add_op(&id, None, cx));
+                                    }));
+                                }
+                                sub
+                            });
+                        }
+                        m
+                    });
+                    let (offered, canvas_src) = (offered.clone(), canvas.clone());
+                    let m = m.submenu("Source", w, cx, move |mut m, _, _| {
+                        if offered.is_empty() {
+                            return m.label("Nothing to add yet: open some data first");
+                        }
+                        for s in &offered {
+                            let (canvas, s) = (canvas_src.clone(), s.clone());
+                            m = m.item(PopupMenuItem::new(s.title.clone()).on_click(move |_, _, cx| {
+                                let _ = canvas.update(cx, |c, cx| c.add_source(&s.name, s.ty.clone(), None, cx));
                             }));
                         }
-                        sub
+                        m
                     });
-                }
-                m
-            });
-        let offered = host.sources(cx);
-        let canvas = self.canvas.downgrade();
-        let add_source = (!offered.is_empty()).then(|| {
-            Button::new("pipeline-add-source")
-                .outline()
-                .small()
-                .icon(Icon::new(IconName::LogIn))
-                .label("Add source")
-                .dropdown_menu(move |mut m: PopupMenu, _, _| {
-                    for s in &offered {
-                        let (canvas, s) = (canvas.clone(), s.clone());
-                        m = m.item(PopupMenuItem::new(s.title.clone()).on_click(move |_, _, cx| {
-                            let _ = canvas.update(cx, |c, cx| c.add_source(&s.name, s.ty.clone(), None, cx));
-                        }));
-                    }
-                    m
-                })
-        });
-        let can_write = crate::outputs::unwritten(p, d.catalog());
-        let add_output = {
-            let (doc, canvas, items) = (self.doc.clone(), self.canvas.downgrade(), can_write.clone());
-            Button::new("pipeline-add-output")
-                .outline()
-                .small()
-                .icon(Icon::new(IconName::LogOut))
-                .label("Add output")
-                .disabled(items.is_empty())
-                .tooltip(if items.is_empty() && p.nodes.is_empty() && p.sources.is_empty() {
-                    "Nothing to write yet: add a source or an operation"
-                } else if items.is_empty() {
-                    "Everything is written: each result already has an output"
-                } else {
-                    "Write a result (or a source as it is) as an output of the pipeline"
-                })
-                .dropdown_menu(move |mut m: PopupMenu, _, _| {
-                    for u in &items {
-                        let (doc, canvas, u) = (doc.clone(), canvas.clone(), u.clone());
-                        m = m.item(PopupMenuItem::new(u.label.clone()).on_click(move |_, _, cx| {
-                            crate::outputs::write(&doc, &canvas, &u, cx);
-                        }));
-                    }
-                    m
+                    let (items, doc, canvas_out) = (items.clone(), doc.clone(), canvas.clone());
+                    m.submenu("Output", w, cx, move |mut m, _, _| {
+                        if items.is_empty() {
+                            return m.label(if empty {
+                                "Nothing to write yet: add a source or an operation"
+                            } else {
+                                "Everything is written"
+                            });
+                        }
+                        for u in &items {
+                            let (doc, canvas, u) = (doc.clone(), canvas_out.clone(), u.clone());
+                            m = m.item(PopupMenuItem::new(u.label.clone()).on_click(move |_, _, cx| {
+                                crate::outputs::write(&doc, &canvas, &u, cx);
+                            }));
+                        }
+                        m
+                    })
                 })
         };
         // "nothing is written": one click writes the result at the end of the graph
@@ -314,9 +311,7 @@ impl Inspector {
                 h_flex()
                     .gap(px(theme::SM))
                     .flex_wrap()
-                    .child(add_op)
-                    .children(add_source)
-                    .child(add_output)
+                    .child(add)
                     .child(run)
                     .children(recipe),
             )
