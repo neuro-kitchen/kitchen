@@ -6,8 +6,12 @@ edition.workspace = true
 rust-version.workspace = true
 authors.workspace = true
 license.workspace = true
-publish.workspace = true
 repository = "https://github.com/neuro-kitchen/kitchen"
+readme = "README.md"
+keywords = ["rayon", "threads", "wasm", "web-workers"]
+categories = ["concurrency", "wasm"]
+# lucem and lucem-hist on crates.io use it
+publish = true
 
 # From dsp-kitchen `dspk::view::pool` (0.0.15).
 
