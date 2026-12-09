@@ -36,18 +36,22 @@ pub mod inline_lsp;
 pub mod keys;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod language_servers;
+/// A language's comment, cells and outline, from its plugin (kitchen-scripts `languages`).
+pub mod languages;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod language_servers_page;
 pub mod line_ops;
 pub mod lsp;
 pub mod panels;
-pub mod python_check;
+/// ruff and ty on save: the Python plugin's (kitchen-scripts `languages::python::check`).
+pub use kitchen_scripts::languages::python::check as python_check;
 pub mod python_tools;
 pub mod run;
 pub mod script;
 pub mod store;
 #[cfg(not(target_arch = "wasm32"))]
-pub mod stubs;
+/// Type stubs for a scripts folder: the Python plugin's (`languages::python::stubs`).
+pub use kitchen_scripts::languages::python::stubs;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod table_code;
 #[cfg(not(target_arch = "wasm32"))]

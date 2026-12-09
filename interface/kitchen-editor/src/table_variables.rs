@@ -85,6 +85,10 @@ impl Variables for TableVariables {
         let f = t.table.column_file(column, &t.folder.join(format!("{at}.arrow"))).map_err(|e| e.to_string())?;
         Ok(ColumnFile { file: f.file, values: f.values, offsets: f.offsets })
     }
+
+    fn table(&self, variable: &str) -> Option<Arc<Table>> {
+        self.tables.iter().find(|t| t.variable.name == variable).map(|t| t.table.clone())
+    }
 }
 
 /// A [`ConsoleHost`] from three functions: the tables now, a click on one, tables handed over.

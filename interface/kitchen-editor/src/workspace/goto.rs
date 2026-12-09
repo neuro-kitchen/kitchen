@@ -6,6 +6,7 @@
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 
 use super::*;
+use kitchen_ui::widgets::CodeLanguage;
 use crate::line_ops;
 
 /// What the go bar does.
@@ -71,7 +72,7 @@ impl CodeWorkspace {
                     _ => vec![],
                 }
             }
-            GoKind::Symbol => line_ops::symbols(&text)
+            GoKind::Symbol => crate::languages::symbols(self.selected().map_or(CodeLanguage::Plain, |s| s.language), &text)
                 .into_iter()
                 .filter(|(_, s)| typed.is_empty() || s.to_lowercase().contains(typed.trim()))
                 .collect(),

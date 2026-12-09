@@ -1,0 +1,10 @@
+# Rust, as the editor and the runtime know it (Zed's config.toml shape).
+id = "rust"
+name = "Rust"
+chip = "Rs"
+path_suffixes = ["rs"]
+line_comment = "//"
+cell_marker = "// %%"
+grammar = "rust"
+manifest = "Cargo.toml"
+ops = true

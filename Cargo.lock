@@ -5817,6 +5817,7 @@ dependencies = [
  "kitchen-ui",
  "lsp-types",
  "serde_json",
+ "tree-sitter",
  "web-time",
 ]
 
@@ -5929,12 +5930,14 @@ name = "kitchen-scripts"
 version = "0.0.15"
 dependencies = [
  "kitchen-contract",
+ "kitchen-dataframe",
  "kitchen-engine",
  "kitchen-services",
  "serde",
  "serde_json",
  "sha2 0.11.3",
  "thiserror 2.0.21",
+ "toml 1.2.3+spec-1.1.0",
 ]
 
 [[package]]

@@ -12,9 +12,10 @@ readme = "README.md"
 
 [features]
 default = []
-# SQL steps in Code on the table (kitchen-dataframe's SQL Step, DataFusion). Off by default: a small
-# binary is a rule; an app turns it on for its computer build
-sql = ["kitchen-dataframe/sql"]
+# SQL: the Console's SQL cells run in kitchen-scripts (languages/sql); Code on the table's SQL step
+# is kitchen-dataframe's (until the Runtime, plan 66 row 6). Off by default: a small binary is a
+# rule; an app turns it on for its computer build
+sql = ["kitchen-scripts/sql", "kitchen-dataframe/sql"]
 
 [dependencies]
 # ty's lookup interval (std::time::Instant has no clock in a browser page)
@@ -38,6 +39,9 @@ async-channel.workspace = true
 # as Arrow files when code first uses them. Native only (the Console runs processes)
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 kitchen-dataframe = { workspace = true, features = ["mapped"] }
+# The plugins' outline queries (`outline.scm`) on gpui-kit's grammars (its version); no grammars
+# in a browser
+tree-sitter = "0.27"
 
 [dev-dependencies]
 # Headless UI tests (`#[gpui_kit::test]`)

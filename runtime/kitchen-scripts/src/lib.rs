@@ -20,6 +20,7 @@
 
 pub mod console;
 pub mod interface;
+pub mod languages;
 pub mod probe;
 pub mod review;
 pub mod run;
@@ -144,6 +145,6 @@ mod tests {
 }
 
 /// The scripts' module (`import lucem`, `import dspk`: the app's alias of it), as Python.
-pub const PIPELINE_PY: &str = include_str!("../python/kitchen_pipeline.py");
+pub const PIPELINE_PY: &str = include_str!("languages/python/files/kitchen_pipeline.py");
 /// The Console's and scripts' tables (`Table`: `.column`, `.polars()`, `.pandas()`), as Python.
-pub const TABLES_PY: &str = include_str!("../python/kitchen_tables.py");
+pub const TABLES_PY: &str = include_str!("languages/python/files/kitchen_tables.py");

@@ -89,13 +89,9 @@ pub fn with_cell_at(text: &str, at: usize, language: CodeLanguage) -> (String, u
     (lines.join("\n"), code)
 }
 
-/// The comment a language's marks follow (`#` for Python and plain text).
+/// The comment a language's marks follow (its plugin's; `#` for plain text).
 pub fn comment(language: CodeLanguage) -> &'static str {
-    match language {
-        CodeLanguage::Rust => "//",
-        CodeLanguage::Sql => "--",
-        _ => "#",
-    }
+    crate::languages::comment(language)
 }
 
 /// The language a mark names (`py`, `sql`, `rs`).

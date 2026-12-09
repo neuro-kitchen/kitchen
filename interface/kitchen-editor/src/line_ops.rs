@@ -77,7 +77,7 @@ pub fn symbols(text: &str) -> Vec<(usize, String)> {
     for (i, line) in text.split('\n').enumerate() {
         let t = line.trim_start();
         let depth = (line.len() - t.len()) / 4;
-        if let Some(cell) = ["# %%", "// %%", "-- %%"].iter().find_map(|m| t.strip_prefix(m)) {
+        if let Some(cell) = crate::languages::cell_markers().iter().find_map(|m| t.strip_prefix(m)) {
             let title = cell.trim();
             out.push((i, format!("%% {}", if title.is_empty() { "cell" } else { title })));
             continue;
