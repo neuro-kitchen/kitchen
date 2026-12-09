@@ -7,7 +7,7 @@
 //!   (the page's thread may never wait) and once every worker runs; until then, the serial path.
 //! - **A page without threads**: one thread, the serial path.
 //!
-//! Work is written once as rayon code ([`run`] with a serial fallback, or [`join`]); [`threads`]
+//! Work is written once as rayon code ([`install`], [`run`] with a serial fallback, or [`join`]); [`threads`]
 //! says how many it may split into here, now (split no finer than that).
 
 #[cfg(all(target_family = "wasm", target_feature = "atomics"))]
@@ -91,6 +91,18 @@ pub fn run<R: Send>(parallel: impl FnOnce() -> R + Send, serial: impl FnOnce() -
     }
 }
 
+/// Runs `f`'s rayon code on this target's pool: rayon's own on a desktop or a server, the page's
+/// workers in a browser built with threads (once they run, from a worker); elsewhere on this
+/// thread (rayon runs on the calling thread where threads cannot start). For rayon code written
+/// once, without a serial copy.
+pub fn install<R: Send>(f: impl FnOnce() -> R + Send) -> R {
+    #[cfg(all(target_family = "wasm", target_feature = "atomics"))]
+    if let Some(pool) = browser::pool() {
+        return pool.install(f);
+    }
+    f()
+}
+
 /// [`run`] for work that owns or mutates `state` (a `Vec`, a `&mut [T]`): it goes to whichever of
 /// `parallel` and `serial` runs.
 pub fn run_on<S: Send, R: Send>(state: S, parallel: impl FnOnce(S) -> R + Send, serial: impl FnOnce(S) -> R) -> R {
@@ -149,6 +161,11 @@ mod tests {
         assert_eq!(map(&items, |x| x * 2), items.iter().map(|x| x * 2).collect::<Vec<_>>());
         assert_eq!(map_into(items.clone(), |x| x + 1), items.iter().map(|x| x + 1).collect::<Vec<_>>());
         assert_eq!(run(|| 1, || 2), 1, "a desktop runs the parallel path");
+        let sum: u64 = install(|| {
+            use rayon::prelude::*;
+            items.par_iter().sum()
+        });
+        assert_eq!(sum, items.iter().sum());
         let mut v = vec![1, 2, 3];
         run_on(
             &mut v[..],
