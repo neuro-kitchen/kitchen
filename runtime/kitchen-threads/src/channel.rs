@@ -47,6 +47,12 @@ impl<T> Receiver<T> {
     pub async fn recv(&mut self) -> Result<T, Closed> {
         self.0.next().await.ok_or(Closed)
     }
+
+    /// The next value if one is waiting (never waits); `None` when the queue is empty or closed.
+    #[allow(deprecated)]
+    pub fn try_recv(&mut self) -> Option<T> {
+        self.0.try_next().ok().flatten()
+    }
 }
 
 #[cfg(test)]
@@ -58,6 +64,7 @@ mod tests {
         let (tx, mut rx) = unbounded::<u32>();
         let worker = std::thread::spawn(move || (0..100).for_each(|i| tx.try_send(i).unwrap()));
         worker.join().unwrap();
+        assert_eq!(rx.try_recv(), Some(0));
         let got: Vec<u32> = futures_executor_lite(async move {
             let mut got = Vec::new();
             while let Ok(v) = rx.recv().await {
@@ -65,7 +72,7 @@ mod tests {
             }
             got
         });
-        assert_eq!(got, (0..100).collect::<Vec<_>>());
+        assert_eq!(got, (1..100).collect::<Vec<_>>());
     }
 
     /// Runs a future that never has to wait for another thread.
