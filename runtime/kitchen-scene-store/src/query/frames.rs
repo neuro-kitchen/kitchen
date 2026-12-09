@@ -4,8 +4,8 @@
 use kitchen_scene::{EntityEntry, SceneQuery, TimeSource};
 use kitchen_time::{AlignedIndex, Alignment, FrameTimes, TimeIndex, TimeQuery};
 
-use super::answer::{Answer, Frames};
 use super::Store;
+use super::answer::{Answer, Frames};
 use crate::error::{StoreError, StoreResult};
 
 pub(super) fn answer(store: &Store, entity: &EntityEntry, q: &SceneQuery) -> StoreResult<Answer> {

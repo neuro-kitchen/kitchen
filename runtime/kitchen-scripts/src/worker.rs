@@ -173,4 +173,3 @@ impl<D: Domain> Operation<D> for ScriptOp {
         Ok(result)
     }
 }
-

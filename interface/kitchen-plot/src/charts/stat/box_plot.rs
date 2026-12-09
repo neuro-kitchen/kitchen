@@ -19,12 +19,15 @@ pub fn box_plot(groups: &[Group], y_label: &str) -> Option<Chart> {
         body.alpha = 0.55;
         body.outline = true;
         layers.push(Layer::Polygons(body));
-        let mut lines = Rules::new(g.ink, vec![
-            [(x, f(s.q3)), (x, f(s.high))],
-            [(x, f(s.q1)), (x, f(s.low))],
-            [(x - HALF * 0.5, f(s.high)), (x + HALF * 0.5, f(s.high))],
-            [(x - HALF * 0.5, f(s.low)), (x + HALF * 0.5, f(s.low))],
-        ]);
+        let mut lines = Rules::new(
+            g.ink,
+            vec![
+                [(x, f(s.q3)), (x, f(s.high))],
+                [(x, f(s.q1)), (x, f(s.low))],
+                [(x - HALF * 0.5, f(s.high)), (x + HALF * 0.5, f(s.high))],
+                [(x - HALF * 0.5, f(s.low)), (x + HALF * 0.5, f(s.low))],
+            ],
+        );
         lines.width = 1.0;
         layers.push(Layer::Rules(lines));
         let mut median = Rules::new(Ink::Text, vec![[(x - HALF, f(s.median)), (x + HALF, f(s.median))]]);

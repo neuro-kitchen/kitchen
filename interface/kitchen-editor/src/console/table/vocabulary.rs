@@ -58,7 +58,9 @@ pub fn vocabulary(language: TableLanguage) -> Vocabulary {
         },
         TableLanguage::Rust => Vocabulary {
             top: vec![
-                df("The table before the steps (`Table`, never changed). Leave the answer in `result`: `let result = df.filter(...);`"),
+                df(
+                    "The table before the steps (`Table`, never changed). Leave the answer in `result`: `let result = df.filter(...);`",
+                ),
                 Entry::new("send", EntryKind::Function, "send(&table, name)?", "Gives `table` to the app as `name`.")
                     .inserting("send(&"),
                 Entry::new("let", EntryKind::Keyword, "keyword", "Names a value."),

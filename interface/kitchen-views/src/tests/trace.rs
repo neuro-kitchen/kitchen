@@ -18,7 +18,15 @@ fn source() -> Arc<MemoryTraces> {
 }
 
 fn request(range: TimeRange) -> LaneRequest {
-    LaneRequest { range, width: 200, height: 100, scale: 1.0, palette: Palette::DARK, selection: Arc::new(Selection::default()), scale_hint: 0.0 }
+    LaneRequest {
+        range,
+        width: 200,
+        height: 100,
+        scale: 1.0,
+        palette: Palette::DARK,
+        selection: Arc::new(Selection::default()),
+        scale_hint: 0.0,
+    }
 }
 
 #[test]
@@ -33,10 +41,15 @@ fn envelopes_keep_every_peak() {
 fn a_trace_lane_draws_its_spike_and_leaves_the_rest_empty() {
     let lane = Lane::Trace(TraceLane::new(source()));
     // The window runs past the signal's end: those columns stay background
-    let out = lane.job(TimeRange::new(0.0, 4.0)).draw(&request(TimeRange::new(0.0, 4.0)), &AtomicBool::new(false)).unwrap();
+    let out =
+        lane.job(TimeRange::new(0.0, 4.0)).draw(&request(TimeRange::new(0.0, 4.0)), &AtomicBool::new(false)).unwrap();
     assert!(out.complete && out.scale > 0.0);
     let bg = Palette::DARK.background;
-    let column = |x: u32| (0..100).filter(|&y| out.frame.at(x, y) != Some(bg) && out.frame.at(x, y) != Some(Palette::DARK.baseline)).count();
+    let column = |x: u32| {
+        (0..100)
+            .filter(|&y| out.frame.at(x, y) != Some(bg) && out.frame.at(x, y) != Some(Palette::DARK.baseline))
+            .count()
+    };
     assert!(column(50) > 5, "the spike at 1 s is drawn tall");
     assert_eq!(column(150), 0, "past the signal: nothing");
     assert_eq!(lane.row_labels().len(), 2);
@@ -44,9 +57,11 @@ fn a_trace_lane_draws_its_spike_and_leaves_the_rest_empty() {
 
 #[test]
 fn a_raster_lane_draws_its_rows() {
-    let row = RasterRow { name: "u1".into(), ink: kitchen_plot::Ink::instance(1), instance: None, times: vec![0.5, 1.5] };
+    let row =
+        RasterRow { name: "u1".into(), ink: kitchen_plot::Ink::instance(1), instance: None, times: vec![0.5, 1.5] };
     let lane = Lane::Raster(RasterLane::new(vec![row], None));
-    let out = lane.job(TimeRange::new(0.0, 2.0)).draw(&request(TimeRange::new(0.0, 2.0)), &AtomicBool::new(false)).unwrap();
+    let out =
+        lane.job(TimeRange::new(0.0, 2.0)).draw(&request(TimeRange::new(0.0, 2.0)), &AtomicBool::new(false)).unwrap();
     assert_ne!(out.frame.at(50, 50), Some(Palette::DARK.background));
     assert_eq!(out.frame.at(100, 50), Some(Palette::DARK.background));
 }

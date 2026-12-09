@@ -37,8 +37,14 @@ impl HexGrid {
 
     /// The hexagon around `key`'s centre.
     pub fn hexagon(&self, key: (i64, i64)) -> Vec<(f32, f32)> {
-        const CORNERS: [(f64, f64); 6] =
-            [(0.0, 1.0 / 3.0), (-0.5, 1.0 / 6.0), (-0.5, -1.0 / 6.0), (0.0, -1.0 / 3.0), (0.5, -1.0 / 6.0), (0.5, 1.0 / 6.0)];
+        const CORNERS: [(f64, f64); 6] = [
+            (0.0, 1.0 / 3.0),
+            (-0.5, 1.0 / 6.0),
+            (-0.5, -1.0 / 6.0),
+            (0.0, -1.0 / 3.0),
+            (0.5, -1.0 / 6.0),
+            (0.5, 1.0 / 6.0),
+        ];
         let (cx, cy) = self.centre(key);
         CORNERS.iter().map(|&(u, v)| ((cx + u * self.sx) as f32, (cy + v * self.sy) as f32)).collect()
     }

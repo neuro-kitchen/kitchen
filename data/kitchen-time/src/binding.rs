@@ -76,7 +76,9 @@ impl TimeBinding {
                 TimeQuery::Range { range: TimeRange::new(clock.cursor - before.abs(), clock.cursor + after.abs()) }
             }
             TimeMode::Visible => TimeQuery::Range { range: clock.visible },
-            TimeMode::Accumulate => TimeQuery::Range { range: TimeRange { start: f64::NEG_INFINITY, end: clock.cursor } },
+            TimeMode::Accumulate => {
+                TimeQuery::Range { range: TimeRange { start: f64::NEG_INFINITY, end: clock.cursor } }
+            }
         }
     }
 

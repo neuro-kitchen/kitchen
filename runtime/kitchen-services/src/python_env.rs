@@ -54,7 +54,9 @@ pub fn for_project(folder: Option<&Path>) -> Option<PythonEnv> {
         .and_then(|f| attached(f).map(|v| f.join(v)).and_then(|r| at(r, PythonSource::Attached)))
         .or_else(|| folder.and_then(|f| at(f.join(".venv"), PythonSource::Project)))
         .or_else(|| {
-            std::env::var_os("VIRTUAL_ENV").filter(|v| !v.is_empty()).and_then(|v| at(PathBuf::from(v), PythonSource::Active))
+            std::env::var_os("VIRTUAL_ENV")
+                .filter(|v| !v.is_empty())
+                .and_then(|v| at(PathBuf::from(v), PythonSource::Active))
         })
         .or_else(|| crate::python_tools::current().python_env.and_then(|r| at(r, PythonSource::Settings)))
 }

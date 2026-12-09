@@ -90,7 +90,8 @@ impl ChartView {
         self.grid = grid.clone();
         self.index = None;
         self._index = Some(cx.spawn(async move |this, cx| {
-            let index = cx.background_spawn(async move { grid.cells.first().map(|c| Arc::new(PointIndex::of(c))) }).await;
+            let index =
+                cx.background_spawn(async move { grid.cells.first().map(|c| Arc::new(PointIndex::of(c))) }).await;
             let _ = this.update(cx, |v, _| v.index = index);
         }));
         cx.notify();
@@ -184,7 +185,8 @@ impl Render for ChartView {
                 div().absolute().left(relative(fx)).top(relative(fy)).px_1().text_xs().text_color(muted).child(title)
             }))
             .children(lasso.map(|p| lasso_path(p, line)));
-        let names = if axes.y_name.is_empty() { axes.x_name.clone() } else { format!("{} vs {}", axes.y_name, axes.x_name) };
+        let names =
+            if axes.y_name.is_empty() { axes.x_name.clone() } else { format!("{} vs {}", axes.y_name, axes.x_name) };
         let hint = if lasso_tool {
             "Drag: lasso · Shift+drag: move · wheel: zoom · double-click: all"
         } else {

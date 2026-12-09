@@ -2,7 +2,14 @@
 
 /// The segments where `values` (`nx × ny`, row-major, row 0 at y's low end, cell centres
 /// spanning `x × y`) cross `level`.
-pub fn segments(values: &[f64], nx: usize, ny: usize, x: (f64, f64), y: (f64, f64), level: f64) -> Vec<[(f32, f32); 2]> {
+pub fn segments(
+    values: &[f64],
+    nx: usize,
+    ny: usize,
+    x: (f64, f64),
+    y: (f64, f64),
+    level: f64,
+) -> Vec<[(f32, f32); 2]> {
     if nx < 2 || ny < 2 || values.len() < nx * ny {
         return Vec::new();
     }
@@ -18,7 +25,12 @@ pub fn segments(values: &[f64], nx: usize, ny: usize, x: (f64, f64), y: (f64, f6
     for j in 0..ny - 1 {
         for i in 0..nx - 1 {
             // Corners counter-clockwise from the bottom left
-            let c = [(pos(i, j), v(i, j)), (pos(i + 1, j), v(i + 1, j)), (pos(i + 1, j + 1), v(i + 1, j + 1)), (pos(i, j + 1), v(i, j + 1))];
+            let c = [
+                (pos(i, j), v(i, j)),
+                (pos(i + 1, j), v(i + 1, j)),
+                (pos(i + 1, j + 1), v(i + 1, j + 1)),
+                (pos(i, j + 1), v(i, j + 1)),
+            ];
             let case = c.iter().enumerate().fold(0u8, |acc, (k, &(_, val))| acc | (((val >= level) as u8) << k));
             // The edges (corner pairs) each case's lines join
             let e = |k: usize| cross(c[k], c[(k + 1) % 4]);

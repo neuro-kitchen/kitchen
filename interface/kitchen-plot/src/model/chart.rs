@@ -44,7 +44,13 @@ impl Chart {
     }
 
     /// `layers` over a given extent (a view that must not jump while its layers change).
-    pub fn with_extent(layers: Vec<Layer>, x: (f32, f32), y: (f32, f32), x_label: impl Into<String>, y_label: impl Into<String>) -> Self {
+    pub fn with_extent(
+        layers: Vec<Layer>,
+        x: (f32, f32),
+        y: (f32, f32),
+        x_label: impl Into<String>,
+        y_label: impl Into<String>,
+    ) -> Self {
         Self {
             layers,
             x_label: x_label.into(),

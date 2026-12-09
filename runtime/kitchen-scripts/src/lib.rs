@@ -32,10 +32,10 @@ use std::path::{Path, PathBuf};
 use sha2::{Digest, Sha256};
 
 pub use console::{Answer, CellOutput, ColumnFile, Console, Made, Sent, Stop, Variable, Variables};
-pub use session::Session;
 pub use interface::{Interface, Options, RawSignature};
 pub use probe::{ProbeResult, probe};
 pub use review::{Approval, Approvals, ConfirmPolicy, Status};
+pub use session::Session;
 pub use worker::{PythonWorker, RustBuild, ScriptOp, Tools};
 
 use kitchen_engine::op::{Language, OpSource, OpSpec};

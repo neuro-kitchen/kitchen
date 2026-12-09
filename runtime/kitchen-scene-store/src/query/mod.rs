@@ -38,7 +38,8 @@ impl Store {
     pub fn open(dir: &Path) -> StoreResult<Self> {
         let file = dir.join("scene.json");
         let text = std::fs::read_to_string(&file).map_err(|e| StoreError::Io(format!("{}: {e}", file.display())))?;
-        let scene = Scene::from_json(&text).map_err(|e| StoreError::InvalidConfig(format!("{}: {e}", file.display())))?;
+        let scene =
+            Scene::from_json(&text).map_err(|e| StoreError::InvalidConfig(format!("{}: {e}", file.display())))?;
         Self::new(dir, scene)
     }
 

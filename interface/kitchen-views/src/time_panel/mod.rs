@@ -85,7 +85,15 @@ impl TimePanel {
                 cx.notify();
             }),
         ];
-        Self { clock, selection, lanes: Vec::new(), focus: cx.focus_handle(), drag: None, selection_generation: 0, _subs: subs }
+        Self {
+            clock,
+            selection,
+            lanes: Vec::new(),
+            focus: cx.focus_handle(),
+            drag: None,
+            selection_generation: 0,
+            _subs: subs,
+        }
     }
 
     /// Adds `lane` under the others; its index. The first lane in time sets the clock's range
@@ -163,7 +171,11 @@ fn span_of(lane: &Lane) -> Option<TimeRange> {
         Lane::Trace(t) => Some(t.source.span()),
         Lane::Spectrogram(s) => Some(s.source.span()),
         Lane::Raster(r) => {
-            let (a, b) = r.rows.iter().filter_map(|row| Some((*row.times.first()?, *row.times.last()?))).fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), (x, y)| (a.min(x), b.max(y)));
+            let (a, b) = r
+                .rows
+                .iter()
+                .filter_map(|row| Some((*row.times.first()?, *row.times.last()?)))
+                .fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), (x, y)| (a.min(x), b.max(y)));
             (a <= b).then(|| TimeRange::new(a, b))
         }
         Lane::Events(_) => None,

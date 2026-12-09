@@ -29,5 +29,4 @@ pub(crate) fn errors(file: &str, stderr: &str, out: &mut Vec<(usize, String)>) {
             out.push((n, message.clone()));
         }
     }
-
 }

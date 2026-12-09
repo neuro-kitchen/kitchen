@@ -5,7 +5,10 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
-use gpui_kit::{AppContext as _, Context, Entity, EventEmitter, IntoElement, ParentElement as _, Render, Styled as _, Subscription, Window, div};
+use gpui_kit::{
+    AppContext as _, Context, Entity, EventEmitter, IntoElement, ParentElement as _, Render, Styled as _, Subscription,
+    Window, div,
+};
 use kitchen_plot::gpui::{ChartEvent, ChartView, Tool};
 use kitchen_plot::interact::{rows_of, selected_of};
 use kitchen_plot::{ChartGrid, Hit, Ink, Layer};

@@ -56,7 +56,8 @@ pub fn draw(lane: &RasterLane, req: &LaneRequest) -> Frame {
         let alpha = if on { 1.0 } else { 0.25 };
         let color = req.palette.ink(row.ink);
         let top = i as f32 * row_h + (row_h - tick_h) * 0.5;
-        let (a, b) = (row.times.partition_point(|&t| t < req.range.start), row.times.partition_point(|&t| t <= req.range.end));
+        let (a, b) =
+            (row.times.partition_point(|&t| t < req.range.start), row.times.partition_point(|&t| t <= req.range.end));
         for &t in &row.times[a..b] {
             let x = column_of(t, req.range, req.width);
             canvas.rect(x, top, x + tick_w, top + tick_h, color, alpha);

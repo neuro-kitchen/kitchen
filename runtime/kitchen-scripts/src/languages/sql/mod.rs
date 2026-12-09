@@ -57,7 +57,9 @@ impl EngineKind {
         let mut s = String::new();
         for (name, file) in tables {
             s.push_str(&match self {
-                EngineKind::DuckDb => format!("CREATE VIEW \"{name}\" AS SELECT * FROM read_parquet('{}');\n", quoted(file)),
+                EngineKind::DuckDb => {
+                    format!("CREATE VIEW \"{name}\" AS SELECT * FROM read_parquet('{}');\n", quoted(file))
+                }
                 EngineKind::DataFusion => {
                     format!("CREATE EXTERNAL TABLE \"{name}\" STORED AS PARQUET LOCATION '{}';\n", quoted(file))
                 }
@@ -160,12 +162,20 @@ fn run_in(
     let script = call.join("query.sql");
     std::fs::write(&script, engine.kind.script(&files, code, &out)).map_err(|e| e.to_string())?;
     let started = Instant::now();
-    let ran = engine.kind.command(&engine.program, &script).output().map_err(|e| format!("{}: {e}", engine.program.display()))?;
+    let ran = engine
+        .kind
+        .command(&engine.program, &script)
+        .output()
+        .map_err(|e| format!("{}: {e}", engine.program.display()))?;
     let took = started.elapsed();
     let said = format!("{}{}", String::from_utf8_lossy(&ran.stderr), String::from_utf8_lossy(&ran.stdout));
     if !ran.status.success() || !out.is_file() {
         let said = said.trim();
-        return Err(if said.is_empty() { format!("{} exited with {}", engine.program.display(), ran.status) } else { said.to_string() });
+        return Err(if said.is_empty() {
+            format!("{} exited with {}", engine.program.display(), ran.status)
+        } else {
+            said.to_string()
+        });
     }
     let bytes = std::fs::read(&out).map_err(|e| format!("{}: {e}", out.display()))?;
     let table = kitchen_dataframe::parquet::from_parquet(bytes).map_err(|e| e.to_string())?;
@@ -250,7 +260,8 @@ mod tests {
                 let (out, _) = run(q, &v, &[], &dir).unwrap();
                 assert_eq!(out.names(), ["label", "n"]);
                 assert_eq!(out.height(), 2);
-                let (again, _) = run("SELECT sum(n) AS all_rows FROM q1", &v, &[("q1".into(), Arc::new(out))], &dir).unwrap();
+                let (again, _) =
+                    run("SELECT sum(n) AS all_rows FROM q1", &v, &[("q1".into(), Arc::new(out))], &dir).unwrap();
                 // Numbers come back as f64 (this table's one number type): the count of 3 is 3.0
                 let all: Vec<f64> = again.labels("all_rows").unwrap().iter().map(|l| l.parse().unwrap()).collect();
                 assert_eq!(all, [3.0]);

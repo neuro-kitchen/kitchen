@@ -6,7 +6,8 @@ use kitchen_scene_store::lod::pyramid::{drv_pyramid_path, pyramid_path, recordin
 
 #[test]
 fn pyramid_paths_use_rec_cache_raw_and_drv_folders() {
-    let dir = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("dk_storage_paths_{}", std::process::id()));
+    let dir =
+        std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("dk_storage_paths_{}", std::process::id()));
     let rec = dir.join("a.ap.bin");
     let raw = pyramid_path(&rec, "ElectricalSeries/x");
     let uuid = recording_uuid(&rec).unwrap();

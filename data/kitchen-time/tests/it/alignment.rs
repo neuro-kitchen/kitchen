@@ -2,7 +2,6 @@
 
 use kitchen_time::alignment::{SyncError, fit, rising_edges, threshold_edges};
 
-
 /// Pulses at irregular intervals (a barcode: 0.5 to 1.4 s, pseudo-random), seconds.
 fn barcode(n: usize) -> Vec<f64> {
     let (mut t, mut state) = (3.0, 12345u64);

@@ -32,7 +32,8 @@ fn a_zarr_array_reads_in_either_layout() {
         } else {
             (0..channels).flat_map(|c| (0..samples).map(move |t| value(c, t))).collect()
         };
-        let subset = if time_first { [0..samples as u64, 0..channels as u64] } else { [0..channels as u64, 0..samples as u64] };
+        let subset =
+            if time_first { [0..samples as u64, 0..channels as u64] } else { [0..channels as u64, 0..samples as u64] };
         array.store_array_subset(&subset, values.as_slice()).unwrap();
 
         let z = ZarrSignal::from_store(store, "/traces").unwrap();

@@ -54,7 +54,10 @@ fn raw_files_read_in_both_orders_with_gain_and_offset() {
 
 #[test]
 fn sidecars_say_what_they_hold() {
-    let l = RawLayout::from_sidecar(r#"{"channels": 2, "sample_rate_hz": 20000, "dtype": "<f4", "gain": 1e-6, "unit": "V"}"#).unwrap();
+    let l = RawLayout::from_sidecar(
+        r#"{"channels": 2, "sample_rate_hz": 20000, "dtype": "<f4", "gain": 1e-6, "unit": "V"}"#,
+    )
+    .unwrap();
     assert_eq!((l.dtype, l.order, l.unit.as_deref()), (Dtype::F32, MemoryOrder::TimeMajor, Some("V")));
     assert!(RawLayout::from_sidecar("imSampRate=30000\nnSavedChans=385").is_err(), "SpikeGLX text is the app's");
     assert!(RawLayout::from_sidecar(r#"{"channels": 2}"#).is_err());

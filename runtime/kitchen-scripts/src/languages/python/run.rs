@@ -22,12 +22,9 @@ pub(crate) fn errors(file: &str, last: &str, stderr: &str, out: &mut Vec<(usize,
     let line = stderr
         .lines()
         .filter(|l| l.contains("File \"") && l.contains(&file))
-        .filter_map(|l| {
-            l.split(", line ").nth(1)?.split(|c: char| !c.is_ascii_digit()).next()?.parse::<usize>().ok()
-        })
+        .filter_map(|l| l.split(", line ").nth(1)?.split(|c: char| !c.is_ascii_digit()).next()?.parse::<usize>().ok())
         .next_back();
     if let Some(n) = line {
         out.push((n, last));
     }
-
 }

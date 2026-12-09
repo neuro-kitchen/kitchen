@@ -129,7 +129,12 @@ impl Entry {
             let fence = "`".repeat(longest.max(2) + 1);
             format!("{fence}text\n{}\n{fence}\n", text.trim_end())
         };
-        [&self.text, &self.error].iter().filter(|t| !t.trim().is_empty()).map(|t| fenced(t)).collect::<Vec<_>>().join("\n")
+        [&self.text, &self.error]
+            .iter()
+            .filter(|t| !t.trim().is_empty())
+            .map(|t| fenced(t))
+            .collect::<Vec<_>>()
+            .join("\n")
     }
 
     /// Whether the cell ended with an error.
@@ -239,7 +244,9 @@ impl ConsoleView {
                     .xsmall()
                     .icon(Icon::new(IconName::Copy))
                     .tooltip("Copy the code and its output")
-                    .on_click(move |_, _, cx| cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(copied.clone())))
+                    .on_click(move |_, _, cx| {
+                        cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(copied.clone()))
+                    })
             })
             .child(
                 Button::new(SharedString::from(format!("console-fold-{i}")))
@@ -365,9 +372,7 @@ impl ConsoleView {
         v_flex()
             .mt(px(theme::XS))
             .min_w_0()
-            .child(
-                div().id(SharedString::from(format!("console-grid-{i}"))).w_full().overflow_x_scroll().child(grid),
-            )
+            .child(div().id(SharedString::from(format!("console-grid-{i}"))).w_full().overflow_x_scroll().child(grid))
             .child(
                 h_flex()
                     .mt(px(theme::XS))

@@ -30,8 +30,7 @@ pub(crate) fn probe(script: &Script, tools: &Tools, opts: &Options, out: &mut Pr
     let answer = match answer {
         Ok(o) => o,
         Err(e) => {
-            out.error =
-                Some(format!("{}: {e} (set the Python program in Settings › Tools)", tools.python.display()));
+            out.error = Some(format!("{}: {e} (set the Python program in Settings › Tools)", tools.python.display()));
             return;
         }
     };
@@ -48,8 +47,7 @@ pub(crate) fn probe(script: &Script, tools: &Tools, opts: &Options, out: &mut Pr
             out.line = a.line;
         }
         Err(_) => {
-            out.error =
-                Some(format!("the check did not answer: {}", String::from_utf8_lossy(&answer.stderr).trim()))
+            out.error = Some(format!("the check did not answer: {}", String::from_utf8_lossy(&answer.stderr).trim()))
         }
     }
 }

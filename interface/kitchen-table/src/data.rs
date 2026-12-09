@@ -137,7 +137,9 @@ impl TableData {
             .map(|c| {
                 let data = match &c.values {
                     Values::Number(v) => ColumnData::OptF64(v.clone()),
-                    Values::Text(v) => ColumnData::OptText(v.iter().map(|t| t.as_ref().map(|t| t.to_string())).collect()),
+                    Values::Text(v) => {
+                        ColumnData::OptText(v.iter().map(|t| t.as_ref().map(|t| t.to_string())).collect())
+                    }
                 };
                 (c.name.as_ref(), data)
             })

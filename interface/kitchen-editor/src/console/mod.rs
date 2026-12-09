@@ -119,7 +119,12 @@ impl ConsoleView {
     }
 
     /// A Console showing `session` (shared with the other views on it), its own history.
-    pub fn on_session(host: Rc<dyn ConsoleHost>, session: Session, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn on_session(
+        host: Rc<dyn ConsoleHost>,
+        session: Session,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let dir = session.dir().to_path_buf();
         Self::build(host, session, None, Default::default(), "", &dir, "console_cell", window, cx)
     }
@@ -290,9 +295,8 @@ impl ConsoleView {
         // Its text selectable (and copied with the copy button on its card)
         let markdown = entry.as_markdown();
         if !markdown.is_empty() {
-            entry.selectable = Some(cx.new(|cx| {
-                gpui_kit::component::text::TextViewState::markdown(&markdown, cx).selectable(true)
-            }));
+            entry.selectable =
+                Some(cx.new(|cx| gpui_kit::component::text::TextViewState::markdown(&markdown, cx).selectable(true)));
         }
         // A table step's answer that came before its card: its plot, offered on the card
         if let Some(t) = self.table.as_mut()
@@ -453,10 +457,7 @@ impl Render for ConsoleView {
                 me.input.set_fixed(Some(h0 + (y0 - e.position.y / px(1.))), cx);
                 cx.notify();
             }))
-            .on_mouse_up(
-                gpui_kit::MouseButton::Left,
-                cx.listener(|me, _, _, _| me.input.resizing = None),
-            )
+            .on_mouse_up(gpui_kit::MouseButton::Left, cx.listener(|me, _, _, _| me.input.resizing = None))
             .capture_key_down(cx.listener(|me, e: &gpui_kit::KeyDownEvent, window, cx| {
                 let k = &e.keystroke;
                 let m = &k.modifiers;

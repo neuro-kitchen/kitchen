@@ -144,8 +144,7 @@ pub fn chart(
 /// The Pearson correlation of columns `a` and `b` over `rows` (both present); 0 when either
 /// does not vary.
 fn pearson(cols: &Columns, a: usize, b: usize, rows: &[usize]) -> f64 {
-    let pairs: Vec<(f64, f64)> =
-        rows.iter().filter_map(|&r| Some((cols.number(a, r)?, cols.number(b, r)?))).collect();
+    let pairs: Vec<(f64, f64)> = rows.iter().filter_map(|&r| Some((cols.number(a, r)?, cols.number(b, r)?))).collect();
     let n = pairs.len() as f64;
     if n < 2.0 {
         return 0.0;

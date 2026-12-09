@@ -1,6 +1,8 @@
 //! The pointer and keys on the lanes.
 
-use gpui_kit::{Context, KeyDownEvent, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, ScrollEvent, Window, px};
+use gpui_kit::{
+    Context, KeyDownEvent, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, ScrollEvent, Window, px,
+};
 use kitchen_scene::Selected;
 
 use super::events::Edge;

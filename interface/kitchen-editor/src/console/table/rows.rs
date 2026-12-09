@@ -68,7 +68,8 @@ mod tests {
     #[test]
     fn the_rows_are_made_once_and_go_by_df_and_t() {
         let dir = std::env::temp_dir().join(format!("kitchen-shown-rows-{}", std::process::id()));
-        let rows: Rows = Box::new(|| Table::from_columns(vec![("x", ColumnData::F64(vec![1.0, 2.0]))]).map_err(|e| e.to_string()));
+        let rows: Rows =
+            Box::new(|| Table::from_columns(vec![("x", ColumnData::F64(vec![1.0, 2.0]))]).map_err(|e| e.to_string()));
         let v = ShownRows::new(rows, dir.clone());
         let names: Vec<String> = v.list().into_iter().map(|v| v.name).collect();
         assert_eq!(names, ["df", "t"]);

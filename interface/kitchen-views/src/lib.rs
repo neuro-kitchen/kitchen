@@ -41,11 +41,11 @@ pub use kitchen_time::alignment as sync;
 
 pub use blueprint::{Blueprint, ViewKind, ViewSpec};
 pub use clock::{Clock, ClockEvent};
+pub use container::{AddViewDialog, Arrangement, DialogEvent, ViewOption};
 pub use frame_view::FrameView;
 pub use plot_view::{PlotEvent, PlotView};
 pub use selection::{SelectionChanged, SelectionModel};
-pub use time_panel::{TimePanel, TimePanelEvent};
-pub use container::{AddViewDialog, Arrangement, DialogEvent, ViewOption};
-pub use tab_menu::{KindGroup, close_button, kind_menu};
 pub use sync::Alignment;
+pub use tab_menu::{KindGroup, close_button, kind_menu};
+pub use time_panel::{TimePanel, TimePanelEvent};
 pub use video_view::VideoView;

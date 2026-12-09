@@ -62,6 +62,15 @@ impl TraceLane {
     pub fn new(source: Arc<dyn TraceSource>) -> Self {
         let channels = (0..source.channels()).collect();
         let nominal = scale::nominal_amplitude(&source.unit());
-        Self { source, channels, mode: TraceMode::Traces, auto_scale: true, nominal, gain: 1.0, remove_dc: true, scale_bar: true }
+        Self {
+            source,
+            channels,
+            mode: TraceMode::Traces,
+            auto_scale: true,
+            nominal,
+            gain: 1.0,
+            remove_dc: true,
+            scale_bar: true,
+        }
     }
 }

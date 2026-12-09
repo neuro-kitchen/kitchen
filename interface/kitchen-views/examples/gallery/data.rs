@@ -63,8 +63,16 @@ pub fn units() -> Vec<RasterRow> {
     (0..4u64)
         .map(|u| {
             let rate = 4.0 + 3.0 * u as f64;
-            let times = (0..(rate * SECONDS) as usize).map(|i| (i as f64 + 0.37 * ((i * 13 + u as usize * 5) % 7) as f64) / rate).filter(|t| *t < SECONDS).collect();
-            RasterRow { name: format!("unit {u}"), ink: kitchen_plot::Ink::instance(u), instance: Some(InstanceKey(u)), times }
+            let times = (0..(rate * SECONDS) as usize)
+                .map(|i| (i as f64 + 0.37 * ((i * 13 + u as usize * 5) % 7) as f64) / rate)
+                .filter(|t| *t < SECONDS)
+                .collect();
+            RasterRow {
+                name: format!("unit {u}"),
+                ink: kitchen_plot::Ink::instance(u),
+                instance: Some(InstanceKey(u)),
+                times,
+            }
         })
         .collect()
 }
@@ -73,7 +81,8 @@ pub fn units() -> Vec<RasterRow> {
 pub fn traces(units: &[RasterRow]) -> MemoryTraces {
     let (rate, channels) = (2000.0, 8usize);
     let n = (rate * SECONDS) as usize;
-    let mut samples: Vec<f32> = (0..channels * n).map(|k| 12.0 * ((((k * 2654435761) % 1000) as f32 / 1000.0) - 0.5)).collect();
+    let mut samples: Vec<f32> =
+        (0..channels * n).map(|k| 12.0 * ((((k * 2654435761) % 1000) as f32 / 1000.0) - 0.5)).collect();
     for (u, row) in units.iter().enumerate() {
         for &t in &row.times {
             let s = (t * rate) as usize;

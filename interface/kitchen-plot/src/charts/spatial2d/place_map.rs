@@ -6,7 +6,13 @@ use crate::model::{Chart, Layer};
 
 /// `positions` sampled every `dt` s in `bins × bins` over their extent; with `events` (the
 /// positions at each event), the rate map instead.
-pub fn place_map(positions: &[(f32, f32)], dt: f64, bins: usize, events: Option<&[(f32, f32)]>, unit: &str) -> Option<Chart> {
+pub fn place_map(
+    positions: &[(f32, f32)],
+    dt: f64,
+    bins: usize,
+    events: Option<&[(f32, f32)]>,
+    unit: &str,
+) -> Option<Chart> {
     let (x, y) = extent_of(positions.iter().copied())?;
     let bins = bins.max(2);
     let (w, h) = ((x.1 - x.0).max(1e-6), (y.1 - y.0).max(1e-6));

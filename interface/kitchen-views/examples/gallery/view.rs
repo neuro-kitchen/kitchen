@@ -87,8 +87,23 @@ impl Render for Gallery {
             .size_full()
             .bg(color::panel())
             .text_color(color::text())
-            .child(h_flex().h(px(40.)).px_3().gap_3().items_center().child(play).child(div().text_sm().text_color(color::text_muted()).child(at)))
-            .child(h_flex().h(px(360.)).flex_none().gap_1().child(div().flex_1().h_full().child(self.frame.clone())).child(div().flex_1().h_full().child(self.plot.clone())))
+            .child(
+                h_flex()
+                    .h(px(40.))
+                    .px_3()
+                    .gap_3()
+                    .items_center()
+                    .child(play)
+                    .child(div().text_sm().text_color(color::text_muted()).child(at)),
+            )
+            .child(
+                h_flex()
+                    .h(px(360.))
+                    .flex_none()
+                    .gap_1()
+                    .child(div().flex_1().h_full().child(self.frame.clone()))
+                    .child(div().flex_1().h_full().child(self.plot.clone())),
+            )
             .child(div().flex_1().min_h_0().child(self.panel.clone()))
     }
 }

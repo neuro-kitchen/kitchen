@@ -90,7 +90,8 @@ pub fn overlay(track: Arc<MaskTrack>, selected: BTreeSet<InstanceKey>, palette: 
             return;
         }
         let key = Arc::as_ptr(mask) as usize;
-        let lines = cache.borrow_mut().entry(key).or_insert_with(|| Rc::new(outlines(mask, track.width, track.height))).clone();
+        let lines =
+            cache.borrow_mut().entry(key).or_insert_with(|| Rc::new(outlines(mask, track.width, track.height))).clone();
         for (label, segments) in lines.iter() {
             let l = look(InstanceKey(*label as u64), &selected, &palette);
             let mut path = gpui_kit::PathBuilder::stroke(px(if l.strong { 2.0 } else { 1.0 }));

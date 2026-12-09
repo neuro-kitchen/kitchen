@@ -102,11 +102,9 @@ pub fn resolve(kind: PlotKind, chosen: &Mapping, cols: &Columns) -> Mapping {
                 let wanted = !role.optional || (param == "group" && kind.compares_groups());
                 let value = fits(current, role.kind).or_else(|| {
                     wanted.then(|| match role.kind {
-                        ColumnKind::Categorical | ColumnKind::TwoLevels => texts
-                            .iter()
-                            .find(|n| n.eq_ignore_ascii_case("class"))
-                            .or_else(|| texts.first())
-                            .cloned(),
+                        ColumnKind::Categorical | ColumnKind::TwoLevels => {
+                            texts.iter().find(|n| n.eq_ignore_ascii_case("class")).or_else(|| texts.first()).cloned()
+                        }
                         _ => numbers
                             .iter()
                             .find(|n| n.starts_with("area") && !taken.contains(n))

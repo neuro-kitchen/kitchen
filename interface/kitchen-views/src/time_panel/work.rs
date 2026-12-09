@@ -40,7 +40,15 @@ impl TimePanel {
             let cancel = Arc::new(AtomicBool::new(false));
             lane.cancel = cancel.clone();
             let job = lane.lane.job(range);
-            let req = LaneRequest { range, width: w, height: h, scale: SCALE, palette, selection: selection.clone(), scale_hint: lane.scale_hint };
+            let req = LaneRequest {
+                range,
+                width: w,
+                height: h,
+                scale: SCALE,
+                palette,
+                selection: selection.clone(),
+                scale_hint: lane.scale_hint,
+            };
             let work = cx.background_spawn(async move {
                 let out = job.draw(&req, &cancel)?;
                 Some((kitchen_plot::gpui::to_image(out.frame), out.scale, out.complete))

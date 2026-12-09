@@ -307,14 +307,7 @@ impl Inspector {
                 "Graph",
                 div().text_sm().font_family(fonts::MONO).child(format!("{n_nodes} nodes · {n_links} edges")),
             )))
-            .child(
-                h_flex()
-                    .gap(px(theme::SM))
-                    .flex_wrap()
-                    .child(add)
-                    .child(run)
-                    .children(recipe),
-            )
+            .child(h_flex().gap(px(theme::SM)).flex_wrap().child(add).child(run).children(recipe))
             .when(!quick.is_empty(), |d| {
                 d.child(
                     v_flex()

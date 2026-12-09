@@ -33,10 +33,7 @@ pub fn labels(grid: &ChartGrid, view: &Range2) -> AxisLabels {
     };
     let y = if grid.cells.len() == 1 {
         let y = grid.cell_y(0, view);
-        ticks(y, 4)
-            .into_iter()
-            .map(|v| Label { at: 1.0 - (v - y.0) / (y.1 - y.0), text: tick_label(v) })
-            .collect()
+        ticks(y, 4).into_iter().map(|v| Label { at: 1.0 - (v - y.0) / (y.1 - y.0), text: tick_label(v) }).collect()
     } else {
         Vec::new()
     };
@@ -46,6 +43,12 @@ pub fn labels(grid: &ChartGrid, view: &Range2) -> AxisLabels {
         y: y.into_iter().filter(inside).collect(),
         x_name: first.x_label.clone(),
         y_name: first.y_label.clone(),
-        titles: grid.cells.iter().enumerate().filter(|(_, c)| !c.title.is_empty()).map(|(i, c)| (i, c.title.clone())).collect(),
+        titles: grid
+            .cells
+            .iter()
+            .enumerate()
+            .filter(|(_, c)| !c.title.is_empty())
+            .map(|(i, c)| (i, c.title.clone()))
+            .collect(),
     }
 }

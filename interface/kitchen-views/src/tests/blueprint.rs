@@ -13,7 +13,14 @@ fn a_blueprint_is_saved_and_opened_again() {
         time: TimeBinding::on_reference(TimeMode::Visible),
         settings: serde_json::json!({ "channels": [0, 1, 2] }),
     });
-    b.put(ViewSpec { id: "speed".into(), kind: ViewKind::Plot("histogram".into()), title: "Speed".into(), entities: vec![], time: TimeBinding::fixed(), settings: serde_json::Value::Null });
+    b.put(ViewSpec {
+        id: "speed".into(),
+        kind: ViewKind::Plot("histogram".into()),
+        title: "Speed".into(),
+        entities: vec![],
+        time: TimeBinding::fixed(),
+        settings: serde_json::Value::Null,
+    });
     b.visible = Some((1.0, 5.0));
     let back = Blueprint::from_json(&b.to_json()).unwrap();
     assert_eq!(back, b);

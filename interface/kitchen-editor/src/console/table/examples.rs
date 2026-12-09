@@ -60,7 +60,8 @@ pub fn example(language: TableLanguage, columns: &[(String, bool)]) -> Example {
     };
     match (language, &group) {
         (TableLanguage::Sql, Some(g)) => {
-            let mean = format!("mean_{}", v.chars().map(|c| if c.is_alphanumeric() { c } else { '_' }).collect::<String>());
+            let mean =
+                format!("mean_{}", v.chars().map(|c| if c.is_alphanumeric() { c } else { '_' }).collect::<String>());
             Example {
                 code: format!(
                     "-- `t` is the table before the steps; the answer becomes the table shown; its card offers a bar plot.\n\
@@ -91,7 +92,10 @@ pub fn example(language: TableLanguage, columns: &[(String, bool)]) -> Example {
                 v = v,
                 vl = lit(&v)
             ),
-            plot: Some((if group.is_some() { PlotKind::Box } else { PlotKind::Histogram }, mapping(&v, group.as_ref()))),
+            plot: Some((
+                if group.is_some() { PlotKind::Box } else { PlotKind::Histogram },
+                mapping(&v, group.as_ref()),
+            )),
         },
         (TableLanguage::Rust, _) => Example {
             code: format!(
@@ -121,7 +125,11 @@ mod tests {
     fn an_example_names_the_tables_own_columns() {
         let c = cols(&[("x_um", true), ("y_um", true), ("region_class", false), ("Cell: DAPI_deblur mean", true)]);
         let s = example(TableLanguage::Sql, &c);
-        assert!(s.code.contains("\"region_class\"") && s.code.contains("avg(\"Cell: DAPI_deblur mean\")"), "{}", s.code);
+        assert!(
+            s.code.contains("\"region_class\"") && s.code.contains("avg(\"Cell: DAPI_deblur mean\")"),
+            "{}",
+            s.code
+        );
         assert!(!s.code.contains("area_um2"));
         let (kind, m) = s.plot.unwrap();
         assert_eq!((kind, m.group.as_deref()), (PlotKind::Bar, Some("region_class")));

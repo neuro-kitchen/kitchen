@@ -14,8 +14,8 @@ use std::sync::RwLock;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::{Sizable as _, h_flex, v_flex};
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Entity, IntoElement, ParentElement as _, SharedString, Styled as _,
-    Subscription, Window, div, px,
+    AnyElement, App, AppContext as _, Entity, IntoElement, ParentElement as _, SharedString, Styled as _, Subscription,
+    Window, div, px,
 };
 use kitchen_ui::theme::{self, color};
 use kitchen_ui::widgets::MenuSelect;
@@ -81,7 +81,9 @@ fn draw(state: &Rc<RefCell<State>>, window: &mut Window, cx: &mut App) -> AnyEle
         if s.input.is_none() {
             let initial = current().unwrap_or_default();
             let input = cx.new(|cx| {
-                InputState::new(window, cx).default_value(initial).placeholder("Found: see below (code -g {file}:{line})")
+                InputState::new(window, cx)
+                    .default_value(initial)
+                    .placeholder("Found: see below (code -g {file}:{line})")
             });
             let file = s.file.clone();
             let sub = cx.subscribe(&input, move |input, e: &InputEvent, cx| {

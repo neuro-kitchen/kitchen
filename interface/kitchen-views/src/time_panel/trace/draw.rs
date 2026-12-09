@@ -16,7 +16,10 @@ pub fn draw(lane: &TraceLane, req: &LaneRequest, cancel: &AtomicBool) -> Option<
     let Some(seen) = lane.source.span().intersect(&req.range) else {
         return Some(LaneFrame { frame, scale: req.scale_hint, complete: true });
     };
-    let (x0, x1) = (column_of(seen.start, req.range, req.width).round().max(0.0) as usize, column_of(seen.end, req.range, req.width).round() as usize);
+    let (x0, x1) = (
+        column_of(seen.start, req.range, req.width).round().max(0.0) as usize,
+        column_of(seen.end, req.range, req.width).round() as usize,
+    );
     let (x1, w) = (x1.min(req.width as usize), req.width as usize);
     if rows == 0 || x1 <= x0 {
         return Some(LaneFrame { frame, scale: req.scale_hint, complete: true });
@@ -35,7 +38,8 @@ pub fn draw(lane: &TraceLane, req: &LaneRequest, cancel: &AtomicBool) -> Option<
         remove_offsets(&mut values, rows, w);
     }
     let scale = if lane.auto_scale {
-        let mut peaks: Vec<f32> = values.iter().filter(|v| v[0].is_finite()).map(|v| v[0].abs().max(v[1].abs())).collect();
+        let mut peaks: Vec<f32> =
+            values.iter().filter(|v| v[0].is_finite()).map(|v| v[0].abs().max(v[1].abs())).collect();
         choose_scale(percentile(&mut peaks, 99.0).unwrap_or(0.0), req.scale_hint, lane.nominal)
     } else {
         lane.nominal

@@ -10,13 +10,13 @@ use std::sync::atomic::AtomicBool;
 use kitchen_scene::{EntityEntry, Resolution, SceneQuery};
 use kitchen_time::{AlignedIndex, Alignment, TimeIndex, TimeQuery, TimeRange};
 
-use super::answer::{Answer, Envelope, Samples};
 use super::Store;
+use super::answer::{Answer, Envelope, Samples};
 use crate::error::{StoreError, StoreResult};
 use crate::lod::envelope::fold::{Columns, EMPTY, finish, fold_row};
 use crate::lod::pyramid::{Pyramid, PyramidBuilder};
-use crate::source::raw::RawSignal;
 use crate::source::DenseSource;
+use crate::source::raw::RawSignal;
 
 /// Values (channels × samples) a window may hold to be folded straight from the samples while
 /// its pyramid pages are not built.
@@ -58,12 +58,19 @@ impl Series {
         }
         let id = entity.path.as_str().trim_start_matches('/').to_string();
         let (pyramid, _) = Pyramid::open_or_create(source.as_ref(), file.then_some((path.as_path(), id.as_str())))?;
-        Ok(Self { source, index, pyramid: Arc::new(pyramid), builder: PyramidBuilder::default(), cancel: store.cancel.clone() })
+        Ok(Self {
+            source,
+            index,
+            pyramid: Arc::new(pyramid),
+            builder: PyramidBuilder::default(),
+            cancel: store.cancel.clone(),
+        })
     }
 
     pub(super) fn answer(&self, q: &SceneQuery) -> StoreResult<Answer> {
         let shape = self.source.shape();
-        let channels: Vec<usize> = if q.channels.is_empty() { (0..shape.channels).collect() } else { q.channels.clone() };
+        let channels: Vec<usize> =
+            if q.channels.is_empty() { (0..shape.channels).collect() } else { q.channels.clone() };
         let samples = match q.time {
             TimeQuery::All => 0..shape.samples,
             TimeQuery::Range { range } => to_u64(self.index.range(range)),
@@ -88,13 +95,28 @@ impl Series {
         }
     }
 
-    fn envelope(&self, channels: Vec<usize>, samples: Range<u64>, time: TimeRange, width: usize) -> StoreResult<Answer> {
+    fn envelope(
+        &self,
+        channels: Vec<usize>,
+        samples: Range<u64>,
+        time: TimeRange,
+        width: usize,
+    ) -> StoreResult<Answer> {
         let mut values = vec![[0.0f32; 2]; channels.len() * width];
         let (start, end) = (samples.start, samples.end);
         let built = self.pyramid.covers(start, end);
         // `false`: columns finer than the pyramid's base, read from the samples
         let levelled = self.pyramid.envelope(&channels, start, end, width, &mut values)?;
-        let done = |values, complete| Answer::Envelope(Envelope { channels: channels.clone(), columns: width, samples: samples.clone(), time, values, complete });
+        let done = |values, complete| {
+            Answer::Envelope(Envelope {
+                channels: channels.clone(),
+                columns: width,
+                samples: samples.clone(),
+                time,
+                values,
+                complete,
+            })
+        };
         if built && levelled {
             return Ok(done(values, true));
         }

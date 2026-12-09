@@ -24,7 +24,12 @@ pub struct FrameView {
 }
 
 impl FrameView {
-    pub fn new(video: Entity<VideoView>, selection: Entity<SelectionModel>, entity: Option<EntityId>, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        video: Entity<VideoView>,
+        selection: Entity<SelectionModel>,
+        entity: Option<EntityId>,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let subs = vec![cx.subscribe(&selection, |this: &mut Self, _, _, cx| this.install(cx))];
         Self { video, layers: Vec::new(), selection, entity, _subs: subs }
     }

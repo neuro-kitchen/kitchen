@@ -59,4 +59,3 @@ impl RustBuild {
         Ok(exe)
     }
 }
-

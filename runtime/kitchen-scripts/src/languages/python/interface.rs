@@ -112,4 +112,3 @@ fn read_def_at(text: &str) -> Option<RawSignature> {
     });
     Some(RawSignature { function, args, returns, doc, ..Default::default() })
 }
-

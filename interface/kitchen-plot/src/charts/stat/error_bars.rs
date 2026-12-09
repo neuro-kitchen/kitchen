@@ -29,11 +29,10 @@ pub fn error_bars(groups: &[Group], spread: Spread, y_label: &str) -> Option<Cha
         };
         let e = if e.is_finite() { e } else { 0.0 };
         let (x, lo, hi) = (i as f32, (mean - e) as f32, (mean + e) as f32);
-        layers.push(Layer::Rules(Rules::new(g.ink, vec![
-            [(x, lo), (x, hi)],
-            [(x - 0.1, lo), (x + 0.1, lo)],
-            [(x - 0.1, hi), (x + 0.1, hi)],
-        ])));
+        layers.push(Layer::Rules(Rules::new(
+            g.ink,
+            vec![[(x, lo), (x, hi)], [(x - 0.1, lo), (x + 0.1, lo)], [(x - 0.1, hi), (x + 0.1, hi)]],
+        )));
         let mut dot = Points::new(g.ink, vec![(x, mean as f32)]);
         (dot.alpha, dot.radius) = (1.0, 3.0);
         layers.push(Layer::Points(dot));

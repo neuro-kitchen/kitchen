@@ -163,14 +163,14 @@ fn target_folder(root: &Path) -> Result<std::path::PathBuf, String> {
 pub fn run_app(root: &Path, build: &Build, extra: &[String]) -> Result<(), String> {
     let (binary, arguments) = binary_and_arguments(build, extra)?;
     run(root, build, "build", &[])?;
-    let path = target_folder(root)?
-        .join(profile_folder(build))
-        .join(format!("{binary}{}", std::env::consts::EXE_SUFFIX));
+    let path =
+        target_folder(root)?.join(profile_folder(build)).join(format!("{binary}{}", std::env::consts::EXE_SUFFIX));
     if !path.is_file() {
         return Err(format!("xtask run: {} was not built (is {binary} a binary of this workspace?)", path.display()));
     }
     eprintln!("xtask: {} {}", path.display(), arguments.join(" "));
-    let status = Command::new(&path).args(arguments).current_dir(root).status().map_err(|e| format!("{binary}: {e}"))?;
+    let status =
+        Command::new(&path).args(arguments).current_dir(root).status().map_err(|e| format!("{binary}: {e}"))?;
     if status.success() { Ok(()) } else { Err(format!("{binary} exited with {status}")) }
 }
 
@@ -211,8 +211,17 @@ mod tests {
         assert_eq!(
             args(&build(), "test", &s(&["--no-run"])),
             s(&[
-                "test", "--workspace", "--exclude", "app-py", "--exclude", "app", "--features", "cli/device",
-                "--profile", "validate", "--no-run"
+                "test",
+                "--workspace",
+                "--exclude",
+                "app-py",
+                "--exclude",
+                "app",
+                "--features",
+                "cli/device",
+                "--profile",
+                "validate",
+                "--no-run"
             ])
         );
         // The tests' exclusions are the tests' only
@@ -237,7 +246,11 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("kitchen-xtask-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("app.toml");
-        std::fs::write(&file, "[project]\nlicense = \"MIT\"\n\n[build]\nprofile = \"validate\"\nexclude = [\"app-py\"]\n").unwrap();
+        std::fs::write(
+            &file,
+            "[project]\nlicense = \"MIT\"\n\n[build]\nprofile = \"validate\"\nexclude = [\"app-py\"]\n",
+        )
+        .unwrap();
         let b = load(&file).unwrap();
         assert_eq!((b.profile.as_deref(), b.exclude.as_slice()), (Some("validate"), &s(&["app-py"])[..]));
         std::fs::write(&file, "[project]\nlicense = \"MIT\"\n").unwrap();

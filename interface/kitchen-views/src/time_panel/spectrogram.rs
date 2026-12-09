@@ -47,7 +47,10 @@ pub fn draw(lane: &SpectrogramLane, req: &LaneRequest, cancel: &AtomicBool) -> O
     let Some(seen) = lane.source.span().intersect(&req.range) else {
         return Some(LaneFrame { frame, scale: 0.0, complete: true });
     };
-    let (x0, x1) = (column_of(seen.start, req.range, req.width).max(0.0) as usize, (column_of(seen.end, req.range, req.width) as usize).min(req.width as usize));
+    let (x0, x1) = (
+        column_of(seen.start, req.range, req.width).max(0.0) as usize,
+        (column_of(seen.end, req.range, req.width) as usize).min(req.width as usize),
+    );
     if x1 <= x0 {
         return Some(LaneFrame { frame, scale: 0.0, complete: true });
     }
@@ -55,7 +58,8 @@ pub fn draw(lane: &SpectrogramLane, req: &LaneRequest, cancel: &AtomicBool) -> O
     if s.columns == 0 || s.bins == 0 || s.values.len() < s.columns * s.bins {
         return Some(LaneFrame { frame, scale: 0.0, complete: s.complete });
     }
-    let v: Vec<f32> = if lane.db { s.values.iter().map(|&p| 10.0 * p.max(1e-20).log10()).collect() } else { s.values.clone() };
+    let v: Vec<f32> =
+        if lane.db { s.values.iter().map(|&p| 10.0 * p.max(1e-20).log10()).collect() } else { s.values.clone() };
     let (lo, hi) = lane.range.unwrap_or_else(|| {
         let mut sorted: Vec<f32> = v.iter().copied().filter(|x| x.is_finite()).collect();
         sorted.sort_by(f32::total_cmp);

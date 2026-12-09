@@ -31,7 +31,10 @@ impl Render for TimePanel {
                 .min_w_0()
                 .h_full()
                 .on_scroll(cx.listener(move |this, e, _, cx| this.on_scroll(i, e, cx)))
-                .on_mouse_down(gpui_kit::MouseButton::Left, cx.listener(move |this, e, w, cx| this.on_down(i, e, w, cx)))
+                .on_mouse_down(
+                    gpui_kit::MouseButton::Left,
+                    cx.listener(move |this, e, w, cx| this.on_down(i, e, w, cx)),
+                )
                 .on_mouse_move(cx.listener(move |this, e, _, cx| this.on_move(i, e, cx)))
                 .on_mouse_up(gpui_kit::MouseButton::Left, cx.listener(move |this, e, _, cx| this.on_up(i, e, cx)))
                 .child(
@@ -62,16 +65,23 @@ impl Render for TimePanel {
                 .px_2()
                 .border_r_1()
                 .border_color(color::border())
-                .child(div().text_xs().font_weight(FontWeight::SEMIBOLD).text_color(text).truncate().child(SharedString::from(l.title.clone())))
+                .child(
+                    div()
+                        .text_xs()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(text)
+                        .truncate()
+                        .child(SharedString::from(l.title.clone())),
+                )
                 .children(labels.into_iter().filter(move |_| !dense).map(move |(f, name)| {
                     div().absolute().right(px(6.)).top(relative(f)).mt(px(-6.)).text_xs().text_color(muted).child(name)
                 }));
             h_flex().h(px(l.height)).flex_none().border_b_1().border_color(color::border()).child(names).child(plot)
         });
         let ticks = time_labels(range, 8);
-        let axis = div().relative().h(px(18.)).flex_none().ml(px(LABEL_W)).children(
-            ticks.into_iter().map(move |l| div().absolute().left(relative(l.at)).ml(px(-14.)).text_xs().text_color(muted).child(l.text)),
-        );
+        let axis = div().relative().h(px(18.)).flex_none().ml(px(LABEL_W)).children(ticks.into_iter().map(move |l| {
+            div().absolute().left(relative(l.at)).ml(px(-14.)).text_xs().text_color(muted).child(l.text)
+        }));
         v_flex()
             .id("time-panel")
             .size_full()

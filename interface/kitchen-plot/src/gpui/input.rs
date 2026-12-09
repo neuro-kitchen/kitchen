@@ -23,7 +23,13 @@ impl ChartView {
 
     pub(super) fn on_scroll(&mut self, e: &ScrollEvent, _: &mut Window, cx: &mut Context<Self>) {
         let d = f32::from(e.delta.pixel_delta(px(20.)).y);
-        let next = zoom_view(self.range(), (d * ZOOM_PER_PX).exp(), self.frac(e.position), !e.modifiers.alt, !e.modifiers.shift);
+        let next = zoom_view(
+            self.range(),
+            (d * ZOOM_PER_PX).exp(),
+            self.frac(e.position),
+            !e.modifiers.alt,
+            !e.modifiers.shift,
+        );
         self.set_view(Some(next), cx);
         cx.stop_propagation();
     }

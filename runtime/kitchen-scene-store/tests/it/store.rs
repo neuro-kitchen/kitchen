@@ -3,7 +3,9 @@ use std::sync::Arc;
 use kitchen_contract::Format;
 use kitchen_dataframe::Table;
 use kitchen_dataframe::arrow::array::{ArrayRef, Float64Array, Int64Array};
-use kitchen_scene::{Archetype, Component, EntityEntry, EntityPath, Resolution, Scene, SceneQuery, Storage, TimeSource};
+use kitchen_scene::{
+    Archetype, Component, EntityEntry, EntityPath, Resolution, Scene, SceneQuery, Storage, TimeSource,
+};
 use kitchen_scene_store::{Answer, DenseSource, MemorySignal, Store};
 use kitchen_time::{Alignment, TimeIndex, TimeQuery, TimeRange};
 
@@ -21,7 +23,11 @@ fn session(name: &str) -> (std::path::PathBuf, Scene, Vec<f32>) {
         .collect();
     let bytes: Vec<u8> = data.iter().flat_map(|v| v.to_le_bytes()).collect();
     std::fs::write(dir.join("ap.bin"), bytes).unwrap();
-    std::fs::write(dir.join("ap.meta"), r#"{"channels": 4, "sample_rate_hz": 1000.0, "format": "float32", "order": "time_major"}"#).unwrap();
+    std::fs::write(
+        dir.join("ap.meta"),
+        r#"{"channels": 4, "sample_rate_hz": 1000.0, "format": "float32", "order": "time_major"}"#,
+    )
+    .unwrap();
     let spikes = Table::from_arrays(vec![
         ("t", Arc::new(Float64Array::from(vec![0.5, 1.0, 3.0, 9.0])) as ArrayRef),
         ("unit", Arc::new(Int64Array::from(vec![1, 2, 1, 3])) as ArrayRef),
@@ -30,16 +36,33 @@ fn session(name: &str) -> (std::path::PathBuf, Scene, Vec<f32>) {
     kitchen_dataframe::parquet::write_parquet_file(&spikes, &dir.join("spikes.parquet"), Default::default()).unwrap();
 
     let mut scene = Scene::new("test session");
-    scene.add(EntityEntry::new(EntityPath::parse("/ephys/ap").unwrap(), Archetype::Series, "signal", storage("raw", "ap.bin"))).unwrap();
-    let mut sp = EntityEntry::new(EntityPath::parse("/ephys/spikes").unwrap(), Archetype::Events, "events", storage("parquet", "spikes.parquet"))
-        .with_component(Component::Instance, "unit")
-        .with_alignment(Alignment::offset(2.0));
+    scene
+        .add(EntityEntry::new(
+            EntityPath::parse("/ephys/ap").unwrap(),
+            Archetype::Series,
+            "signal",
+            storage("raw", "ap.bin"),
+        ))
+        .unwrap();
+    let mut sp = EntityEntry::new(
+        EntityPath::parse("/ephys/spikes").unwrap(),
+        Archetype::Events,
+        "events",
+        storage("parquet", "spikes.parquet"),
+    )
+    .with_component(Component::Instance, "unit")
+    .with_alignment(Alignment::offset(2.0));
     sp.time = TimeSource::Column { column: "t".into() };
     scene.add(sp).unwrap();
     scene
         .add(
-            EntityEntry::new(EntityPath::parse("/cam0").unwrap(), Archetype::Video, "video", storage("mp4", "cam0.mp4"))
-                .with_index(TimeIndex::rate(10.0, 0.0, 10).unwrap()),
+            EntityEntry::new(
+                EntityPath::parse("/cam0").unwrap(),
+                Archetype::Video,
+                "video",
+                storage("mp4", "cam0.mp4"),
+            )
+            .with_index(TimeIndex::rate(10.0, 0.0, 10).unwrap()),
         )
         .unwrap();
     std::fs::write(dir.join("scene.json"), scene.to_json()).unwrap();

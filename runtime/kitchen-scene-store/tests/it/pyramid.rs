@@ -8,7 +8,6 @@ use kitchen_scene_store::lod::pyramid::pyramid_path;
 use kitchen_scene_store::lod::{Pyramid, PyramidIdentity};
 use kitchen_scene_store::{DenseSource, MemorySignal};
 
-
 fn recording(channels: usize, samples: usize) -> MemorySignal {
     let data: Vec<f32> = (0..channels * samples)
         .map(|i| {
@@ -20,22 +19,14 @@ fn recording(channels: usize, samples: usize) -> MemorySignal {
 }
 
 /// Brute-force min/max over each column's bucket-aligned sample range.
-fn expected(
-    rec: &MemorySignal,
-    p: &Pyramid,
-    channels: &[usize],
-    start: u64,
-    end: u64,
-    width: usize,
-) -> Vec<[f32; 2]> {
+fn expected(rec: &MemorySignal, p: &Pyramid, channels: &[usize], start: u64, end: u64, width: usize) -> Vec<[f32; 2]> {
     let mut out = vec![[0.0; 2]; channels.len() * width];
     for x in 0..width {
         let (c0, c1) = p.column_samples(start, end, width, x).unwrap();
         let mut buf = vec![0.0f32; channels.len() * (c1 - c0) as usize];
         rec.read(channels, c0..c1, &mut buf).unwrap();
         for (r, row) in buf.chunks_exact((c1 - c0) as usize).enumerate() {
-            out[r * width + x] =
-                row.iter().fold([f32::INFINITY, f32::NEG_INFINITY], |[a, b], &v| [a.min(v), b.max(v)]);
+            out[r * width + x] = row.iter().fold([f32::INFINITY, f32::NEG_INFINITY], |[a, b], &v| [a.min(v), b.max(v)]);
         }
     }
     out
@@ -126,9 +117,7 @@ fn identity(rec: &MemorySignal) -> PyramidIdentity {
 
 fn check_matches_brute_force(rec: &MemorySignal, p: &Pyramid) {
     let channels = [4, 0, 2];
-    for (start, end, width) in
-        [(0u64, 100_003u64, 97usize), (123, 99_000, 640), (5_000, 7_000, 100), (0, 100_003, 1)]
-    {
+    for (start, end, width) in [(0u64, 100_003u64, 97usize), (123, 99_000, 640), (5_000, 7_000, 100), (0, 100_003, 1)] {
         let mut out = vec![[0.0; 2]; channels.len() * width];
         assert!(p.envelope(&channels, start, end, width, &mut out).unwrap());
         assert_eq!(out, expected(rec, p, &channels, start, end, width), "{start}..{end} @ {width}");

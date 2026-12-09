@@ -8,7 +8,6 @@ use kitchen_scene_store::lod::pyramid::builder::{Progress, order};
 use kitchen_scene_store::lod::{Pyramid, PyramidBuilder};
 use kitchen_scene_store::{DenseSource, MemorySignal};
 
-
 #[test]
 fn test_order_starts_at_the_focus_and_goes_outward() {
     let starts: Vec<u64> = order(100, 10, 45).iter().map(|r| r.start).collect();
@@ -21,8 +20,7 @@ fn test_order_starts_at_the_focus_and_goes_outward() {
 fn test_fills_everything_once_and_reports_progress() {
     // 4 channels, 9 s at 1 kHz
     let data: Vec<f32> = (0..4 * 9000).map(|i| ((i * 31) % 97) as f32).collect();
-    let source: Arc<dyn DenseSource> =
-        Arc::new(MemorySignal::new(data, 4, 1000.0).unwrap());
+    let source: Arc<dyn DenseSource> = Arc::new(MemorySignal::new(data, 4, 1000.0).unwrap());
     let pyramid = Arc::new(Pyramid::in_memory(source.as_ref(), 16).unwrap());
     let reports = Arc::new(Mutex::new(Vec::new()));
     let r = reports.clone();

@@ -8,8 +8,7 @@ use std::path::Path;
 
 /// Writes the stubs for `aliases` (`kitchen`, `lucem`…) into `dir`.
 pub fn write(dir: &Path, aliases: &[String]) {
-    let mut files: Vec<(String, &str)> =
-        aliases.iter().map(|a| (format!("{a}.pyi"), crate::PIPELINE_PY)).collect();
+    let mut files: Vec<(String, &str)> = aliases.iter().map(|a| (format!("{a}.pyi"), crate::PIPELINE_PY)).collect();
     files.push(("kitchen_tables.pyi".into(), crate::TABLES_PY));
     let mut names: Vec<String> = Vec::new();
     for (name, text) in &files {

@@ -38,10 +38,21 @@ fn statistics_charts_have_their_layers_and_categories() {
 #[test]
 fn xy_charts_keep_rows_and_bin_points() {
     let pts: Vec<(f32, f32)> = (0..500).map(|i| ((i as f32 * 0.1).sin(), (i as f32 * 0.07).cos())).collect();
-    let s = xy::scatter(vec![XyGroup::new(Ink::instance(2), pts.clone()).with_rows(Rows::of(None, (0..500).collect())), XyGroup::new(Ink::Unsorted, vec![(0.0, 0.0)])], 1.5, "x", "y").unwrap();
+    let s = xy::scatter(
+        vec![
+            XyGroup::new(Ink::instance(2), pts.clone()).with_rows(Rows::of(None, (0..500).collect())),
+            XyGroup::new(Ink::Unsorted, vec![(0.0, 0.0)]),
+        ],
+        1.5,
+        "x",
+        "y",
+    )
+    .unwrap();
     assert!(matches!(&s.layers[0], Layer::Points(p) if p.ink == Ink::Unsorted), "unsorted under");
     assert!(xy::line(vec![(Ink::Text, pts.clone())], "x", "y").is_some());
-    assert!(xy::area(Ink::Grid, vec![0.0, 1.0], vec![0.0, 0.0], vec![1.0, 2.0], Some(vec![0.5, 1.0]), "", "").is_some());
+    assert!(
+        xy::area(Ink::Grid, vec![0.0, 1.0], vec![0.0, 0.0], vec![1.0, 2.0], Some(vec![0.5, 1.0]), "", "").is_some()
+    );
     let h = xy::hexbin(&pts, 20, "x", "y").unwrap();
     assert!(matches!(&h.layers[0], Layer::Polygons(p) if !p.values.is_empty()));
     let c = xy::contour(&pts, &[0.2, 0.5, 0.8], "x", "y").unwrap();
@@ -50,7 +61,12 @@ fn xy_charts_keep_rows_and_bin_points() {
 
 #[test]
 fn series_charts_place_events_in_time() {
-    let r = series::raster(&[("u1".into(), Ink::instance(1), vec![0.1, 0.5]), ("u2".into(), Ink::instance(2), vec![0.3])], Some((0.0, 1.0)), "time (s)").unwrap();
+    let r = series::raster(
+        &[("u1".into(), Ink::instance(1), vec![0.1, 0.5]), ("u2".into(), Ink::instance(2), vec![0.3])],
+        Some((0.0, 1.0)),
+        "time (s)",
+    )
+    .unwrap();
     assert_eq!(r.x, (0.0, 1.0));
     // Mid-way between bin edges: an event on an edge falls either side by rounding
     let events: Vec<f64> = (0..1000).map(|i| i as f64 * 0.01 + 0.005).collect();

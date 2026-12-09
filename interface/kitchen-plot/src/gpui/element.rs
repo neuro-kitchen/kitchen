@@ -44,9 +44,11 @@ pub fn x_axis(labels: Vec<Label>, margins: Margins, muted: Hsla) -> AnyElement {
         .flex_none()
         .ml(px(margins.left))
         .mr(px(margins.right))
-        .children(labels.into_iter().map(move |l| {
-            div().absolute().left(relative(l.at)).ml(px(-12.)).text_xs().text_color(muted).child(l.text)
-        }))
+        .children(
+            labels.into_iter().map(move |l| {
+                div().absolute().left(relative(l.at)).ml(px(-12.)).text_xs().text_color(muted).child(l.text)
+            }),
+        )
         .into_any_element()
 }
 

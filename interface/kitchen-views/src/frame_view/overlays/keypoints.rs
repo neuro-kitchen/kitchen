@@ -33,7 +33,11 @@ pub struct KeypointTrack {
 impl KeypointTrack {
     /// The points of frame `index` shown (above the threshold).
     pub fn shown(&self, index: usize) -> impl Iterator<Item = &Keypoint> {
-        self.frames.get(index).into_iter().flatten().filter(|k| k.likelihood >= self.min_likelihood && k.x.is_finite() && k.y.is_finite())
+        self.frames
+            .get(index)
+            .into_iter()
+            .flatten()
+            .filter(|k| k.likelihood >= self.min_likelihood && k.x.is_finite() && k.y.is_finite())
     }
 }
 

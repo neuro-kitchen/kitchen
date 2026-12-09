@@ -268,7 +268,11 @@ mod tests {
         assert_eq!(p.session_file(), root.join(".dspk/session.json"));
         assert_eq!(p.result("a.sorting.zarr"), root.join("results/a.sorting.zarr"));
         assert_eq!(p.cached("v.processed.zarr"), root.join(".dspk/cache/v.processed.zarr"));
-        assert_eq!(ProjectLayout::of_data(&p.cached("v.processed.zarr"), "dspk").root, root, "a processed view is the project's");
+        assert_eq!(
+            ProjectLayout::of_data(&p.cached("v.processed.zarr"), "dspk").root,
+            root,
+            "a processed view is the project's"
+        );
         assert!(p.writable());
         p.ensure().unwrap();
         assert_eq!(std::fs::read_to_string(root.join(".dspk/.gitignore")).unwrap(), "# Remade on demand\ncache/\n");

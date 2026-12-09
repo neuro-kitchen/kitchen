@@ -13,7 +13,12 @@ pub struct EventsJob {
 
 impl EventTrack {
     pub fn job(&self, range: TimeRange) -> EventsJob {
-        EventsJob { intervals: self.within(range.start, range.end).map(|(i, iv)| (iv.clone(), self.selected == Some(i))).collect() }
+        EventsJob {
+            intervals: self
+                .within(range.start, range.end)
+                .map(|(i, iv)| (iv.clone(), self.selected == Some(i)))
+                .collect(),
+        }
     }
 }
 

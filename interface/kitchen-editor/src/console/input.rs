@@ -225,13 +225,11 @@ impl ConsoleView {
             .dropdown_menu(move |m: PopupMenu, _, _| {
                 LANGUAGES.iter().fold(m, |m, (language, name)| {
                     let (me, language) = (me.clone(), *language);
-                    m.item(
-                        PopupMenuItem::new(name.to_string())
-                            .checked(language == current)
-                        .on_click(move |_, _, cx| {
+                    m.item(PopupMenuItem::new(name.to_string()).checked(language == current).on_click(
+                        move |_, _, cx| {
                             let _ = me.update(cx, |c, cx| c.set_language(language, cx));
-                        }),
-                    )
+                        },
+                    ))
                 })
             });
         let empty = self.input.editor.read(cx).text(cx).is_empty();
@@ -284,54 +282,54 @@ impl ConsoleView {
             .bg(color::panel())
             .child(edge)
             .child(
-            // The bar (the language, the hint, Run on the right), then the code with its
-            // line numbers
-            v_flex()
-                .id("console-input-box")
-                .relative()
-                .flex_1()
-                .min_w_0()
-                .when_some(self.input.fixed, |d, h| d.h(px(h)))
-                .rounded(px(theme::RADIUS))
-                .border_1()
-                .border_color(color::border())
-                // One colour: the code's (its line numbers' strip is `raised` too)
-                .bg(color::raised())
-                .overflow_hidden()
-                .child(
-                    h_flex()
-                        .flex_none()
-                        .h(px(BAR_H))
-                        .pl(px(theme::XS))
-                        .pr(px(theme::XS))
-                        .gap(px(theme::XS))
-                        .items_center()
-                        .border_b_1()
-                        .border_color(color::border())
-                        .child(div().flex_none().child(prompt))
-                        .child(div().flex_1())
-                        .when(empty, |d| {
-                            d.child(
-                                div()
-                                    .flex_none()
-                                    .text_xs()
-                                    .text_color(color::text_disabled())
-                                    .child("Enter runs · ⇧Enter new line · ↑ history"),
-                            )
-                        })
-                        .when(waiting > 0, |d| {
-                            d.child(
-                                div()
-                                    .flex_none()
-                                    .text_xs()
-                                    .text_color(color::text_muted())
-                                    .child(format!("{waiting} waiting")),
-                            )
-                        })
-                        .child(div().flex_none().child(run)),
-                )
-                .child(div().flex_1().min_h_0().w_full().pl(px(theme::XS)).child(self.input.editor.clone())),
-        )
+                // The bar (the language, the hint, Run on the right), then the code with its
+                // line numbers
+                v_flex()
+                    .id("console-input-box")
+                    .relative()
+                    .flex_1()
+                    .min_w_0()
+                    .when_some(self.input.fixed, |d, h| d.h(px(h)))
+                    .rounded(px(theme::RADIUS))
+                    .border_1()
+                    .border_color(color::border())
+                    // One colour: the code's (its line numbers' strip is `raised` too)
+                    .bg(color::raised())
+                    .overflow_hidden()
+                    .child(
+                        h_flex()
+                            .flex_none()
+                            .h(px(BAR_H))
+                            .pl(px(theme::XS))
+                            .pr(px(theme::XS))
+                            .gap(px(theme::XS))
+                            .items_center()
+                            .border_b_1()
+                            .border_color(color::border())
+                            .child(div().flex_none().child(prompt))
+                            .child(div().flex_1())
+                            .when(empty, |d| {
+                                d.child(
+                                    div()
+                                        .flex_none()
+                                        .text_xs()
+                                        .text_color(color::text_disabled())
+                                        .child("Enter runs · ⇧Enter new line · ↑ history"),
+                                )
+                            })
+                            .when(waiting > 0, |d| {
+                                d.child(
+                                    div()
+                                        .flex_none()
+                                        .text_xs()
+                                        .text_color(color::text_muted())
+                                        .child(format!("{waiting} waiting")),
+                                )
+                            })
+                            .child(div().flex_none().child(run)),
+                    )
+                    .child(div().flex_1().min_h_0().w_full().pl(px(theme::XS)).child(self.input.editor.clone())),
+            )
     }
 }
 

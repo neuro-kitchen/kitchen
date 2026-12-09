@@ -22,10 +22,18 @@ fn a_chart_travels_as_json_and_back() {
 
 #[test]
 fn a_chart_pads_its_extent_and_needs_a_finite_value() {
-    let c = Chart::of(vec![Layer::Points(Points::new(Ink::instance(0), vec![(0.0, 0.0), (10.0, 20.0)]))], "x", "y").unwrap();
+    let c = Chart::of(vec![Layer::Points(Points::new(Ink::instance(0), vec![(0.0, 0.0), (10.0, 20.0)]))], "x", "y")
+        .unwrap();
     assert!(c.x.0 < 0.0 && c.x.1 > 10.0 && c.y.1 > 20.0);
     assert!(Chart::of(vec![Layer::Points(Points::new(Ink::instance(0), vec![(f32::NAN, 1.0)]))], "", "").is_none());
-    assert_eq!(Chart::of(vec![Layer::Bars(Bars { ink: Ink::Grid, start: 0.0, width: 1.0, counts: vec![4.0] })], "", "").unwrap().from_zero().y.0, 0.0);
+    assert_eq!(
+        Chart::of(vec![Layer::Bars(Bars { ink: Ink::Grid, start: 0.0, width: 1.0, counts: vec![4.0] })], "", "")
+            .unwrap()
+            .from_zero()
+            .y
+            .0,
+        0.0
+    );
 }
 
 #[test]

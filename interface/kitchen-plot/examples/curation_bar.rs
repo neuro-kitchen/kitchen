@@ -74,5 +74,9 @@ fn main() {
     println!("{} spikes, {units} units; frame {w} × {h}", units as usize * per);
     println!("draw:  {:.1} ms median of 5", median(draws));
     println!("index: {build:.1} ms (once per chart)");
-    println!("lasso: {:.2} ms through the index ({found} spikes); {:.2} ms testing every spike (dsp-kitchen's way)", median(lassos), median(scans));
+    println!(
+        "lasso: {:.2} ms through the index ({found} spikes); {:.2} ms testing every spike (dsp-kitchen's way)",
+        median(lassos),
+        median(scans)
+    );
 }

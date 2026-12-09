@@ -10,7 +10,9 @@ pub fn ecdf(groups: &[Group], x_label: &str) -> Option<Chart> {
         .iter()
         .filter_map(|g| {
             let steps = cdf::steps(&sorted_finite(&g.values));
-            (!steps.is_empty()).then(|| Layer::Lines(Lines::one(g.ink, steps.into_iter().map(|(x, f)| (x as f32, f as f32)).collect())))
+            (!steps.is_empty()).then(|| {
+                Layer::Lines(Lines::one(g.ink, steps.into_iter().map(|(x, f)| (x as f32, f as f32)).collect()))
+            })
         })
         .collect();
     let mut c = Chart::of(layers, x_label, "proportion")?;

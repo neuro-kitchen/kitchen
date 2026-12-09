@@ -52,12 +52,17 @@ impl ZarrSignal {
             .and_then(|bytes| serde_json::from_slice(&bytes).ok())
             .unwrap_or(Value::Null);
         let name = meta["data_type"].as_str().unwrap_or("float32");
-        let dtype = Dtype::parse(name).ok_or_else(|| StoreError::UnsupportedFormat(format!("zarr data type {name}")))?;
+        let dtype =
+            Dtype::parse(name).ok_or_else(|| StoreError::UnsupportedFormat(format!("zarr data type {name}")))?;
         if dtype == Dtype::I24 {
             return Err(StoreError::UnsupportedFormat("24-bit samples in a Zarr array".into()));
         }
         let first = meta["dimension_names"][0].as_str().unwrap_or("channels");
-        let order = if matches!(first, "samples" | "time" | "frames") { MemoryOrder::TimeMajor } else { MemoryOrder::ChannelMajor };
+        let order = if matches!(first, "samples" | "time" | "frames") {
+            MemoryOrder::TimeMajor
+        } else {
+            MemoryOrder::ChannelMajor
+        };
         let dims = array.shape();
         if dims.len() != 2 {
             return Err(StoreError::UnsupportedFormat(format!("expected a 2D array of samples, got {}D", dims.len())));
@@ -92,7 +97,12 @@ impl ZarrSignal {
         let read = |e: zarrs::array::ArrayError| err("read", e);
         macro_rules! get {
             ($t:ty) => {
-                self.array.retrieve_array_subset::<Vec<$t>>(&subset).map_err(read)?.into_iter().map(|v| v as f32).collect()
+                self.array
+                    .retrieve_array_subset::<Vec<$t>>(&subset)
+                    .map_err(read)?
+                    .into_iter()
+                    .map(|v| v as f32)
+                    .collect()
             };
         }
         let mut values: Vec<f32> = match self.dtype {

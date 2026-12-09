@@ -4,7 +4,8 @@ use kitchen_plot::{Chart, Ink, Layer, PointIndex, Range2, Rows};
 use kitchen_scene::{EntityId, InstanceKey};
 
 fn chart() -> Chart {
-    let unit = Points::new(Ink::instance(4), vec![(1.0, 1.0), (5.0, 5.0), (9.0, 9.0)]).with_rows(Rows::of(None, vec![10, 11, 12]));
+    let unit = Points::new(Ink::instance(4), vec![(1.0, 1.0), (5.0, 5.0), (9.0, 9.0)])
+        .with_rows(Rows::of(None, vec![10, 11, 12]));
     let other = Points::new(Ink::Unsorted, vec![(5.2, 5.1)]);
     Chart::with_extent(vec![Layer::Points(unit), Layer::Points(other)], (0.0, 10.0), (0.0, 10.0), "", "")
 }

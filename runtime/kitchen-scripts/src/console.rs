@@ -302,9 +302,7 @@ impl Console {
     /// and how to get it. Blocking: it may start the program once (`--version`).
     pub fn can_run(&self, id: &str) -> Result<(), String> {
         let tools = Tools::for_project(&self.folder);
-        let runs = |program: &Path| {
-            Command::new(program).arg("--version").output().is_ok_and(|o| o.status.success())
-        };
+        let runs = |program: &Path| Command::new(program).arg("--version").output().is_ok_and(|o| o.status.success());
         match id {
             "python" if runs(&tools.python) => Ok(()),
             "python" => Err(format!(
@@ -348,7 +346,6 @@ impl Console {
         self.checked.clear();
         self.python_child.stop();
     }
-
 }
 
 impl Drop for Console {

@@ -58,7 +58,15 @@ fn time(lane: &Lane, req: &LaneRequest) -> f64 {
 
 fn main() {
     let range = TimeRange::new(0.0, 45.0);
-    let req = LaneRequest { range, width: 1800, height: 900, scale: 1.5, palette: Palette::DARK, selection: Arc::new(Selection::default()), scale_hint: 0.0 };
+    let req = LaneRequest {
+        range,
+        width: 1800,
+        height: 900,
+        scale: 1.5,
+        palette: Palette::DARK,
+        selection: Arc::new(Selection::default()),
+        scale_hint: 0.0,
+    };
     let mut heat = TraceLane::new(Arc::new(Ready { channels: 385 }));
     heat.mode = TraceMode::Heatmap;
     let traces = TraceLane::new(Arc::new(Ready { channels: 32 }));

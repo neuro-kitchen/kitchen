@@ -2,7 +2,6 @@
 
 use kitchen_time::frames::{FrameTimes, Gap};
 
-
 #[test]
 fn frames_are_found_by_time_and_gaps_are_seen() {
     // 100 fps with frames 5 and 6 dropped

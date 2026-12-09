@@ -37,8 +37,8 @@ pub fn installed_versions(program: &ReleasedProgram) -> Vec<Installed> {
             let version = e.file_name().to_string_lossy().into_owned();
             let path = e.path().join(program_file_name(program));
             let bytes = std::fs::metadata(&path).ok().filter(|m| m.is_file())?.len();
-            let sha256 = kept_manifest(program, &version)
-                .and_then(|m| Some(m.assets.get(host_target()?)?.sha256.clone()));
+            let sha256 =
+                kept_manifest(program, &version).and_then(|m| Some(m.assets.get(host_target()?)?.sha256.clone()));
             Some(Installed { version, path, bytes, sha256 })
         })
         .collect();

@@ -31,18 +31,18 @@ pub mod cells;
 pub mod changes;
 pub mod complete;
 pub mod console;
-pub mod external;
 /// The user's editor for "Open in editor" (Programs › Language servers › Editor).
 pub mod editor_choice;
+pub mod external;
 pub mod header;
 pub mod inline_lsp;
 pub mod keys;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod language_servers;
-/// A language's comment, cells and outline, from its plugin (kitchen-scripts `languages`).
-pub mod languages;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod language_servers_page;
+/// A language's comment, cells and outline, from its plugin (kitchen-scripts `languages`).
+pub mod languages;
 pub mod line_ops;
 pub mod lsp;
 pub mod panels;
@@ -61,6 +61,8 @@ pub mod workspace;
 
 pub use changes::{ChangeBase, ChangeTracking};
 pub use complete::{Entry, EntryKind, Vocabulary};
+#[cfg(not(target_arch = "wasm32"))]
+pub use console::table::{Rows, TableHost, TableLanguage, TableStep};
 pub use console::{ConsoleEvent, ConsoleHost, ConsoleView, Source, language_chip, language_label};
 pub use external::ExternalEditor;
 pub use header::{Port, ScriptMeta};
@@ -70,8 +72,6 @@ pub use panels::{PinnedPanel, VariablesView};
 pub use run::{AsyncRunner, RunOutput, Runner, default_runner, script_errors};
 pub use script::Script;
 pub use store::{FileStore, MemoryStore, ScriptStore};
-#[cfg(not(target_arch = "wasm32"))]
-pub use console::table::{Rows, TableHost, TableLanguage, TableStep};
 #[cfg(not(target_arch = "wasm32"))]
 pub use table_variables::{TableVariables, TablesHost};
 pub use workspace::{CodeEvent, CodeWorkspace, ContextFn, NodeSpec};

@@ -24,7 +24,10 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{Disableable as _, Icon, Selectable as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{App, AppContext as _, Context, FontWeight, IntoElement, ParentElement as _, SharedString, Styled as _, Window, div, px};
+use gpui_kit::{
+    App, AppContext as _, Context, FontWeight, IntoElement, ParentElement as _, SharedString, Styled as _, Window, div,
+    px,
+};
 use kitchen_dataframe::Table;
 use kitchen_scripts::{CellOutput, Sent, Session, Variables};
 use kitchen_ui::theme::{self, color};
@@ -145,7 +148,8 @@ impl ConsoleView {
             dir: dir.clone(),
         };
         let words = vocabulary::vocabulary(TableLanguage::Python);
-        let mut me = Self::build(Rc::new(RowsOnly), session, Some(mode), words, PYTHON_PRELUDE, &dir, "table_steps", window, cx);
+        let mut me =
+            Self::build(Rc::new(RowsOnly), session, Some(mode), words, PYTHON_PRELUDE, &dir, "table_steps", window, cx);
         // The plain example now; the one for the table shown once the app's update that made
         // this Console ends (the host reads the app's view for the columns)
         me.set_input(CodeLanguage::Python, TableLanguage::Python.example().to_string(), window, cx);
@@ -154,7 +158,13 @@ impl ConsoleView {
     }
 
     /// The app's own example for `language` (its column names), shown instead of kitchen's.
-    pub fn example(mut self, language: TableLanguage, text: impl Into<String>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn example(
+        mut self,
+        language: TableLanguage,
+        text: impl Into<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let Some(t) = self.table.as_mut() else { return self };
         t.examples.push((language, text.into()));
         if TableLanguage::of(self.input.language) == Some(language) {
@@ -213,7 +223,13 @@ impl ConsoleView {
 
     /// A step ran: its answer (an SQL answer, else the table sent as `result`) becomes a step,
     /// read off the UI thread.
-    pub(super) fn table_ran(&mut self, language: CodeLanguage, code: &str, output: &CellOutput, cx: &mut Context<Self>) {
+    pub(super) fn table_ran(
+        &mut self,
+        language: CodeLanguage,
+        code: &str,
+        output: &CellOutput,
+        cx: &mut Context<Self>,
+    ) {
         let Some(language) = TableLanguage::of(language) else { return };
         if !output.ok || output.error.is_some() {
             return;
@@ -320,13 +336,9 @@ impl ConsoleView {
             )
             .child(div().flex_1().min_w_0())
             .child(div().min_w_0().truncate().text_xs().text_color(color::text_muted()).child(current.hint()));
-        Some(
-            v_flex()
-                .flex_none()
-                .bg(color::chrome())
-                .child(bar)
-                .when(current == TableLanguage::Python, |d| d.children(crate::inline_lsp::missing_row("table-code-install-ty"))),
-        )
+        Some(v_flex().flex_none().bg(color::chrome()).child(bar).when(current == TableLanguage::Python, |d| {
+            d.children(crate::inline_lsp::missing_row("table-code-install-ty"))
+        }))
     }
 }
 

@@ -34,11 +34,7 @@ pub fn languages() -> Vec<Language> {
         .filter_map(|l| {
             let tools = adapters::of(&l.id);
             let extension = l.path_suffixes.first()?;
-            (!tools.is_empty()).then(|| Language {
-                name: l.name.as_str(),
-                extension: extension.as_str(),
-                tools,
-            })
+            (!tools.is_empty()).then(|| Language { name: l.name.as_str(), extension: extension.as_str(), tools })
         })
         .collect();
     for l in REGISTERED.read().unwrap_or_else(|e| e.into_inner()).iter() {

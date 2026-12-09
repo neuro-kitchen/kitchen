@@ -297,11 +297,9 @@ impl Pyramid {
     }
 }
 
-
 fn check_base(base: u64) -> StoreResult<()> {
     if base == 0 {
         return Err(StoreError::InvalidConfig("min/max pyramid base must be at least 1 sample".into()));
     }
     Ok(())
 }
-

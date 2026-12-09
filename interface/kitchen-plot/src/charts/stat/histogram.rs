@@ -20,15 +20,17 @@ pub fn histogram(groups: &[Group], bins: usize, range: Option<(f64, f64)>, x_lab
 
 /// Each group's counts in `bins` equal bins over `range` (`None`: every value's): the start, the
 /// bin width and the counts by group.
-pub(crate) fn bin_counts(groups: &[Group], bins: usize, range: Option<(f64, f64)>) -> Option<(f64, f64, Vec<Vec<f32>>)> {
+pub(crate) fn bin_counts(
+    groups: &[Group],
+    bins: usize,
+    range: Option<(f64, f64)>,
+) -> Option<(f64, f64, Vec<Vec<f32>>)> {
     let bins = bins.max(1);
     let all: Vec<f64> = groups.iter().flat_map(|g| g.values.iter().copied()).collect();
     let sorted = sorted_finite(&all);
     let (lo, hi) = range.or_else(|| Some((*sorted.first()?, *sorted.last()?)))?;
     let width = if hi > lo { (hi - lo) / bins as f64 } else { 1.0 };
-    let counts = groups
-        .iter()
-        .map(|g| counts_in(&g.values, lo, hi, bins).into_iter().map(|c| c as f32).collect())
-        .collect();
+    let counts =
+        groups.iter().map(|g| counts_in(&g.values, lo, hi, bins).into_iter().map(|c| c as f32).collect()).collect();
     Some((lo, width, counts))
 }

@@ -3,7 +3,13 @@ use kitchen_plot::{Chart, ChartGrid, Ink, Layer, Palette, Range2, draw};
 
 #[test]
 fn a_point_is_drawn_where_it_is_and_in_its_colour() {
-    let c = Chart::with_extent(vec![Layer::Points(Points::new(Ink::instance(2), vec![(5.0, 5.0)]))], (0.0, 10.0), (0.0, 10.0), "", "");
+    let c = Chart::with_extent(
+        vec![Layer::Points(Points::new(Ink::instance(2), vec![(5.0, 5.0)]))],
+        (0.0, 10.0),
+        (0.0, 10.0),
+        "",
+        "",
+    );
     let p = Palette::LIGHT;
     let f = draw(&ChartGrid::one(c), &Range2::new((0.0, 10.0), (0.0, 10.0)), 101, 101, &p, 1.0);
     let centre = f.at(50, 50).unwrap();
@@ -27,7 +33,15 @@ fn instance_colours_are_less_colourful_on_dark_plots() {
     use kitchen_plot::Pixel;
     use kitchen_plot::raster::palette::INSTANCE_COLORS;
     let spread = |c: Pixel| c.r.max(c.g).max(c.b) as f32 - c.r.min(c.g).min(c.b) as f32;
-    let top = |c: Pixel| if c.r >= c.g && c.r >= c.b { 0 } else if c.g >= c.b { 1 } else { 2 };
+    let top = |c: Pixel| {
+        if c.r >= c.g && c.r >= c.b {
+            0
+        } else if c.g >= c.b {
+            1
+        } else {
+            2
+        }
+    };
     for (i, &want) in INSTANCE_COLORS.iter().enumerate() {
         let (light, dark) = (Palette::LIGHT.instance(i as u64), Palette::DARK.instance(i as u64));
         assert_eq!(light, want, "light plots keep the colours as they are");

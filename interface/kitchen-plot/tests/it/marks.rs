@@ -22,14 +22,28 @@ fn lines_are_drawn_in_both_directions() {
 fn polygons_and_areas_fill_their_inside_only() {
     let (f, p) = render(Layer::Polygons(Polygons::new(Ink::Text, vec![Polygons::rect(2.0, 2.0, 8.0, 8.0)])));
     assert!(inked(&f, &p, 50, 50) && !inked(&f, &p, 5, 5));
-    let area = Area { ink: Ink::Text, alpha: 1.0, along: Axis::Y, at: vec![1.0, 9.0], lower: vec![4.0, 4.0], upper: vec![6.0, 6.0] };
+    let area = Area {
+        ink: Ink::Text,
+        alpha: 1.0,
+        along: Axis::Y,
+        at: vec![1.0, 9.0],
+        lower: vec![4.0, 4.0],
+        upper: vec![6.0, 6.0],
+    };
     let (f, p) = render(Layer::Area(area));
     assert!(inked(&f, &p, 50, 50) && !inked(&f, &p, 20, 50));
 }
 
 #[test]
 fn heat_maps_colour_by_value_and_skip_nan() {
-    let h = Heatmap { x: (0.0, 10.0), y: (0.0, 10.0), cols: 2, rows: 1, values: vec![0.0, f32::NAN], range: Some((0.0, 1.0)) };
+    let h = Heatmap {
+        x: (0.0, 10.0),
+        y: (0.0, 10.0),
+        cols: 2,
+        rows: 1,
+        values: vec![0.0, f32::NAN],
+        range: Some((0.0, 1.0)),
+    };
     let (f, p) = render(Layer::Heatmap(h));
     assert_eq!(f.at(25, 50).unwrap(), p.heat(0.0));
     assert_ne!(f.at(75, 50).unwrap(), p.heat(1.0));

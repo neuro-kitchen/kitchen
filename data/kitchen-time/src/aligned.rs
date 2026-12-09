@@ -43,7 +43,9 @@ impl AlignedIndex {
 
     /// The source's span in reference time.
     pub fn span(&self) -> Option<TimeRange> {
-        self.index.span().map(|r| TimeRange::new(self.alignment.to_reference(r.start), self.alignment.to_reference(r.end)))
+        self.index
+            .span()
+            .map(|r| TimeRange::new(self.alignment.to_reference(r.start), self.alignment.to_reference(r.end)))
     }
 
     /// A reference range on the source's clock (infinite ends stay infinite).

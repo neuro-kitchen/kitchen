@@ -44,7 +44,9 @@ pub fn summarize_column(c: &Column, spec: &TableSpec) -> ColumnSummary {
 pub fn sort_order(data: &TableData, col: usize, ascending: bool) -> Vec<usize> {
     let mut order: Vec<usize> = (0..data.rows()).collect();
     match data.columns.get(col).map(|c| &c.values) {
-        Some(Values::Number(v)) => kitchen_dataframe::sort_by_numbers(&mut order, |r| v.get(r).copied().flatten(), !ascending),
+        Some(Values::Number(v)) => {
+            kitchen_dataframe::sort_by_numbers(&mut order, |r| v.get(r).copied().flatten(), !ascending)
+        }
         Some(Values::Text(v)) => {
             kitchen_dataframe::sort_by_text(&mut order, |r| v.get(r).and_then(|t| t.as_deref()), !ascending)
         }

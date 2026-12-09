@@ -43,10 +43,14 @@ pub struct RawLayout {
 impl RawLayout {
     /// The layout a sidecar states.
     pub fn from_sidecar(text: &str) -> StoreResult<Self> {
-        let v: Value = serde_json::from_str(text)
-            .map_err(|e| StoreError::UnsupportedFormat(format!("sidecar is not JSON ({e}): open it with the app's reader")))?;
+        let v: Value = serde_json::from_str(text).map_err(|e| {
+            StoreError::UnsupportedFormat(format!("sidecar is not JSON ({e}): open it with the app's reader"))
+        })?;
         let need = |k: &str| v.get(k).ok_or_else(|| StoreError::InvalidConfig(format!("sidecar has no {k:?}")));
-        let channels = need("channels")?.as_u64().filter(|c| *c > 0).ok_or_else(|| StoreError::InvalidConfig("channels".into()))?;
+        let channels = need("channels")?
+            .as_u64()
+            .filter(|c| *c > 0)
+            .ok_or_else(|| StoreError::InvalidConfig("channels".into()))?;
         let rate = need("sample_rate_hz")?.as_f64().filter(|r| r.is_finite() && *r > 0.0);
         let rate = rate.ok_or_else(|| StoreError::InvalidConfig("sample_rate_hz must be positive".into()))?;
         let name = v.get("format").or_else(|| v.get("dtype")).and_then(Value::as_str).unwrap_or("int16");
@@ -95,9 +99,11 @@ pub struct RawSignal {
 impl RawSignal {
     /// The file at `path`, laid out as its sidecar says.
     pub fn open(path: &Path) -> StoreResult<Self> {
-        let sidecar = sidecar_of(path)
-            .ok_or_else(|| StoreError::InvalidConfig(format!("{}: no .meta or .json sidecar beside it", path.display())))?;
-        let text = std::fs::read_to_string(&sidecar).map_err(|e| StoreError::Io(format!("{}: {e}", sidecar.display())))?;
+        let sidecar = sidecar_of(path).ok_or_else(|| {
+            StoreError::InvalidConfig(format!("{}: no .meta or .json sidecar beside it", path.display()))
+        })?;
+        let text =
+            std::fs::read_to_string(&sidecar).map_err(|e| StoreError::Io(format!("{}: {e}", sidecar.display())))?;
         Self::with_layout(path, RawLayout::from_sidecar(&text)?)
     }
 

@@ -2,7 +2,6 @@
 
 use kitchen_time::wall::rfc3339_utc;
 
-
 #[test]
 fn dates_are_the_civil_ones() {
     assert_eq!(rfc3339_utc(0), "1970-01-01T00:00:00Z");

@@ -55,6 +55,13 @@ impl TraceSource for MemoryTraces {
                 }
             }
         }
-        Some(Envelope { channels: channels.to_vec(), columns, samples: s0 as u64..s1 as u64, time: range, values, complete: true })
+        Some(Envelope {
+            channels: channels.to_vec(),
+            columns,
+            samples: s0 as u64..s1 as u64,
+            time: range,
+            values,
+            complete: true,
+        })
     }
 }

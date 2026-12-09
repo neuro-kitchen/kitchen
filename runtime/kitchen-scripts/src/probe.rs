@@ -76,9 +76,9 @@ pub fn compare(text: &Interface, probed: &RawSignature, opts: &Options) -> Vec<S
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::interface::RawArg;
     use std::path::Path;
     use std::process::Command;
-    use crate::interface::RawArg;
 
     #[test]
     fn a_function_that_differs_from_its_text_is_reported() {

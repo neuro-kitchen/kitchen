@@ -144,4 +144,3 @@ fn cell_errors(stderr: &str, file: &str, before: usize) -> String {
     }
     out.trim_end().to_string()
 }
-

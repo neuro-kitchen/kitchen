@@ -26,7 +26,9 @@ impl EntityPath {
         for part in &parts {
             let ok = part.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'));
             if !ok || *part == "." || *part == ".." {
-                return Err(format!("entity path {path:?}: part {part:?} may hold only letters, digits, '_', '-', '.'"));
+                return Err(format!(
+                    "entity path {path:?}: part {part:?} may hold only letters, digits, '_', '-', '.'"
+                ));
             }
         }
         Ok(Self(format!("/{}", parts.join("/"))))
@@ -113,9 +115,7 @@ pub struct Uuid7(u128);
 impl Uuid7 {
     /// A new id now.
     pub fn now() -> Self {
-        let ms = web_time::SystemTime::now()
-            .duration_since(web_time::UNIX_EPOCH)
-            .map_or(0, |d| d.as_millis() as u64);
+        let ms = web_time::SystemTime::now().duration_since(web_time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
         let mut random = [0u8; 10];
         // Without randomness the ids are still unique within a millisecond only by luck: the
         // time part still sorts them, and a store refuses duplicates

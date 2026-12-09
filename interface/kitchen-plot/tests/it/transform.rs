@@ -16,7 +16,12 @@ fn hexagons_hold_nearby_points_together() {
 fn contours_ring_a_peak() {
     // A cone peaking at the centre of a 21 × 21 grid: the half level is a closed ring
     let n = 21;
-    let v: Vec<f64> = (0..n * n).map(|k| { let (i, j) = ((k % n) as f64 - 10.0, (k / n) as f64 - 10.0); 10.0 - (i * i + j * j).sqrt() }).collect();
+    let v: Vec<f64> = (0..n * n)
+        .map(|k| {
+            let (i, j) = ((k % n) as f64 - 10.0, (k / n) as f64 - 10.0);
+            10.0 - (i * i + j * j).sqrt()
+        })
+        .collect();
     let segs = contour::segments(&v, n, n, (0.0, 21.0), (0.0, 21.0), 5.0);
     assert!(segs.len() > 20, "{} segments", segs.len());
     for [a, b] in segs {

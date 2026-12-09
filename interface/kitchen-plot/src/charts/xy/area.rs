@@ -4,7 +4,15 @@
 use crate::model::layer::{Area, Axis, Lines};
 use crate::model::{Chart, Ink, Layer};
 
-pub fn area(ink: Ink, x: Vec<f32>, lower: Vec<f32>, upper: Vec<f32>, middle: Option<Vec<f32>>, x_label: &str, y_label: &str) -> Option<Chart> {
+pub fn area(
+    ink: Ink,
+    x: Vec<f32>,
+    lower: Vec<f32>,
+    upper: Vec<f32>,
+    middle: Option<Vec<f32>>,
+    x_label: &str,
+    y_label: &str,
+) -> Option<Chart> {
     let mut layers = Vec::new();
     if let Some(m) = middle {
         layers.push(Layer::Lines(Lines::one(ink, x.iter().copied().zip(m).collect())));

@@ -88,7 +88,9 @@ impl TableLanguage {
     pub fn hint(self) -> &'static str {
         match self {
             TableLanguage::Python => "`df`: the table before the steps (Polars, else pandas); the answer: `result`",
-            TableLanguage::Rust => "`df`: the table before the steps (number(), text(), filter(), with()); the answer: `let result`",
+            TableLanguage::Rust => {
+                "`df`: the table before the steps (number(), text(), filter(), with()); the answer: `let result`"
+            }
             TableLanguage::Sql => "`t`: the table before the steps; earlier answers are q1, q2…",
         }
     }
@@ -116,11 +118,10 @@ pub fn wrapped(language: TableLanguage, code: &str) -> String {
 /// comments, to run separately. `from` names where they were written (`lucem's Analyze`).
 pub fn export(from: &str, language: TableLanguage, steps: &[(TableLanguage, String)]) -> String {
     let c = language.comment();
-    let mut out =
-        format!(
-            "{c} Table steps exported from {from} ({}); each reads `df`, the table before the steps, and leaves its answer in `result`.\n",
-            language.title()
-        );
+    let mut out = format!(
+        "{c} Table steps exported from {from} ({}); each reads `df`, the table before the steps, and leaves its answer in `result`.\n",
+        language.title()
+    );
     for (i, (l, code)) in steps.iter().enumerate() {
         out.push_str(&format!("\n{c} Step {}\n", i + 1));
         if *l != language {

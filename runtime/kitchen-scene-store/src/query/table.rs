@@ -7,20 +7,20 @@ use kitchen_dataframe::Table;
 use kitchen_scene::{EntityEntry, SceneQuery, TimeSource};
 use kitchen_time::{Alignment, TimeQuery};
 
-use super::answer::{Answer, Rows};
 use super::Store;
+use super::answer::{Answer, Rows};
 use crate::error::{StoreError, StoreResult};
 
 /// The table in `path`, stored as `format`.
 pub(super) fn read(path: &Path, format: &str) -> StoreResult<Table> {
     match format {
         // The bytes, then the table: the same on every target (the page's files arrive as bytes)
-        "parquet" => std::fs::read(path)
-            .map_err(|e| StoreError::Io(format!("{}: {e}", path.display())))
-            .and_then(|bytes| {
+        "parquet" => {
+            std::fs::read(path).map_err(|e| StoreError::Io(format!("{}: {e}", path.display()))).and_then(|bytes| {
                 kitchen_dataframe::parquet::from_parquet(bytes)
                     .map_err(|e| StoreError::Io(format!("{}: {e}", path.display())))
-            }),
+            })
+        }
         other => Err(StoreError::UnsupportedFormat(format!("{other} tables (Parquet is the standard's)"))),
     }
 }

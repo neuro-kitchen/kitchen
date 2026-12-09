@@ -22,7 +22,8 @@ impl PointIndex {
     /// The points of `chart`'s point layers (other layers are not picked).
     pub fn of(chart: &Chart) -> Self {
         let (x, y) = (chart.x, chart.y);
-        let mut index = PointIndex { x, y, buckets: vec![Vec::new(); SIDE * SIDE], coords: Vec::new(), layer_start: Vec::new() };
+        let mut index =
+            PointIndex { x, y, buckets: vec![Vec::new(); SIDE * SIDE], coords: Vec::new(), layer_start: Vec::new() };
         for (l, layer) in chart.layers.iter().enumerate() {
             index.layer_start.push(index.coords.len());
             let Layer::Points(p) = layer else { continue };

@@ -31,10 +31,13 @@ pub fn run_file(path: &Path, language: Language, input: &Value) -> Result<RunOut
         Language::Python => crate::languages::python::run::command(path),
         Language::Rust => crate::languages::rust::run::command(path),
     };
-    let mut child = cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| match language {
-        Language::Rust => crate::languages::rust::run::not_started(&e),
-        Language::Python => crate::languages::python::run::not_started(&e),
-    })?;
+    let mut child =
+        cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(
+            |e| match language {
+                Language::Rust => crate::languages::rust::run::not_started(&e),
+                Language::Python => crate::languages::python::run::not_started(&e),
+            },
+        )?;
     if let Some(mut stdin) = child.stdin.take() {
         use std::io::Write as _;
         let _ = writeln!(stdin, "{input}");
