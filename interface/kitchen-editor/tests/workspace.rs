@@ -273,7 +273,7 @@ fn the_status_bar_and_the_view_menu_drive_the_docks(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn scripts_open_as_tabs_and_keep_their_edits(cx: &mut TestAppContext) {
+fn each_script_opens_in_its_own_tab_and_keeps_its_edits(cx: &mut TestAppContext) {
     let (window, g) = open(cx);
     cx.update(|cx| g.shell.update(cx, |s, cx| assert!(s.set_workspace("code", cx))));
     frame(cx, window);
@@ -286,12 +286,11 @@ fn scripts_open_as_tabs_and_keep_their_edits(cx: &mut TestAppContext) {
         frame(cx, window);
     };
     let tabs = |cx: &mut TestAppContext| cx.update(|cx| ws.read(cx).open_tabs().len());
-    // Opening another script turns the preview tab to it
+    // Each script opened gets its own tab, kept until it is closed
     select(at("broken", cx), cx);
     let before = tabs(cx);
     select(at("spikes", cx), cx);
-    assert_eq!(tabs(cx), before, "the preview tab was reused");
-    // An edit keeps the tab: the next script opens beside it
+    assert_eq!(tabs(cx), before + 1, "a new tab");
     let editor = cx.update(|cx| ws.read(cx).editor()).unwrap();
     cx.update_window(window, |_, window, cx| {
         editor.update(cx, |e, cx| {
@@ -302,7 +301,9 @@ fn scripts_open_as_tabs_and_keep_their_edits(cx: &mut TestAppContext) {
     .unwrap();
     frame(cx, window);
     select(at("explore", cx), cx);
-    assert_eq!(tabs(cx), before + 1);
+    assert_eq!(tabs(cx), before + 2);
+    select(at("broken", cx), cx);
+    assert_eq!(tabs(cx), before + 2, "a script with a tab shows it");
     // Back on the edited tab: its edits and its unsaved state are as they were left
     select(at("spikes", cx), cx);
     let text = cx.update(|cx| ws.read(cx).editor().map(|e| e.read(cx).text(cx))).unwrap();
@@ -381,4 +382,38 @@ fn problems_are_grouped_by_file_and_a_click_opens_it(cx: &mut TestAppContext) {
     let now = cx.update(|cx| ws.read(cx).selected().map(|s| s.name().to_string()));
     assert_eq!(now.as_deref(), Some("broken"), "a click opens the file");
     assert_eq!(cx.update(|cx| ws.read(cx).editor().unwrap().read(cx).cursor_line(cx)), 3, "at the line");
+}
+
+#[gpui_kit::test]
+fn ctrl_backtick_toggles_the_console_and_scripts_split_side_by_side(cx: &mut TestAppContext) {
+    let (window, g) = open(cx);
+    cx.update(|cx| g.shell.update(cx, |s, cx| assert!(s.set_workspace("code", cx))));
+    frame(cx, window);
+    let (ws, r) = (g.code.clone(), g.registry.clone());
+    let run = |id: &'static str, cx: &mut TestAppContext| {
+        cx.update_window(window, |_, window, cx| r.run(id, Value::Null, window, cx)).unwrap().unwrap();
+        frame(cx, window);
+        frame(cx, window);
+    };
+    let console = |cx: &mut TestAppContext| {
+        cx.update_window(window, |_, window, _| window.try_find("console-run").is_some()).unwrap()
+    };
+    // The Console shows at start: Ctrl+` hides its dock, again shows it
+    assert!(console(cx));
+    run("code.show_console", cx);
+    assert!(!console(cx), "hidden");
+    run("code.show_console", cx);
+    assert!(console(cx), "shown again");
+    // Two scripts in tabs, then Split Right: two groups side by side
+    let at = |name: &str, cx: &mut TestAppContext| {
+        cx.update(|cx| ws.read(cx).scripts().iter().position(|s| s.name() == name)).unwrap()
+    };
+    for name in ["broken", "spikes"] {
+        let i = at(name, cx);
+        cx.update_window(window, |_, window, cx| ws.update(cx, |w, cx| w.select(i, window, cx))).unwrap();
+        frame(cx, window);
+    }
+    assert_eq!(cx.update(|cx| ws.read(cx).editor_groups(cx)), 1);
+    run("code.split_right", cx);
+    assert_eq!(cx.update(|cx| ws.read(cx).editor_groups(cx)), 2);
 }

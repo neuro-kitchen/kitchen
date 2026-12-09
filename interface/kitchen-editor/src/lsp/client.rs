@@ -44,6 +44,11 @@ impl Drop for LspClient {
 }
 
 impl LspClient {
+    /// `ty`, `ruff`, `rust-analyzer`.
+    pub fn name(&self) -> &'static str {
+        self.name
+    }
+
     /// Starts `program args…` for the folder `root` and initialises it.
     pub fn start(name: &'static str, program: &Path, args: &[&str], root: &Path) -> Result<Arc<Self>> {
         let mut child = Command::new(program)

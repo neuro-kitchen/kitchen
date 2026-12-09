@@ -49,16 +49,16 @@ impl Part {
 
 /// The Scripts pane and the dock of the editor and the tool tabs.
 pub(super) struct Layout {
-    area: Entity<DockArea>,
+    pub(super) area: Entity<DockArea>,
     /// The Console it was built with (another one rebuilds the tool tabs).
     console: Option<EntityId>,
     /// Each tool tab and its id in the dock.
-    tabs: Vec<(Part, PanelId)>,
+    pub(super) tabs: Vec<(Part, PanelId)>,
     scripts_open: bool,
     scripts_side: PaneSide,
     scripts_w: f32,
     /// Each script tab: its script and its id in the dock.
-    editors: Vec<(PathBuf, PanelId, Entity<EditorPanel>)>,
+    pub(super) editors: Vec<(PathBuf, PanelId, Entity<EditorPanel>)>,
     /// Tabs to take out of the dock at the next frame (it needs the window).
     to_close: Vec<Entity<EditorPanel>>,
     _console_events: Option<Subscription>,
@@ -194,18 +194,6 @@ impl CodeWorkspace {
         let p = EditorPanel::new(me, Some(path.to_path_buf()), cx);
         l.editors.push((path.to_path_buf(), PanelId::from(p.entity_id()), p.clone()));
         l.area.update(cx, |a, cx| a.add_panel_view(panel_handle(p), DockPlacement::Center, None, window, cx));
-    }
-
-    /// The preview tab of `old` now shows `new`.
-    pub(super) fn retarget_tab(&mut self, old: &Path, new: &Path, cx: &mut Context<Self>) {
-        let Some(l) = &mut self.layout else { return };
-        if let Some(t) = l.editors.iter_mut().find(|t| t.0 == old) {
-            t.0 = new.to_path_buf();
-            t.2.update(cx, |p, cx| {
-                p.path = Some(new.to_path_buf());
-                cx.notify();
-            });
-        }
     }
 
     /// Shows tab `path` in its group.
@@ -370,7 +358,7 @@ impl Render for CodeWorkspace {
     }
 }
 
-/// A script's tab in the dock's centre: its name (● while unsaved, slanted while a preview), its
+/// A script's tab in the dock's centre: its name (● while unsaved), its
 /// bar and code. The selected script's tab shows the workspace's editor; another tab in view (a
 /// split) shows its kept editor, and a click selects it.
 pub struct EditorPanel {
@@ -439,7 +427,7 @@ impl Panel for EditorPanel {
         let name = path.file_name().map_or_else(|| "Editor".into(), |n| n.to_string_lossy().into_owned());
         let text = if w.tab_dirty(path) { format!("{name} ●") } else { name };
         let title = panels::tab_title(IconName::FileCode, text);
-        if w.tab_preview(path) { div().italic().child(title).into_any_element() } else { title.into_any_element() }
+        title.into_any_element()
     }
 
     fn zoom_control(&self, _: &App) -> Option<PanelControl> {
@@ -472,7 +460,27 @@ impl Render for EditorPanel {
             },
             _ => self.ws.update(cx, |w, cx| w.editor_part(window, cx)),
         };
-        div().size_full().min_h_0().child(body)
+        // A script dragged from the tree: dropped on the left half it opens in this group, on the
+        // right half in a new group beside it (side by side)
+        let zones = cx.has_active_drag().then(|| {
+            let zone = |right: bool| {
+                let ws = self.ws.downgrade();
+                div()
+                    .id(if right { "code-drop-right" } else { "code-drop-here" })
+                    .absolute()
+                    .top_0()
+                    .bottom_0()
+                    .w_1_2()
+                    .when(right, |d| d.right_0())
+                    .when(!right, |d| d.left_0())
+                    .drag_over::<super::folders::Dragged>(|d, _, _, _| d.bg(color::accent_mark().opacity(0.12)))
+                    .on_drop(move |d: &super::folders::Dragged, window, cx| {
+                        let _ = ws.update(cx, |w, cx| w.open_dropped(&d.path, right, window, cx));
+                    })
+            };
+            [zone(false), zone(true)]
+        });
+        div().relative().size_full().min_h_0().child(body).children(zones.into_iter().flatten())
     }
 }
 

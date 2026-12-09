@@ -96,10 +96,6 @@ impl CodeWorkspace {
                 return;
             }
             this.dirty = true;
-            // An edited preview tab stays
-            if this.preview.is_some() && this.preview.as_ref() == this.selected().map(|s| &s.path) {
-                this.preview = None;
-            }
             // The servers see each edit (their problems come back as you type)
             if let Some(path) = this.selected().map(|s| s.path.clone()) {
                 let uri = crate::lsp::uri(&path);
@@ -203,39 +199,14 @@ impl CodeWorkspace {
         true
     }
 
-    /// `path` as a tab: the one it has, else the preview tab turned to it (when not edited),
-    /// else a new preview tab.
+    /// `path` as a tab: the one it has, else a new one beside the others (each script opened
+    /// keeps its tab until it is closed, as in Zed and VS Code).
     fn open_tab(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
-        if self.open.iter().any(|p| p == path) {
-            self.show_tab(path, window, cx);
-            return;
+        if !self.open.iter().any(|p| p == path) {
+            self.open.push(path.to_path_buf());
+            self.add_tab(path, window, cx);
         }
-        let reuse = self
-            .preview
-            .clone()
-            .filter(|p| !self.buffers.get(p).is_some_and(|b| b.2))
-            .filter(|p| !(self.dirty && self.selected().is_some_and(|s| &s.path == p)));
-        match reuse.and_then(|p| self.open.iter().position(|o| *o == p)) {
-            Some(ix) => {
-                let old = std::mem::replace(&mut self.open[ix], path.to_path_buf());
-                self.buffers.remove(&old);
-                self.retarget_tab(&old, path, cx);
-            }
-            None => {
-                self.open.push(path.to_path_buf());
-                self.add_tab(path, window, cx);
-            }
-        }
-        self.preview = Some(path.to_path_buf());
         self.show_tab(path, window, cx);
-    }
-
-    /// Keeps tab `path` open when it is the preview (a double-click, an edit).
-    pub(super) fn pin_tab(&mut self, path: &Path, cx: &mut Context<Self>) {
-        if self.preview.as_deref() == Some(path) {
-            self.preview = None;
-            cx.notify();
-        }
     }
 
     /// A tab closed: its editor goes, and another open tab shows when it was the selected one.
@@ -259,9 +230,6 @@ impl CodeWorkspace {
     fn forget_tab(&mut self, path: &Path, cx: &mut Context<Self>) {
         self.open.retain(|p| p != path);
         self.buffers.remove(path);
-        if self.preview.as_deref() == Some(path) {
-            self.preview = None;
-        }
         self.drop_tab_panel(path, cx);
     }
 
@@ -271,11 +239,6 @@ impl CodeWorkspace {
             return self.dirty;
         }
         self.buffers.get(path).is_some_and(|b| b.2)
-    }
-
-    /// Tab `path` is the preview.
-    pub(super) fn tab_preview(&self, path: &Path) -> bool {
-        self.preview.as_deref() == Some(path)
     }
 
     /// The editor of a tab not selected now (its split shows it).

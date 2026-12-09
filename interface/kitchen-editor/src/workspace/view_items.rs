@@ -11,7 +11,7 @@ use super::layout::Part;
 use super::*;
 
 /// The View commands' ids, in the menu's order (`None`: a separator).
-const VIEW: [Option<&str>; 18] = [
+const VIEW: [Option<&str>; 21] = [
     Some("code.zoom_in"),
     Some("code.zoom_out"),
     Some("code.zoom_reset"),
@@ -19,6 +19,9 @@ const VIEW: [Option<&str>; 18] = [
     Some("code.toggle_scripts"),
     Some("code.toggle_bottom"),
     Some("code.toggle_docks"),
+    None,
+    Some("code.split_right"),
+    Some("code.split_down"),
     None,
     Some("code.show_console"),
     Some("code.show_output"),
@@ -134,6 +137,22 @@ impl CodeWorkspace {
                 w.toggle_wrap(window, cx)
             }),
         ];
+        let splits: [(&str, &str, &str, IconName, Run); 2] = [
+            ("code.split_right", "Split Right", "secondary-\\", IconName::PanelRight, |w, window, cx| {
+                w.split_tab(gpui_kit::base::Placement::Right, window, cx)
+            }),
+            ("code.split_down", "Split Down", "secondary-k secondary-\\", IconName::PanelBottom, |w, window, cx| {
+                w.split_tab(gpui_kit::base::Placement::Bottom, window, cx)
+            }),
+        ];
+        for (id, title, key, icon, f) in splits {
+            registry.add(
+                CommandSpec::new(id, title, icon, on(&me, f))
+                    .group("View")
+                    .key(key)
+                    .hint("The open script beside the others: two scripts side by side"),
+            );
+        }
         for (id, title, group, key, icon, f) in edits {
             registry.add(CommandSpec::new(id, title, icon, on(&me, f)).group(group).hint(with_key(title, key)));
         }
@@ -146,10 +165,10 @@ impl CodeWorkspace {
         for (id, part, key) in parts {
             let me = me.clone();
             let mut c = CommandSpec::new(id, part.name(), part.icon(), move |window, cx| {
-                let _ = me.update(cx, |w, cx| w.show_part(part, window, cx));
+                let _ = me.update(cx, |w, cx| w.toggle_part(part, window, cx));
             })
             .group("View")
-            .hint(format!("Shows the {} tab", part.name()));
+            .hint(format!("Shows the {} tab, or hides its dock when it shows", part.name()));
             if let Some(key) = key {
                 c = c.key(key);
             }
@@ -191,7 +210,7 @@ impl CodeWorkspace {
             };
             let caret = w.editor().map(|e| {
                 let (line, col) = e.read(cx).cursor_point(cx);
-                format!("{}:{}", line + 1, col + 1)
+                format!("Ln {}, Col {}", line + 1, col + 1)
             });
             let language = w.selected().map(|s| match s.language {
                 CodeLanguage::Python => "Python",
@@ -201,6 +220,13 @@ impl CodeWorkspace {
             });
             let message = w.message.clone();
             let running = w.running.is_some();
+            // The language servers on this script: ● green when running, a hollow one when missing
+            let servers: Vec<(String, bool)> = w
+                .attached
+                .iter()
+                .map(|c| (c.name().to_string(), true))
+                .chain(w.missing_servers.iter().map(|n| (n.to_string(), false)))
+                .collect();
             h_flex()
                 .size_full()
                 .gap(px(theme::XS))
@@ -223,6 +249,30 @@ impl CodeWorkspace {
                 }))
                 .children(caret.map(|c| div().px(px(theme::XS)).text_color(color::text_muted()).child(c)))
                 .children(language.map(|l| div().px(px(theme::XS)).text_color(color::text_muted()).child(l)))
+                .children(servers.into_iter().map(|(name, on)| {
+                    h_flex()
+                        .id(SharedString::from(format!("code-status-server-{name}")))
+                        .px(px(theme::XS))
+                        .gap(px(4.))
+                        .items_center()
+                        .text_color(color::text_muted())
+                        .child(
+                            div()
+                                .size(px(8.))
+                                .rounded_full()
+                                .when(on, |d| d.bg(color::success()))
+                                .when(!on, |d| d.border_1().border_color(color::warning())),
+                        )
+                        .child(name.clone())
+                        .tooltip(move |window, cx| {
+                            let tip = if on {
+                                format!("{name}: running on this script")
+                            } else {
+                                format!("{name}: not installed (Programs › Language servers)")
+                            };
+                            gpui_kit::component::tooltip::Tooltip::new(tip).build(window, cx)
+                        })
+                }))
                 .into_any_element()
         })
     }

@@ -41,6 +41,7 @@ use crate::store::{FileStore, ScriptStore};
 use gpui_kit::AnyElement;
 
 mod actions;
+mod arrange;
 mod cells_run;
 mod documents;
 mod edit_ops;
@@ -138,10 +139,8 @@ pub struct CodeWorkspace {
     /// A new script and its template: removed when another is opened while it is still the
     /// template (a script nobody wrote in is not kept).
     untouched: Option<(PathBuf, String)>,
-    /// The scripts open as tabs, in order, and the preview tab (replaced by the next script opened
-    /// until it is edited).
+    /// The scripts open as tabs, in order (each until it is closed).
     open: Vec<PathBuf>,
-    preview: Option<PathBuf>,
     /// The editors of open tabs not selected now: their edits and undo kept, and whether they
     /// differ from their files.
     buffers: HashMap<PathBuf, (Entity<CodeView>, Subscription, bool)>,
@@ -256,7 +255,6 @@ impl CodeWorkspace {
             conflict: None,
             untouched: None,
             open: Vec::new(),
-            preview: None,
             buffers: HashMap::new(),
             formatted: None,
             shown_formatted: None,
