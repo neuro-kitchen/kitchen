@@ -80,14 +80,17 @@ impl CodeWorkspace {
                 }
             }
             this.refresh_changes(cx);
+            this.refresh_cells(cx);
             cx.notify();
         });
+        self.cell_runs = Some(Self::watch_cells(&editor, cx));
         complete::attach(&editor, self.vocabulary.clone(), cx);
         self.attach_servers(&s, &text, &editor, cx);
         self.tracking = Some(ChangeTracking::open(&s.path, &text, self.change_base));
         self.watched = Some(Watched::new(&s.path, &text));
         self.conflict = None;
         self.editor = Some((editor, sub));
+        self.refresh_cells(cx);
         self.selected = Some(i);
         self.dirty = false;
         self.output = None;

@@ -126,7 +126,8 @@ impl CodeWorkspace {
             && self.open_path(file, window, cx)
             && let Some(editor) = self.editor()
         {
-            let line = *line;
+            // The event's line counts from 0, go_to_line's from 1
+            let line = *line + 1;
             editor.update(cx, |e, cx| e.go_to_line(line, window, cx));
         }
     }
@@ -199,8 +200,8 @@ impl CodeWorkspace {
 impl Render for CodeWorkspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.ensure_layout(window, cx);
-        if self.reveal.take() == Some(Part::Output) {
-            self.show_part(Part::Output, window, cx);
+        if let Some(part) = self.reveal.take() {
+            self.show_part(part, window, cx);
         }
         let (left_rail, right_rail) = self.rails(cx);
         let scripts = self.layout.as_ref().filter(|l| l.scripts_open).map(|l| l.scripts_w);

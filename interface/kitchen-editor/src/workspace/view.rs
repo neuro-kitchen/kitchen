@@ -20,8 +20,16 @@ impl CodeWorkspace {
             (Some(c), Some((i, o))) => format!("Command \"{c}\" · node {} → {}", ports(i), ports(o)),
             (Some(c), None) => format!("Command \"{c}\""),
             (None, Some((i, o))) => format!("Node {} → {}", ports(i), ports(o)),
+            (None, None) if !self.cells.is_empty() => String::new(),
             (None, None) => "A plain script (add `kitchen: command = …` or `node = …` to its header)".into(),
         });
+        // A cell document says so first
+        let what = what.map(|w| match (self.cells.len(), w.is_empty()) {
+            (0, _) => w,
+            (n, true) => format!("Cell document · {n}"),
+            (n, false) => format!("Cell document · {n} · {w}"),
+        });
+        let cells = !self.cells.is_empty();
         let is_node = selected.as_ref().is_some_and(|s| s.meta.node.is_some());
 
         // The bar: what the script is, then what the workspace does (the dock tab names it)
@@ -95,20 +103,49 @@ impl CodeWorkspace {
                             }
                         })),
                 )
-                .child(
-                    Button::new("code-run")
-                        .small()
-                        .primary()
-                        .icon(IconName::Play)
-                        .label(if running { "Running…" } else { "Run" })
-                        .tooltip(with_key("Run", "run"))
-                        .disabled(running)
-                        .on_click(cx.listener(|w, _, _, cx| {
-                            if let Err(e) = w.run_selected(Value::Null, cx) {
-                                w.message = Some((true, e));
-                            }
-                        })),
-                )
+                .when(cells, |d| {
+                    d.child(
+                        Button::new("code-run-all")
+                            .small()
+                            .ghost()
+                            .label("Run all")
+                            .tooltip("Run every cell in order, in the Console")
+                            .on_click(cx.listener(|w, _, _, cx| {
+                                if let Err(e) = w.run_all_cells(cx) {
+                                    w.message = Some((true, e));
+                                }
+                            })),
+                    )
+                    .child(
+                        Button::new("code-run-cell")
+                            .small()
+                            .primary()
+                            .icon(IconName::Play)
+                            .label("Run cell")
+                            .tooltip(with_key("Run the cell at the caret (Shift+Enter: and move on)", "run"))
+                            .on_click(cx.listener(|w, _, _, cx| {
+                                if let Err(e) = w.run_cell(cx) {
+                                    w.message = Some((true, e));
+                                }
+                            })),
+                    )
+                })
+                .when(!cells, |d| {
+                    d.child(
+                        Button::new("code-run")
+                            .small()
+                            .primary()
+                            .icon(IconName::Play)
+                            .label(if running { "Running…" } else { "Run" })
+                            .tooltip(with_key("Run", "run"))
+                            .disabled(running)
+                            .on_click(cx.listener(|w, _, _, cx| {
+                                if let Err(e) = w.run_selected(Value::Null, cx) {
+                                    w.message = Some((true, e));
+                                }
+                            })),
+                    )
+                })
                 .when(self.store.is_files(), |row| {
                     row.child(
                         Button::new("code-open-external")
@@ -222,8 +259,26 @@ impl CodeWorkspace {
                     w.message = Some((true, e));
                 }
             }))
+            // Shift+Enter in a cell document runs the cell and moves on (elsewhere: a new line)
+            .capture_key_down(cx.listener(|w, e: &gpui_kit::KeyDownEvent, window, cx| {
+                let k = &e.keystroke;
+                if k.key == "enter"
+                    && k.modifiers.shift
+                    && !k.modifiers.control
+                    && !k.modifiers.platform
+                    && !k.modifiers.alt
+                    && w.has_cells()
+                {
+                    if let Err(e) = w.run_cell_and_move(window, cx) {
+                        w.message = Some((true, e));
+                    }
+                    cx.stop_propagation();
+                }
+            }))
             .on_action(cx.listener(|w, _: &RunScript, _, cx| {
-                if let Err(e) = w.run_selected(Value::Null, cx) {
+                // In a cell document Ctrl+Enter runs the cell at the caret
+                let ran = if w.has_cells() { w.run_cell(cx) } else { w.run_selected(Value::Null, cx) };
+                if let Err(e) = ran {
                     w.message = Some((true, e));
                 }
             }))

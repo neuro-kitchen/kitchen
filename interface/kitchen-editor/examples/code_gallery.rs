@@ -29,6 +29,16 @@ print(f"Counting on {input['context']['image']} (min area {min_area})")
 print(json.dumps({"image": input["context"]["image"], "cells": 2712 if min_area <= 20 else 2539}))
 "#;
 
+/// A cell document: each `# %%` starts a cell; ▶, Ctrl+Enter or Shift+Enter runs one in the Console.
+pub const EXPLORE: &str = r#"# A cell document: Ctrl+Enter runs a cell, Shift+Enter runs it and moves on
+# %% Areas
+areas = [52.0, 87.5, 140.2]
+len(areas)
+
+# %% Mean area
+sum(areas) / len(areas)
+"#;
+
 pub const BROKEN: &str = r#"# kitchen: command = Broken script
 import json, sys
 
@@ -46,7 +56,9 @@ fn main() {}
 /// Writes the demo scripts into `dir`.
 pub fn write(dir: &Path) {
     std::fs::create_dir_all(dir).unwrap();
-    for (name, text) in [("count_cells.py", COUNT), ("broken.py", BROKEN), ("spikes.rs", SIGNAL)] {
+    for (name, text) in
+        [("count_cells.py", COUNT), ("broken.py", BROKEN), ("spikes.rs", SIGNAL), ("explore.py", EXPLORE)]
+    {
         std::fs::write(dir.join(name), text).unwrap();
     }
 }

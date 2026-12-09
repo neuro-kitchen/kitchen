@@ -55,7 +55,7 @@ pub mod workspace;
 
 pub use changes::{ChangeBase, ChangeTracking};
 pub use complete::{Entry, EntryKind, Vocabulary};
-pub use console::{ConsoleEvent, ConsoleHost, ConsoleView, Source, language_chip};
+pub use console::{ConsoleEvent, ConsoleHost, ConsoleView, Source, language_chip, language_label};
 pub use external::ExternalEditor;
 pub use header::{Port, ScriptMeta};
 /// What a Console host speaks.

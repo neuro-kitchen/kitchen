@@ -76,7 +76,7 @@ fn scripts_become_commands_and_nodes(cx: &mut TestAppContext) {
     frame(cx, window);
     let ws = g.code.clone();
     let names: Vec<String> = cx.update(|cx| ws.read(cx).scripts().iter().map(|s| s.name()).collect());
-    assert_eq!(names, vec!["broken", "count_cells", "spikes"]);
+    assert_eq!(names, vec!["broken", "count_cells", "explore", "spikes"]);
 
     // Nodes: the image one is a node; the signal one names types this app does not have
     let (nodes, bad) = cx.update(|cx| ws.read(cx).nodes());
@@ -180,4 +180,33 @@ fn a_document_is_shown_view_only_and_the_script_keeps_its_edits(cx: &mut TestApp
         assert_eq!(ws.read(cx).editor(), Some(editor.clone()));
         assert_eq!(editor.read(cx).text(cx), "# edited");
     });
+}
+
+#[gpui_kit::test]
+fn a_cell_document_runs_its_cells_in_the_console(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let (window, g) = open(cx);
+    cx.update(|cx| g.shell.update(cx, |s, cx| assert!(s.set_workspace("code", cx))));
+    frame(cx, window);
+    let ws = g.code.clone();
+    let explore = cx.update(|cx| ws.read(cx).scripts().iter().position(|s| s.name() == "explore")).unwrap();
+    cx.update_window(window, |_, window, cx| ws.update(cx, |w, cx| w.select(explore, window, cx))).unwrap();
+    frame(cx, window);
+    assert!(cx.update(|cx| ws.read(cx).has_cells()));
+    // The bar offers the cells' runs
+    cx.update_window(window, |_, window, cx| window.click("code-run-all", cx)).unwrap();
+    let console = cx.update(|cx| ws.read(cx).console()).expect("the gallery has a Console");
+    for _ in 0..1000 {
+        frame(cx, window);
+        if !cx.update(|cx| console.read(cx).is_busy()) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let outputs = cx.update(|cx| console.read(cx).outputs());
+    assert_eq!(outputs.len(), 2, "{outputs:?}");
+    assert_eq!(outputs[0].0, "explore.py · cell 1");
+    assert!(outputs[0].1.contains('3'), "{outputs:?}");
+    assert_eq!(outputs[1].0, "explore.py · cell 2");
+    assert!(outputs[1].1.contains("93.2"), "{outputs:?}");
 }

@@ -39,6 +39,7 @@ use crate::script::Script;
 use crate::store::{FileStore, ScriptStore};
 
 mod actions;
+mod cells_run;
 mod documents;
 mod files;
 mod folders;
@@ -105,6 +106,9 @@ pub struct CodeWorkspace {
     document: Option<usize>,
     selected: Option<usize>,
     editor: Option<(Entity<CodeView>, Subscription)>,
+    /// The open script's cells (none: a plain script), and the ▶ clicks of its editor.
+    cells: Vec<crate::cells::Cell>,
+    cell_runs: Option<Subscription>,
     /// The editor's text differs from the file.
     dirty: bool,
     /// Change marks shown in the gutter (the toggle), against what.
@@ -217,6 +221,8 @@ impl CodeWorkspace {
             document: None,
             selected: None,
             editor: None,
+            cells: Vec::new(),
+            cell_runs: None,
             dirty: false,
             show_changes: false,
             change_base: ChangeBase::default(),
@@ -267,6 +273,11 @@ impl CodeWorkspace {
     /// Puts `console` in the pinned group, with Variables beside it.
     pub fn set_console(&mut self, console: Entity<crate::console::ConsoleView>) {
         self.repl = Some(console);
+    }
+
+    /// The Console in the pinned group, when the app gave one.
+    pub fn console(&self) -> Option<Entity<crate::console::ConsoleView>> {
+        self.repl.clone()
     }
 
     /// Runs scripts with `runner` instead of the default.
