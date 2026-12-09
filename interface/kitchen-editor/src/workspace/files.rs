@@ -301,14 +301,16 @@ impl CodeWorkspace {
             );
         }
         let me = cx.entity().downgrade();
+        let side = self.group_side(super::layout::Group::Scripts);
         v_flex()
             .id("code-scripts-pane")
             .size_full()
             .context_menu(move |m: PopupMenu, _, _| {
-                let me = me.clone();
-                m.item(PopupMenuItem::new("Look for scripts again").on_click(move |_, _, cx| {
-                    let _ = me.update(cx, |w, cx| w.rescan(cx));
-                }))
+                let again = me.clone();
+                let m = m.item(PopupMenuItem::new("Look for scripts again").on_click(move |_, _, cx| {
+                    let _ = again.update(cx, |w, cx| w.rescan(cx));
+                }));
+                super::layout::move_items(m.separator(), me.clone(), super::layout::Group::Scripts, side)
             })
             .bg(color::panel())
             .child(
