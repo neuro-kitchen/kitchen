@@ -29,6 +29,9 @@ fn each_language_has_its_comment_and_bare_marks_count() {
     assert_eq!(cells[1].body(sql), "SELECT 2");
     assert_eq!(parse("%% rs\nlet x = 1;\n", CodeLanguage::Python)[0].language, CodeLanguage::Rust);
     assert_eq!(parse("// %% a\nfn f() {}\n", CodeLanguage::Rust)[0].title, "a");
+    // Another language's comment is not a mark: `# %%` would not compile in Rust
+    assert!(parse("# %% a\nfn f() {}\n", CodeLanguage::Rust).is_empty());
+    assert!(parse("// %% a\nx = 1\n", CodeLanguage::Python).is_empty());
 }
 
 #[test]
@@ -59,4 +62,13 @@ fn a_new_cell_goes_after_the_last() {
     let cells = parse(&text, CodeLanguage::Rust);
     assert_eq!(cells.len(), 2);
     assert_eq!(cells[1].body(&text), "");
+}
+
+#[test]
+fn a_cell_goes_in_after_the_current_one() {
+    let text = "# %% a\nx = 1\n# %% b\ny = 2";
+    let (out, line) = with_cell_at(text, 2, CodeLanguage::Python);
+    assert_eq!(out, "# %% a\nx = 1\n\n# %%\n\n# %% b\ny = 2");
+    assert_eq!(line, 4);
+    assert_eq!(parse(&out, CodeLanguage::Python).len(), 3);
 }

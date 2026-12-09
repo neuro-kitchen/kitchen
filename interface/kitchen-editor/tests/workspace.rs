@@ -230,4 +230,15 @@ fn a_cell_document_runs_its_cells_in_the_console(cx: &mut TestAppContext) {
     assert!(outputs[1].1.contains('3'), "{outputs:?}");
     assert_eq!(outputs[2].0, "explore.py · cell 2");
     assert!(outputs[2].1.contains("93.2"), "{outputs:?}");
+    // Run Above on the second mark (line 5) runs the first cell only
+    let editor = cx.update(|cx| ws.read(cx).editor()).unwrap();
+    cx.update(|cx| {
+        editor.update(cx, |_, cx| {
+            cx.emit(kitchen_ui::widgets::CellRun { line: 5, what: kitchen_ui::widgets::CellRunKind::Above })
+        })
+    });
+    settle(cx);
+    let outputs = cx.update(|cx| console.read(cx).outputs());
+    assert_eq!(outputs.len(), 4, "{outputs:?}");
+    assert_eq!(outputs[3].0, "explore.py · cell 1");
 }

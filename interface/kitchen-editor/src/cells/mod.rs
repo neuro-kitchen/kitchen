@@ -46,7 +46,7 @@ pub fn parse(text: &str, language: CodeLanguage) -> Vec<Cell> {
     let lines: Vec<&str> = text.split('\n').collect();
     let mut cells: Vec<Cell> = Vec::new();
     for (i, line) in lines.iter().enumerate() {
-        let Some((lang, title)) = mark(line) else { continue };
+        let Some((lang, title)) = mark(line, language) else { continue };
         if let Some(last) = cells.last_mut() {
             last.end = i;
         }
@@ -71,6 +71,24 @@ pub fn with_new_cell(text: &str, language: CodeLanguage) -> (String, usize) {
     (out, line)
 }
 
+/// The text with a new, empty cell starting at line `at` (the end of the cell before it), and
+/// the line its code goes on: what Alt+Enter makes.
+pub fn with_cell_at(text: &str, at: usize, language: CodeLanguage) -> (String, usize) {
+    let mut lines: Vec<String> = text.split('\n').map(str::to_string).collect();
+    let at = at.min(lines.len());
+    // A blank line between the cells, unless there is one
+    let blank = at > 0 && !lines[at - 1].trim().is_empty();
+    let mut new = Vec::new();
+    if blank {
+        new.push(String::new());
+    }
+    new.push(format!("{} %%", comment(language)));
+    new.push(String::new());
+    let code = at + new.len() - 1;
+    lines.splice(at..at, new);
+    (lines.join("\n"), code)
+}
+
 /// The comment a language's marks follow (`#` for Python and plain text).
 pub fn comment(language: CodeLanguage) -> &'static str {
     match language {
@@ -90,10 +108,16 @@ pub fn named(word: &str) -> Option<CodeLanguage> {
     }
 }
 
-/// A `%%` mark: the language it names, if any, and its title.
-fn mark(line: &str) -> Option<(Option<CodeLanguage>, String)> {
+/// A `%%` mark in a file in `language`: the language it names, if any, and its title. It is
+/// written in the file's own comment (`# %%`, `// %%`, `-- %%`; any of them in plain text), so
+/// the file stays valid code; a bare `%%` counts too.
+fn mark(line: &str, language: CodeLanguage) -> Option<(Option<CodeLanguage>, String)> {
     let t = line.trim_start();
-    let t = ["#", "--", "//"].iter().find_map(|c| t.strip_prefix(c)).unwrap_or(t).trim_start();
+    let comments: &[&str] = match language {
+        CodeLanguage::Python | CodeLanguage::Rust | CodeLanguage::Sql => &[comment(language)],
+        _ => &["#", "--", "//"],
+    };
+    let t = comments.iter().find_map(|c| t.strip_prefix(c)).unwrap_or(t).trim_start();
     let rest = t.strip_prefix("%%")?;
     if !(rest.is_empty() || rest.starts_with(char::is_whitespace)) {
         return None;

@@ -1,9 +1,10 @@
 //! Cell documents: a script with `# %%` marks is cut into cells ([`crate::cells`]); the editor
 //! shows them (▶ in the gutter, a line above each, its language's chip) and each runs in the
-//! Console, which says where it came from. ▶ or Ctrl+Enter runs the cell at the caret,
-//! Shift+Enter runs it and moves to the next, Run all runs them in order.
+//! Console, which says where it came from. ▶, Run Cell or Ctrl+Enter runs the cell at the caret;
+//! Shift+Enter runs it and moves to the next (a new one after the last); Alt+Enter runs it and
+//! puts a new cell under it; Run Above / Run Below and Run all run them in order.
 
-use kitchen_ui::widgets::{CellMark, CellRun};
+use kitchen_ui::widgets::{CellMark, CellRun, CellRunKind};
 
 use super::layout::Part;
 use super::*;
@@ -37,7 +38,13 @@ impl CodeWorkspace {
     /// A ▶ in `editor`'s gutter runs its cell.
     pub(super) fn watch_cells(editor: &Entity<CodeView>, cx: &mut Context<Self>) -> Subscription {
         cx.subscribe(editor, |w, _, e: &CellRun, cx| {
-            if let Err(e) = w.run_cell_at(e.line, cx) {
+            let heads: Vec<usize> = w.cells.iter().map(|c| c.head).collect();
+            let ran = match e.what {
+                CellRunKind::Cell => w.run_cell_at(e.line, cx),
+                CellRunKind::Above => heads.into_iter().filter(|h| *h < e.line).try_for_each(|h| w.run_cell_at(h, cx)),
+                CellRunKind::Below => heads.into_iter().filter(|h| *h >= e.line).try_for_each(|h| w.run_cell_at(h, cx)),
+            };
+            if let Err(e) = ran {
                 w.message = Some((true, e));
             }
         })
@@ -77,12 +84,39 @@ impl CodeWorkspace {
     pub fn run_cell_and_move(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
         let line = self.editor().map(|e| e.read(cx).cursor_line(cx)).ok_or("No script is open")?;
         self.run_cell_at(line, cx)?;
-        if let (Some(next), Some(editor)) = (self.cells.iter().find(|c| c.head > line), self.editor()) {
+        let Some(editor) = self.editor() else { return Ok(()) };
+        match self.cells.iter().find(|c| c.head > line) {
             // Its first line under the mark (go_to_line counts from 1)
-            let to = next.head + 2;
-            editor.update(cx, |e, cx| e.go_to_line(to, window, cx));
+            Some(next) => {
+                let to = next.head + 2;
+                editor.update(cx, |e, cx| e.go_to_line(to, window, cx));
+            }
+            // After the last cell: a new one, as a notebook does
+            None => self.insert_cell(usize::MAX, window, cx),
         }
         Ok(())
+    }
+
+    /// Runs the cell at the caret and puts a new cell under it, the caret in it (Alt+Enter).
+    pub fn run_cell_and_insert(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
+        let line = self.editor().map(|e| e.read(cx).cursor_line(cx)).ok_or("No script is open")?;
+        self.run_cell_at(line, cx)?;
+        let end = cells::at(&self.cells, line).or(self.cells.first()).map_or(usize::MAX, |c| c.end);
+        self.insert_cell(end, window, cx);
+        Ok(())
+    }
+
+    /// A new empty cell starting at line `at`, the caret on its code line.
+    fn insert_cell(&mut self, at: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let (Some(editor), Some(language)) = (self.editor(), self.selected().map(|s| s.language)) else { return };
+        let text = editor.read(cx).text(cx);
+        let (text, line) = cells::with_cell_at(&text, at, language);
+        editor.update(cx, |e, cx| {
+            e.set_text(text, window, cx);
+            e.go_to_line(line + 1, window, cx);
+        });
+        self.dirty = true;
+        self.refresh_cells(cx);
     }
 
     /// Runs every cell in order (the Console queues them).
