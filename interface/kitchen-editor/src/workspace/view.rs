@@ -32,28 +32,53 @@ impl CodeWorkspace {
         let cells = !self.cells.is_empty();
         let is_node = selected.as_ref().is_some_and(|s| s.meta.node.is_some());
 
-        // The bar: what the script is, then what the workspace does (the dock tab names it)
+        // The bar, under the tabs (VS Code's breadcrumbs): folder › file › the cell or function at
+        // the caret, what the script is in short (the whole of it in the tooltip), then its actions
         let dirty = selected.is_some() && self.dirty;
+        let crumbs = selected.as_ref().map(|s| self.crumbs(&s.path, cx));
+        let role = selected.as_ref().map(|s| match (&s.meta.command, &s.meta.node, self.cells.len()) {
+            (Some(_), Some(_), _) => "Command · node",
+            (Some(_), None, _) => "Command",
+            (None, Some(_), _) => "Node",
+            (None, None, n) if n > 0 => "Cells",
+            _ => "Script",
+        });
         let tab_bar = h_flex()
             .flex_none()
-            .h(px(40.))
+            .h(px(32.))
             .px(px(theme::SM))
             .gap(px(theme::XS))
             .items_center()
             .border_b_1()
             .border_color(color::border())
             .bg(color::panel())
-            .children(what.map(|w| {
-                div()
+            .children(crumbs.map(|c| {
+                h_flex()
                     .min_w_0()
+                    .overflow_hidden()
+                    .gap(px(theme::XS))
+                    .text_xs()
+                    .text_color(color::text_muted())
+                    .children(c.into_iter().enumerate().map(|(i, part)| {
+                        h_flex()
+                            .flex_none()
+                            .gap(px(theme::XS))
+                            .when(i > 0, |d| d.child("›"))
+                            .child(div().max_w(px(220.)).truncate().child(part))
+                    }))
+            }))
+            .children(role.zip(what).map(|(role, w)| {
+                div()
+                    .id("code-role")
+                    .flex_none()
                     .px(px(theme::SM))
                     .py(px(2.))
                     .rounded(px(theme::RADIUS_SM))
                     .bg(color::control())
-                    .truncate()
                     .text_xs()
                     .text_color(color::text_muted())
-                    .child(w)
+                    .child(role)
+                    .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(w.clone()).build(window, cx))
             }))
             .children(document_name.map(|name| {
                 h_flex()
@@ -290,6 +315,21 @@ impl CodeWorkspace {
 }
 
 impl CodeWorkspace {
+    /// The breadcrumbs of `path`: its folders under the workspace's, its name, and the cell or
+    /// function the caret is in.
+    fn crumbs(&self, path: &Path, cx: &App) -> Vec<String> {
+        let rel = path.strip_prefix(&self.dir).unwrap_or(path);
+        let mut out: Vec<String> = rel.iter().map(|c| c.to_string_lossy().into_owned()).collect();
+        if let Some(editor) = self.editor() {
+            let line = editor.read(cx).cursor_line(cx);
+            let here = crate::cells::at(&self.cells, line)
+                .map(|c| if c.title.is_empty() { "cell".to_string() } else { c.title.clone() })
+                .or_else(|| enclosing(&editor.read(cx).text(cx), line));
+            out.extend(here);
+        }
+        out
+    }
+
     /// The change marks' toggle, and while on, what they compare against with the count.
     fn changes_controls(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let on = self.show_changes;
@@ -345,5 +385,47 @@ fn ports(p: &[Port]) -> String {
         "nothing".into()
     } else {
         p.iter().map(|p| format!("{}:{}", p.name, p.ty)).collect::<Vec<_>>().join(", ")
+    }
+}
+
+/// The function or class the line `line` of `text` is in: the nearest `def`, `class`, `fn` or
+/// `impl` above it at a smaller indent.
+fn enclosing(text: &str, line: usize) -> Option<String> {
+    let lines: Vec<&str> = text.split('\n').collect();
+    let indent = |l: &str| l.len() - l.trim_start().len();
+    let mut limit =
+        lines.get(line).map_or(usize::MAX, |l| if l.trim().is_empty() { usize::MAX } else { indent(l) });
+    for l in lines[..line.min(lines.len())].iter().rev() {
+        let t = l.trim_start();
+        if t.is_empty() || indent(l) >= limit {
+            continue;
+        }
+        let head = ["def ", "async def ", "class ", "fn ", "pub fn ", "impl ", "struct "]
+            .iter()
+            .find_map(|k| t.strip_prefix(k));
+        if let Some(rest) = head {
+            let name: String =
+                rest.chars().take_while(|c| c.is_alphanumeric() || *c == '_' || *c == '<' || *c == '>').collect();
+            return (!name.is_empty()).then_some(name);
+        }
+        limit = indent(l);
+        if limit == 0 {
+            return None;
+        }
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::enclosing;
+
+    #[test]
+    fn the_caret_is_in_the_nearest_function_above_at_a_smaller_indent() {
+        let py = "import math\n\ndef main():\n    x = 1\n    return x\n\nprint(1)";
+        assert_eq!(enclosing(py, 4).as_deref(), Some("main"));
+        assert_eq!(enclosing(py, 6), None);
+        let rs = "impl Foo {\n    fn bar(&self) {\n        1\n    }\n}";
+        assert_eq!(enclosing(rs, 2).as_deref(), Some("bar"));
     }
 }
