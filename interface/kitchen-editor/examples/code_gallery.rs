@@ -127,24 +127,11 @@ pub fn open(
     let build = move |window: &mut gpui_kit::Window, cx: &mut App| {
         let registry = r;
         let code = workspace(&registry, window, cx);
-        let spec = ShellSpec::new(
-            "Code",
-            registry.clone(),
-            vec![
-                WorkspaceSpec::new("code", "Code", IconName::SquareTerminal, code.clone())
-                    .hint("Scripts as commands and pipeline steps")
-                    .view_menu(CodeWorkspace::view_menu())
-                    .status(CodeWorkspace::status_items(code.downgrade())),
-            ],
-        );
-        CodeWorkspace::register_view(&registry, code.downgrade());
+        let code_spec = WorkspaceSpec::new("code", "Code", IconName::SquareTerminal, code.clone())
+            .hint("Scripts as commands and pipeline steps");
+        let spec =
+            ShellSpec::new("Code", registry.clone(), vec![CodeWorkspace::in_frame(code_spec, &code, &registry, cx)]);
         let shell = cx.new(|cx| Shell::new(spec, window, cx));
-        // The status bar follows the workspace (its caret, its problems)
-        let s = shell.downgrade();
-        cx.observe(&code, move |_, cx| {
-            let _ = s.update(cx, |_, cx| cx.notify());
-        })
-        .detach();
         (shell, code)
     };
     kitchen_ui::window::open(options, cx, build, move |window, shell, code, _| (window, shell, code, registry))

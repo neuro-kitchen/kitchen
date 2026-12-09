@@ -178,8 +178,27 @@ impl CodeWorkspace {
 
     /// The status bar items: Scripts, the bottom dock and the tool tabs at the left (Problems with
     /// its count), the last message, `Ln:Col` and the language at the right.
-    pub fn status_items(me: WeakEntity<Self>) -> StatusItems {
-        Rc::new(move |_, cx| {
+    pub fn status_items(code: &Entity<Self>, cx: &mut App) -> StatusItems {
+        let view = cx.new(|cx| CodeStatus { me: code.downgrade(), _follow: cx.observe(code, |_, _, cx| cx.notify()) });
+        Rc::new(move |_, _| view.clone().into_any_element())
+    }
+
+    /// `spec` (the app's Code workspace) with the workspace's View menu items and status bar
+    /// items, its commands registered in `registry`: one call for every app.
+    pub fn in_frame(
+        spec: kitchen_shell::frame::WorkspaceSpec,
+        code: &Entity<Self>,
+        registry: &Registry,
+        cx: &mut App,
+    ) -> kitchen_shell::frame::WorkspaceSpec {
+        Self::register_view(registry, code.downgrade());
+        spec.view_menu(Self::view_menu()).status(Self::status_items(code, cx))
+    }
+
+    /// The status bar row, drawn by [`CodeStatus`].
+    fn status_row(me: &WeakEntity<Self>, cx: &mut App) -> AnyElement {
+        {
+            let me = me.clone();
             let Some(ws) = me.upgrade() else { return div().into_any_element() };
             let w = ws.read(cx);
             let toggle = |id: &'static str, icon: IconName, tip: &'static str, on: bool| {
@@ -274,6 +293,19 @@ impl CodeWorkspace {
                         })
                 }))
                 .into_any_element()
-        })
+        }
+    }
+}
+
+/// The workspace's status bar items as a view: it redraws when the workspace changes (its caret,
+/// its problems), so the app has nothing to observe.
+struct CodeStatus {
+    me: WeakEntity<CodeWorkspace>,
+    _follow: Subscription,
+}
+
+impl Render for CodeStatus {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        CodeWorkspace::status_row(&self.me, cx)
     }
 }
