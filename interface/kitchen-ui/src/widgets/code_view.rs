@@ -82,6 +82,10 @@ pub struct CodeView {
     errors: Vec<(usize, String)>,
     editable: bool,
     max_lines: Option<usize>,
+    /// Its own frame (off where a panel frames it).
+    bordered: bool,
+    /// Line numbers, and the hint shown while empty: handed to the editor at the next frame.
+    setup: Option<(bool, Option<SharedString>)>,
     marks: GutterDecorationCollection,
     /// Lines changed against a baseline (git-style gutter marks), shown while on.
     changes: Vec<ChangeMark>,
@@ -125,6 +129,8 @@ impl CodeView {
             errors: Vec::new(),
             editable: false,
             max_lines: None,
+            bordered: true,
+            setup: None,
             marks,
             changes: Vec::new(),
             change_marks,
@@ -144,6 +150,18 @@ impl CodeView {
     pub fn editable(mut self, editable: bool) -> Self {
         self.editable = editable;
         self.pending = true;
+        self
+    }
+
+    /// Without its own frame: a panel or a box around it frames it.
+    pub fn borderless(mut self) -> Self {
+        self.bordered = false;
+        self
+    }
+
+    /// A one-box input: no line numbers, `hint` shown while empty.
+    pub fn input(mut self, hint: impl Into<SharedString>) -> Self {
+        self.setup = Some((false, Some(hint.into())));
         self
     }
 
@@ -298,7 +316,15 @@ impl CodeView {
 }
 
 impl Render for CodeView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if let Some((numbers, hint)) = self.setup.take() {
+            self.editor.update(cx, |state, cx| {
+                state.set_line_number(numbers, window, cx);
+                if let Some(hint) = hint {
+                    state.set_placeholder(hint, window, cx);
+                }
+            });
+        }
         if std::mem::take(&mut self.pending) {
             let editable = self.editable;
             self.editor.update(cx, |state, cx| state.set_readonly(!editable, cx));
@@ -307,6 +333,7 @@ impl Render for CodeView {
         let height = self.height(cx);
         let editor = Editor::new(&self.editor)
             .readonly(!self.editable)
+            .bordered(self.bordered)
             .when_some(height, |e, h| e.h(h))
             .when(height.is_none(), |e| e.h_full());
         let id = cx.entity_id();
