@@ -1,0 +1,295 @@
+//! The Console: one output per run, newest at the bottom, and a short input under them. A run
+//! comes from the input, a cell of a cell document ([`crate::cells`]) or a line sent from a script;
+//! its title goes back to what made it ([`ConsoleEvent::Show`]). The app gives the tables
+//! ([`ConsoleHost`]); kitchen-scripts runs the code ([`kitchen_scripts::Console`]). What Python
+//! holds is [`ConsoleView::made`], for the Variables panel.
+//!
+//! - [`entry`]: one output.
+//! - [`input`]: the input.
+
+use std::path::PathBuf;
+use std::rc::Rc;
+use std::sync::{Arc, Mutex};
+
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::{Sizable as _, h_flex, v_flex};
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::{
+    App, AppContext as _, Context, EventEmitter, InteractiveElement as _, IntoElement, ParentElement as _, Render, ScrollHandle,
+    StatefulInteractiveElement as _, Styled as _, Window, div, px,
+};
+use kitchen_contract::Language;
+use kitchen_scripts::{CellOutput, Console, Made, Sent, Stop, Variables};
+use kitchen_ui::theme::{self, color};
+use kitchen_ui::widgets::CodeLanguage;
+
+mod entry;
+mod input;
+
+use entry::Entry;
+pub use entry::{Source, language_chip};
+
+/// The app's part.
+pub trait ConsoleHost {
+    /// Its tables, as they are now.
+    fn variables(&self, cx: &App) -> Box<dyn Variables>;
+    /// A person clicked a table: show it.
+    fn open(&self, name: &str, cx: &mut App);
+    /// The code handed tables over.
+    fn sent(&self, tables: Vec<Sent>, cx: &mut App);
+}
+
+/// What the Console tells its owner.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ConsoleEvent {
+    /// An output's title was clicked: show `file` at `line` (the cell or line that made it).
+    Show {
+        /// The script.
+        file: PathBuf,
+        /// The line (0-based).
+        line: usize,
+    },
+    /// What Python holds changed (the Variables panel redraws).
+    Made,
+}
+
+/// Outputs kept.
+const KEPT: usize = 200;
+
+/// The Console.
+pub struct ConsoleView {
+    host: Rc<dyn ConsoleHost>,
+    console: Arc<Mutex<Console>>,
+    stops: [Stop; 2],
+    input: input::Input,
+    entries: Vec<Entry>,
+    /// The number the next output gets.
+    next: usize,
+    /// The newest output (outlined).
+    hot: Option<usize>,
+    made: Vec<Made>,
+    running: bool,
+    scroll: ScrollHandle,
+}
+
+impl EventEmitter<ConsoleEvent> for ConsoleView {}
+
+impl ConsoleView {
+    /// A Console for the project in `folder`, its files in `dir`.
+    pub fn new(host: Rc<dyn ConsoleHost>, folder: PathBuf, dir: PathBuf, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let console = Console::new(&folder, &dir);
+        let stops = console.stops();
+        let input = input::Input::new(window, cx);
+        crate::inline_lsp::attach(&input.editor, CodeLanguage::Python, &dir, "console_cell", Default::default(), cx);
+        Self {
+            host,
+            console: Arc::new(Mutex::new(console)),
+            stops,
+            input,
+            entries: Vec::new(),
+            next: 1,
+            hot: None,
+            made: Vec::new(),
+            running: false,
+            scroll: ScrollHandle::new(),
+        }
+    }
+
+    /// What Python holds now.
+    pub fn made(&self) -> &[Made] {
+        &self.made
+    }
+
+    /// The app's part (the Variables panel lists its tables).
+    pub fn host(&self) -> Rc<dyn ConsoleHost> {
+        self.host.clone()
+    }
+
+    /// Whether a run is going.
+    pub fn is_running(&self) -> bool {
+        self.running
+    }
+
+    /// Whether SQL cells run here (row 3b of plan 64 brings them).
+    fn has_sql(&self) -> bool {
+        false
+    }
+
+    /// Runs what is typed (Enter, ▶).
+    pub fn run(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_input(window, cx);
+    }
+
+    /// Runs `code` in `language` off the UI thread: a cell (`title` its mark's), a line, or what
+    /// was typed; its output joins the others.
+    pub fn run_code(&mut self, code: &str, language: CodeLanguage, title: Option<String>, source: Source, cx: &mut Context<Self>) {
+        if self.running || code.trim().is_empty() {
+            return;
+        }
+        let run_as = match language {
+            CodeLanguage::Rust => Some(Language::Rust),
+            CodeLanguage::Python | CodeLanguage::Plain => Some(Language::Python),
+            _ => None,
+        };
+        let Some(run_as) = run_as else {
+            let out = CellOutput { error: Some("SQL cells are not in this build yet".into()), ..CellOutput::default() };
+            self.push(Entry::new(0, language, code, title, source, &out), cx);
+            return;
+        };
+        self.running = true;
+        let (console, variables, text) = (self.console.clone(), self.host.variables(cx), code.to_string());
+        let task = cx.background_spawn(async move {
+            console.lock().unwrap_or_else(|e| e.into_inner()).run(run_as, &text, variables.as_ref())
+        });
+        let code = code.trim_end().to_string();
+        cx.spawn(async move |this, cx| {
+            let output = task.await;
+            let _ = this.update(cx, |me, cx| {
+                me.running = false;
+                if let Some(made) = &output.made {
+                    me.made = made.clone();
+                    cx.emit(ConsoleEvent::Made);
+                } else if run_as == Language::Python {
+                    me.made.clear();
+                    cx.emit(ConsoleEvent::Made);
+                }
+                if !output.sent.is_empty() {
+                    me.host.clone().sent(output.sent.clone(), cx);
+                }
+                me.push(Entry::new(0, language, &code, title, source, &output), cx);
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    /// Adds an output, numbered, as the newest.
+    fn push(&mut self, mut entry: Entry, cx: &mut Context<Self>) {
+        entry.n = self.next;
+        self.next += 1;
+        self.entries.push(entry);
+        if self.entries.len() > KEPT {
+            self.entries.remove(0);
+        }
+        self.hot = Some(self.entries.len() - 1);
+        self.scroll.scroll_to_bottom();
+        cx.notify();
+    }
+
+    /// An output's title: back to what made it.
+    fn jump(&mut self, i: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(e) = self.entries.get(i) else { return };
+        self.hot = Some(i);
+        match e.source.clone() {
+            Source::Typed => {
+                let (code, language) = (e.code.clone(), e.language);
+                self.set_language(language, cx);
+                self.input.editor.update(cx, |ed, cx| ed.set_text(code, window, cx));
+            }
+            Source::Cell { file, line, .. } => cx.emit(ConsoleEvent::Show { file, line: line + 1 }),
+            Source::Line { file, line } => cx.emit(ConsoleEvent::Show { file, line }),
+        }
+        cx.notify();
+    }
+
+    fn restart(&mut self, cx: &mut Context<Self>) {
+        for s in &self.stops {
+            s.stop();
+        }
+        let console = self.console.clone();
+        cx.background_spawn(async move { console.lock().unwrap_or_else(|e| e.into_inner()).reset() }).detach();
+        self.made.clear();
+        cx.emit(ConsoleEvent::Made);
+        cx.notify();
+    }
+
+    fn bar(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let tables: Vec<String> = self.host.variables(cx).list().into_iter().map(|v| v.name).collect();
+        let all_folded = !self.entries.is_empty() && self.entries.iter().all(|e| e.folded);
+        let button = |id: &'static str, label: &'static str, tip: &'static str| Button::new(id).ghost().xsmall().label(label).tooltip(tip);
+        h_flex()
+            .flex_none()
+            .h(px(28.))
+            .px(px(theme::SM))
+            .gap(px(theme::XS))
+            .items_center()
+            .border_b_1()
+            .border_color(color::border())
+            .child(div().flex_1().min_w_0().truncate().text_xs().text_color(color::text_muted()).child(if tables.is_empty() {
+                "No tables open".to_string()
+            } else {
+                format!("Tables: {}", tables.join(", "))
+            }))
+            .when(self.running, |d| {
+                d.child(button("console-stop", "Stop", "Stop the run").on_click(cx.listener(|me, _, _, _| {
+                    for s in &me.stops {
+                        s.stop();
+                    }
+                })))
+            })
+            .child(button("console-fold-all", if all_folded { "Show all" } else { "Fold all" }, "Fold or show every output").on_click(
+                cx.listener(move |me, _, _, cx| {
+                    me.entries.iter_mut().for_each(|e| e.folded = !all_folded);
+                    cx.notify();
+                }),
+            ))
+            .child(
+                button("console-restart", "Restart", "Stop, and forget what Python holds (Rust cells keep nothing)")
+                    .on_click(cx.listener(|me, _, _, cx| me.restart(cx))),
+            )
+            .child(button("console-clear", "Clear", "Clear the outputs").on_click(cx.listener(|me, _, _, cx| {
+                me.entries.clear();
+                me.hot = None;
+                cx.notify();
+            })))
+    }
+}
+
+impl Render for ConsoleView {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let log = v_flex()
+            .id("console-log")
+            .flex_1()
+            .min_h_0()
+            .w_full()
+            .overflow_y_scroll()
+            .track_scroll(&self.scroll)
+            .p(px(theme::SM))
+            .gap(px(theme::SM))
+            .when(self.entries.is_empty(), |d| {
+                d.child(div().text_xs().text_color(color::text_muted()).child(
+                    "Outputs show here: a cell run in the editor (Ctrl+Enter), a line sent from a script (Shift+Enter), or what you type below.",
+                ))
+            })
+            .children((0..self.entries.len()).map(|i| self.entry_view(i, cx)).collect::<Vec<_>>());
+        v_flex()
+            .size_full()
+            .min_h_0()
+            .bg(color::canvas())
+            .capture_key_down(cx.listener(|me, e: &gpui_kit::KeyDownEvent, window, cx| {
+                let k = &e.keystroke;
+                let m = &k.modifiers;
+                let done = match k.key.as_str() {
+                    "enter" if !m.shift && !m.alt => {
+                        me.run_input(window, cx);
+                        true
+                    }
+                    "up" if m.alt => {
+                        me.recall(-1, window, cx);
+                        true
+                    }
+                    "down" if m.alt => {
+                        me.recall(1, window, cx);
+                        true
+                    }
+                    _ => false,
+                };
+                if done {
+                    cx.stop_propagation();
+                }
+            }))
+            .child(self.bar(cx))
+            .child(log)
+            .child(self.input_view(cx))
+    }
+}
