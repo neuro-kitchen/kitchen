@@ -5752,7 +5752,8 @@ dependencies = [
 [[package]]
 name = "kitchen-compute"
 version = "0.0.2"
-source = "git+https://github.com/neuro-kitchen/kitchen-compute?tag=v0.0.2#f034720d1a457c068dce81cb22e7a82351c17816"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "80a0f84a026590296c221cf187454f90d1b63ad4d92f0326f31f7ec896cfc2bf"
 dependencies = [
  "serde",
  "thiserror 2.0.21",
@@ -5815,6 +5816,7 @@ dependencies = [
  "kitchen-ui",
  "lsp-types",
  "serde_json",
+ "web-time",
 ]
 
 [[package]]
@@ -5830,7 +5832,8 @@ dependencies = [
 [[package]]
 name = "kitchen-math"
 version = "0.0.2"
-source = "git+https://github.com/neuro-kitchen/kitchen-math?branch=versions%2Fv0.0.2#cfbe7fdf5787e0159409b9f3e494ebbbe5cf639d"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7aab300f26cf0afdb4b318b2bd94c84d2de769d217c716aabdb51a3eddeb2355"
 dependencies = [
  "kitchen-compute",
  "serde",
@@ -5885,6 +5888,7 @@ dependencies = [
  "serde",
  "serde_json",
  "smallvec",
+ "web-time",
 ]
 
 [[package]]
@@ -6069,6 +6073,7 @@ dependencies = [
  "serde",
  "serde_json",
  "smallvec",
+ "web-time",
 ]
 
 [[package]]

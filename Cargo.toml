@@ -1,8 +1,8 @@
 [workspace]
 resolver = "3"
 members = [
-    # Compute (the CubeCL layer every crate reaches a GPU through) is its own repository,
-    # neuro-kitchen/kitchen-compute, taken from its tag below (decision 0018)
+    # Compute (the CubeCL layer) and the shared math are their own repositories
+    # (neuro-kitchen/kitchen-compute, kitchen-math; decision 0018), taken from crates.io
     # ---- data/: the waist (types, ops, results, pipelines); depends on nothing of ours ----
     # The contract as Rust types: types, ops, results and run records, pipelines and their check
     "data/kitchen-contract",
@@ -81,9 +81,8 @@ publish = false
 
 [workspace.dependencies]
 web-time = "1.1.0"
-# The shared math (descriptive statistics without a GPU: kitchen-plot's densities, quantiles, bins);
-# the git branch until 0.0.2 is on crates.io
-kitchen-math = { git = "https://github.com/neuro-kitchen/kitchen-math", branch = "versions/v0.0.2", version = "0.0.2", default-features = false }
+# The shared math (descriptive statistics without a GPU: kitchen-plot's densities, quantiles, bins)
+kitchen-math = { version = "0.0.2", default-features = false }
 # UI: GPUI through gpui-kit (re-exports gpui, gpui-base, gpui-component, the icon assets)
 gpui-kit = "0.13.0"
 # Line diffs (DiffView)
