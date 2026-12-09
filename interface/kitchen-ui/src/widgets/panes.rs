@@ -13,7 +13,7 @@ use gpui_kit::component::resizable::{HandleEdge, resize_handle};
 use gpui_kit::component::{Icon, Selectable as _, v_flex};
 use gpui_kit::{
     AnyElement, App, AppContext as _, Axis, Context, Div, DragMoveEvent, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, SharedString, Styled as _, Window, div, px,
+    ParentElement as _, PathBuilder, Pixels, Render, SharedString, Styled as _, Window, canvas, div, point, px,
 };
 
 use crate::theme::{self, color};
@@ -28,6 +28,35 @@ pub const MAX_PANE: f32 = 760.;
 /// A pane: a rounded card on the chrome.
 pub fn pane() -> Div {
     div().rounded(px(theme::RADIUS_LG)).overflow_hidden().bg(color::panel())
+}
+
+/// A pane's rounded corners over its content: gpui clips a pane's children to its square bounds,
+/// so a child that paints its own colour (an editor, a tab bar, an input row) would square the
+/// card's corners. The pane's last child (it is painted after the content):
+/// `pane().relative().child(body).child(pane_corners())`.
+pub fn pane_corners() -> impl IntoElement {
+    canvas(
+        |_, _, _| {},
+        |b, _, window, _| {
+            let r = px(theme::RADIUS_LG);
+            // The quarter circle as a cubic (its control points 0.5523 r along the edges)
+            let k = r * (1. - 0.552_284_8);
+            let (x0, y0, x1, y1) = (b.origin.x, b.origin.y, b.origin.x + b.size.width, b.origin.y + b.size.height);
+            for (cx, cy, sx, sy) in [(x0, y0, 1., 1.), (x1, y0, -1., 1.), (x0, y1, 1., -1.), (x1, y1, -1., -1.)] {
+                let at = |dx: Pixels, dy: Pixels| point(cx + dx * sx, cy + dy * sy);
+                let mut p = PathBuilder::fill();
+                p.move_to(at(px(0.), px(0.)));
+                p.line_to(at(r, px(0.)));
+                p.cubic_bezier_to(at(px(0.), r), at(k, px(0.)), at(px(0.), k));
+                p.close();
+                if let Ok(path) = p.build() {
+                    window.paint_path(path, color::chrome());
+                }
+            }
+        },
+    )
+    .absolute()
+    .inset_0()
 }
 
 /// One icon of a rail: the pane it shows, and whether that pane shows now.

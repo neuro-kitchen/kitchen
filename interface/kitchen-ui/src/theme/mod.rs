@@ -213,8 +213,10 @@ pub fn apply(cx: &mut App) {
         k.accent_foreground = c.text;
         k.title_bar = c.chrome;
         k.title_bar_border = c.border;
-        k.tab_bar = c.chrome;
-        k.tab = c.chrome;
+        // Clear: a tab bar takes what it sits on (the chrome, or a pane's card, whose rounded
+        // corners an opaque strip would square)
+        k.tab_bar = gpui_kit::transparent_black();
+        k.tab = gpui_kit::transparent_black();
         k.tab_active = c.panel;
         k.tab_foreground = c.text_muted;
         k.tab_active_foreground = c.text;
