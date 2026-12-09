@@ -132,10 +132,20 @@ pub fn open(
             registry.clone(),
             vec![
                 WorkspaceSpec::new("code", "Code", IconName::SquareTerminal, code.clone())
-                    .hint("Scripts as commands and pipeline steps"),
+                    .hint("Scripts as commands and pipeline steps")
+                    .view_menu(CodeWorkspace::view_menu())
+                    .status(CodeWorkspace::status_items(code.downgrade())),
             ],
         );
-        (cx.new(|cx| Shell::new(spec, window, cx)), code)
+        CodeWorkspace::register_view(&registry, code.downgrade());
+        let shell = cx.new(|cx| Shell::new(spec, window, cx));
+        // The status bar follows the workspace (its caret, its problems)
+        let s = shell.downgrade();
+        cx.observe(&code, move |_, cx| {
+            let _ = s.update(cx, |_, cx| cx.notify());
+        })
+        .detach();
+        (shell, code)
     };
     kitchen_ui::window::open(options, cx, build, move |window, shell, code, _| (window, shell, code, registry))
 }

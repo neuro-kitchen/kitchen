@@ -28,7 +28,7 @@ pub(super) enum Part {
 }
 
 impl Part {
-    fn icon(self) -> IconName {
+    pub(super) fn icon(self) -> IconName {
         match self {
             Part::Console => IconName::SquareTerminal,
             Part::Output => IconName::FileText,
@@ -37,7 +37,7 @@ impl Part {
         }
     }
 
-    fn name(self) -> &'static str {
+    pub(super) fn name(self) -> &'static str {
         match self {
             Part::Console => "Console",
             Part::Output => "Output",
@@ -154,7 +154,7 @@ impl CodeWorkspace {
     }
 
     /// Shows tool tab `part` wherever it is, the bottom dock opened.
-    fn show_part(&mut self, part: Part, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn show_part(&mut self, part: Part, window: &mut Window, cx: &mut Context<Self>) {
         let Some(l) = &mut self.layout else { return };
         let Some(id) = l.tabs.iter().find(|(p, _)| *p == part).map(|(_, id)| *id) else { return };
         l.area.update(cx, |a, cx| {
@@ -167,6 +167,43 @@ impl CodeWorkspace {
             a.select_panel(id, window, cx)
         });
         cx.notify();
+    }
+
+    /// Scripts shows.
+    pub(super) fn scripts_open(&self) -> bool {
+        self.layout.as_ref().is_some_and(|l| l.scripts_open)
+    }
+
+    /// Shows or hides Scripts.
+    pub(super) fn toggle_scripts(&mut self, cx: &mut Context<Self>) {
+        if let Some(l) = &mut self.layout {
+            l.scripts_open = !l.scripts_open;
+        }
+        cx.notify();
+    }
+
+    /// The bottom dock shows.
+    pub(super) fn bottom_open(&self, cx: &App) -> bool {
+        self.layout.as_ref().is_some_and(|l| l.area.read(cx).is_dock_open(DockPlacement::Bottom))
+    }
+
+    /// Shows or hides the bottom dock.
+    pub(super) fn toggle_bottom(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(l) = &self.layout {
+            l.area.update(cx, |a, cx| a.toggle_dock(DockPlacement::Bottom, window, cx));
+        }
+        cx.notify();
+    }
+
+    /// Hides Scripts and the bottom dock, or shows both when both are hidden.
+    pub(super) fn toggle_all(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let any = self.scripts_open() || self.bottom_open(cx);
+        if self.scripts_open() == any {
+            self.toggle_scripts(cx);
+        }
+        if self.bottom_open(cx) == any {
+            self.toggle_bottom(window, cx);
+        }
     }
 
     /// Moves `group` to `side`.
@@ -189,7 +226,7 @@ impl CodeWorkspace {
         }
     }
 
-    /// The rail: Scripts at its head, the bottom dock's toggle at its foot.
+    /// The rail: Scripts (the status bar toggles the bottom dock).
     fn rail(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let me = cx.entity().downgrade();
         let l = self.layout.as_ref();
@@ -215,23 +252,7 @@ impl CodeWorkspace {
             }),
             menu: Some(menu),
         };
-        let open = l.is_some_and(|l| l.area.read(cx).is_dock_open(DockPlacement::Bottom));
-        let tools = RailItem {
-            id: "code-rail-tools".into(),
-            icon: Icon::new(IconName::PanelBottom),
-            tip: "Console, Output, Problems, Variables".into(),
-            selected: open,
-            on_click: Box::new(move |window, cx| {
-                let _ = me.update(cx, |w, cx| {
-                    if let Some(l) = &w.layout {
-                        l.area.update(cx, |a, cx| a.toggle_dock(DockPlacement::Bottom, window, cx));
-                    }
-                    cx.notify();
-                });
-            }),
-            menu: None,
-        };
-        rail_groups(vec![vec![scripts]], vec![vec![tools]])
+        rail_groups(vec![vec![scripts]], vec![])
     }
 }
 

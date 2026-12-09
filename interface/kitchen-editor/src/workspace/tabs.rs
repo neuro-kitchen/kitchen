@@ -84,6 +84,9 @@ impl CodeWorkspace {
             cx.notify();
         });
         self.cell_runs = Some(Self::watch_cells(&editor, cx));
+        // The caret's moves redraw the workspace (the status bar shows its place)
+        let state = editor.read(cx).editor().clone();
+        self.caret_watch = Some(cx.observe(&state, |_, _, cx| cx.notify()));
         complete::attach(&editor, self.words_for(language), cx);
         self.attach_servers(&s, &text, &editor, cx);
         self.tracking = Some(ChangeTracking::open(&s.path, &text, self.change_base));

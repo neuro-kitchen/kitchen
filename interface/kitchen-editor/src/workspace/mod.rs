@@ -49,6 +49,7 @@ mod outside;
 mod servers;
 mod tabs;
 mod view;
+mod view_items;
 
 use files::git_marks;
 
@@ -109,6 +110,8 @@ pub struct CodeWorkspace {
     /// The open script's cells (none: a plain script), and the ▶ clicks of its editor.
     cells: Vec<crate::cells::Cell>,
     cell_runs: Option<Subscription>,
+    /// The open editor's caret: the status bar follows it.
+    caret_watch: Option<Subscription>,
     /// The editor's text differs from the file.
     dirty: bool,
     /// Change marks shown in the gutter (the toggle), against what.
@@ -223,6 +226,7 @@ impl CodeWorkspace {
             editor: None,
             cells: Vec::new(),
             cell_runs: None,
+            caret_watch: None,
             dirty: false,
             show_changes: false,
             change_base: ChangeBase::default(),

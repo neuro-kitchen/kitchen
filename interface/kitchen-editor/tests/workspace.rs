@@ -242,3 +242,32 @@ fn a_cell_document_runs_its_cells_in_the_console(cx: &mut TestAppContext) {
     assert_eq!(outputs.len(), 4, "{outputs:?}");
     assert_eq!(outputs[3].0, "explore.py · cell 1");
 }
+
+#[gpui_kit::test]
+fn the_status_bar_and_the_view_menu_drive_the_docks(cx: &mut TestAppContext) {
+    let (window, g) = open(cx);
+    cx.update(|cx| g.shell.update(cx, |s, cx| assert!(s.set_workspace("code", cx))));
+    frame(cx, window);
+    let shows = |id: &'static str, cx: &mut TestAppContext| {
+        cx.update_window(window, |_, window, _| window.try_find(id).is_some()).unwrap()
+    };
+    // The status bar has the workspace's items; the View menu's commands exist
+    assert!(shows("code-status-problems", cx));
+    assert!(shows("code-scripts-refresh", cx));
+    cx.update_window(window, |_, window, cx| window.click("code-status-scripts", cx)).unwrap();
+    frame(cx, window);
+    assert!(!shows("code-scripts-refresh", cx), "Scripts hides from the status bar");
+    // View › Toggle Scripts (Ctrl+B) brings it back
+    let r = g.registry.clone();
+    cx.update_window(window, |_, window, cx| r.run("code.toggle_scripts", Value::Null, window, cx)).unwrap().unwrap();
+    frame(cx, window);
+    assert!(shows("code-scripts-refresh", cx));
+    // Show Console opens the bottom dock with the Console
+    cx.update_window(window, |_, window, cx| r.run("code.toggle_bottom", Value::Null, window, cx)).unwrap().unwrap();
+    frame(cx, window);
+    assert!(!shows("console-run", cx), "the bottom dock closed");
+    frame(cx, window);
+    cx.update_window(window, |_, window, cx| r.run("code.show_console", Value::Null, window, cx)).unwrap().unwrap();
+    frame(cx, window);
+    assert!(shows("console-run", cx), "Show Console opens it");
+}

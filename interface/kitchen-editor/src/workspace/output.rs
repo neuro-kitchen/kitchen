@@ -26,9 +26,7 @@ impl CodeWorkspace {
             .px(px(theme::MD))
             .py(px(theme::XS))
             .gap(px(2.))
-            .children(self.message.clone().map(|(err, m)| {
-                div().text_xs().text_color(if err { color::danger() } else { color::text_muted() }).child(m)
-            }))
+            // A run's messages show in the status bar (view_items), not here
             .children(self.output.clone().map(|o| {
                 v_flex()
                     .gap(px(2.))
@@ -42,7 +40,7 @@ impl CodeWorkspace {
                     .children(o.stdout.lines().map(|l| mono(l, color::text_muted())).collect::<Vec<_>>())
                     .children(o.stderr.lines().map(|l| mono(l, color::danger())).collect::<Vec<_>>())
             }))
-            .when(self.message.is_none() && self.output.is_none() && self.running.is_none(), |d| {
+            .when(self.output.is_none() && self.running.is_none(), |d| {
                 d.child(div().text_xs().text_color(color::text_muted()).child(empty))
             })
     }
