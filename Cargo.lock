@@ -6027,6 +6027,8 @@ dependencies = [
 name = "kitchen-threads"
 version = "0.0.16"
 dependencies = [
+ "futures-channel",
+ "futures-util",
  "rayon",
  "tracing",
  "wasm_thread",

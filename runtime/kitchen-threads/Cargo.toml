@@ -17,6 +17,9 @@ publish = true
 
 [dependencies]
 rayon.workspace = true
+# The channel: no lock on either side (a page's main thread may not wait for one)
+futures-channel.workspace = true
+futures-util.workspace = true
 
 # Only a page built with threads (+atomics, on the nightly its build pins) has workers
 [target.'cfg(all(target_family = "wasm", target_feature = "atomics"))'.dependencies]

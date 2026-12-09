@@ -9,6 +9,14 @@
 //!
 //! Work is written once as rayon code ([`install`], [`run`] with a serial fallback, or [`join`]); [`threads`]
 //! says how many it may split into here, now (split no finer than that).
+//!
+//! Between the threads and a page's main thread, which may never wait on a lock: [`channel`], a
+//! queue from workers to the UI thread with no lock on either side, and [`lock()`], which spins
+//! instead of waiting in a browser.
+
+pub mod channel;
+mod lock;
+pub use lock::lock;
 
 #[cfg(all(target_family = "wasm", target_feature = "atomics"))]
 mod browser {
