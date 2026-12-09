@@ -1,6 +1,7 @@
 //! One output of the Console: `[n]`, its language's chip, a title that goes back to what made it
 //! (a cell, a script line, or the input), where it came from, then what it printed and its error.
-//! A long one shows its first lines and "N more lines"; ▾ folds it.
+//! A long one shows its first lines and "N more lines"; ▾ folds it. The header band has a line
+//! under it; the newest card has a lighter accent outline.
 
 use std::path::PathBuf;
 
@@ -147,6 +148,7 @@ impl ConsoleView {
     pub(super) fn entry_view(&self, i: usize, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let e = &self.entries[i];
         let hot = self.hot == Some(i);
+        let newest = i + 1 == self.entries.len();
         let mono =
             |l: &str, c: gpui_kit::Hsla| div().text_xs().font_family(fonts::MONO).text_color(c).child(l.to_string());
         let lines: Vec<&str> = e.text.lines().chain(e.error.lines()).collect();
@@ -181,7 +183,17 @@ impl ConsoleView {
                     .on_click(cx.listener(move |me, _, window, cx| me.jump(i, window, cx)))
                     .child(e.title.clone()),
             )
-            .child(div().flex_none().text_xs().text_color(color::text_muted()).child(e.source.label()))
+            // Where it came from: a muted chip
+            .child(
+                div()
+                    .flex_none()
+                    .px(px(6.))
+                    .rounded(px(theme::RADIUS_SM))
+                    .bg(color::control())
+                    .text_xs()
+                    .text_color(color::text_muted())
+                    .child(e.source.label()),
+            )
             .child(
                 Button::new(SharedString::from(format!("console-fold-{i}")))
                     .ghost()
@@ -193,9 +205,13 @@ impl ConsoleView {
                         cx.notify();
                     })),
             );
-        let body = (!e.folded && !lines.is_empty()).then(|| {
+        let open = !e.folded && !lines.is_empty();
+        // The header band has a line under it while the output shows
+        let head = head.when(open, |d| d.border_b_1().border_color(color::border()));
+        let body = open.then(|| {
             v_flex()
                 .p(px(theme::SM))
+                .bg(color::canvas())
                 .children(
                     lines[..shown]
                         .iter()
@@ -220,7 +236,14 @@ impl ConsoleView {
             .flex_none()
             .rounded(px(theme::RADIUS))
             .border_1()
-            .border_color(if hot { color::accent_mark() } else { color::border() })
+            // The one at the caret's cell in the accent; the newest in a lighter one
+            .border_color(if hot {
+                color::accent_mark()
+            } else if newest {
+                color::accent_mark().opacity(0.4)
+            } else {
+                color::border()
+            })
             .overflow_hidden()
             .child(head)
             .children(body)
