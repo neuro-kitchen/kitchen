@@ -32,6 +32,8 @@ gpui-kit = { workspace = true, optional = true }
 kitchen-ui = { workspace = true, optional = true }
 image = { workspace = true, optional = true }
 smallvec = { workspace = true, optional = true }
+# The draw timing (std::time::Instant has no clock in a browser page)
+web-time.workspace = true
 
 [dev-dependencies]
 serde_json.workspace = true

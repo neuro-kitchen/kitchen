@@ -6,7 +6,8 @@ use super::view::{ChartView, DrawKey};
 use crate::Palette;
 use gpui_kit::{AppContext as _, Context};
 use std::sync::{Arc, OnceLock};
-use std::time::Instant;
+// std::time::Instant panics in a browser page ("time not implemented on this platform")
+use web_time::Instant;
 
 /// Physical px per logical px the image is drawn at (sharp on HiDPI, cheap on the rest).
 const SCALE: f32 = 1.5;

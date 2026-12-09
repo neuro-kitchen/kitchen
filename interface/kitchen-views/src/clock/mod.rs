@@ -21,7 +21,9 @@ pub use keys::{
     Faster, JumpBack, JumpForward, PLAYBACK_KEYS, SECTION, Slower, StepBack, StepForward, TogglePlay, binding,
 };
 
-use std::time::{Duration, Instant};
+// web_time: std::time::Instant panics in a browser page
+use std::time::Duration;
+use web_time::Instant;
 
 use gpui_kit::{Context, EventEmitter, Task};
 use kitchen_time::{ClockState, TimeRange};

@@ -18,6 +18,8 @@ default = []
 h264 = ["dep:mp4", "dep:openh264"]
 
 [dependencies]
+# The clock's ticks (std::time::Instant has no clock in a browser page)
+web-time.workspace = true
 gpui-kit.workspace = true
 kitchen-ui.workspace = true
 # Alignments and frame times (moved there; re-exported here as `sync` and `video::times`)

@@ -109,7 +109,9 @@ fn connect(
 
 /// ty is on in Python tools but not found (looked up at most every few seconds: a render asks).
 pub fn ty_missing() -> bool {
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
+    // web_time: std::time::Instant panics in a browser page
+    use web_time::Instant;
     static SEEN: Mutex<Option<(Instant, bool)>> = Mutex::new(None);
     let Ok(mut seen) = SEEN.lock() else { return false };
     if let Some((at, missing)) = *seen

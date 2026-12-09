@@ -17,6 +17,8 @@ default = []
 sql = ["kitchen-dataframe/sql"]
 
 [dependencies]
+# ty's lookup interval (std::time::Instant has no clock in a browser page)
+web-time.workspace = true
 # Running scripts is the runtime's
 kitchen-scripts.workspace = true
 kitchen-services.workspace = true
