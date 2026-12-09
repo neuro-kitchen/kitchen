@@ -6,6 +6,7 @@
 //! Generalised from lucem's Code workspace, which had it for `lucem`, NumPy and `scipy.ndimage`;
 //! lucem now passes those as its vocabulary.
 
+use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::rc::Rc;
 
@@ -100,6 +101,9 @@ pub struct Vocabulary {
     pub decorators: Vec<Entry>,
     /// Offered after any other `name.` (an array's methods, a table's).
     pub any_member: Vec<Entry>,
+    /// Names that change while the editor is open (the Console's tables and their columns): read
+    /// at each completion.
+    pub live: Option<Rc<RefCell<Vocabulary>>>,
 }
 
 impl Vocabulary {
@@ -145,11 +149,21 @@ impl Vocabulary {
         self.members.extend(other.members);
         self.decorators.extend(other.decorators);
         self.any_member.extend(other.any_member);
+        self.live = other.live.or(self.live);
         self
     }
 
     /// The names offered at `offset` of `src`, the script's own names included.
     pub fn complete(&self, src: &str, offset: usize) -> Vec<Entry> {
+        let mut out = self.complete_own(src, offset);
+        if let Some(live) = &self.live {
+            let seen: BTreeSet<String> = out.iter().map(|e| e.label.clone()).collect();
+            out.extend(live.borrow().complete_own(src, offset).into_iter().filter(|e| !seen.contains(&e.label)));
+        }
+        out
+    }
+
+    fn complete_own(&self, src: &str, offset: usize) -> Vec<Entry> {
         let (qualifier, prefix) = prefix_context(src, offset);
         let mut out: Vec<Entry> = match (qualifier, import_context(src, offset)) {
             // `import a`, `from a`: modules only; `from a import b`: what `a` holds

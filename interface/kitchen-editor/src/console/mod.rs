@@ -97,7 +97,9 @@ impl ConsoleView {
         let console = Console::new(&folder, &dir);
         let stops = console.stops();
         let input = input::Input::new(window, cx);
-        crate::inline_lsp::attach(&input.editor, CodeLanguage::Python, &dir, "console_cell", Default::default(), cx);
+        // The app's tables and their columns complete besides Python's names
+        let names = crate::complete::Vocabulary { live: Some(input.names.clone()), ..Default::default() };
+        crate::inline_lsp::attach(&input.editor, CodeLanguage::Python, &dir, "console_cell", names, cx);
         Self {
             host,
             console: Arc::new(Mutex::new(console)),
@@ -235,6 +237,14 @@ impl ConsoleView {
         cx.notify();
     }
 
+    /// Stops the run and drops the runs waiting.
+    pub(super) fn stop(&mut self) {
+        self.queue.clear();
+        for s in &self.stops {
+            s.stop();
+        }
+    }
+
     fn restart(&mut self, cx: &mut Context<Self>) {
         self.queue.clear();
         for s in &self.stops {
@@ -265,14 +275,10 @@ impl ConsoleView {
                 if tables.is_empty() { "No tables open".to_string() } else { format!("Tables: {}", tables.join(", ")) },
             ))
             .when(self.running, |d| {
-                d.child(button("console-stop", "Stop", "Stop the run and the runs waiting").on_click(cx.listener(
-                    |me, _, _, _| {
-                        me.queue.clear();
-                        for s in &me.stops {
-                            s.stop();
-                        }
-                    },
-                )))
+                d.child(
+                    button("console-stop", "Stop", "Stop the run and the runs waiting")
+                        .on_click(cx.listener(|me, _, _, _| me.stop())),
+                )
             })
             .child(
                 button(
@@ -299,6 +305,7 @@ impl ConsoleView {
 
 impl Render for ConsoleView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.refresh_names(cx);
         let log = v_flex()
             .id("console-log")
             .flex_1()
@@ -339,6 +346,13 @@ impl Render for ConsoleView {
                     }
                     "down" if m.alt => {
                         me.recall(1, window, cx);
+                        true
+                    }
+                    // A terminal's history: ↑ on the first line, ↓ on the last
+                    "up" if !m.shift && !m.control && !m.platform => me.history_key(true, window, cx),
+                    "down" if !m.shift && !m.control && !m.platform => me.history_key(false, window, cx),
+                    "l" if m.alt => {
+                        me.next_language(cx);
                         true
                     }
                     _ => false,
