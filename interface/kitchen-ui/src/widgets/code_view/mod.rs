@@ -1,11 +1,12 @@
 //! The code view: gpui-kit's code editor (tree-sitter highlighting, line numbers, current line,
-//! selection and copy), read-only or editable, with errors and changed lines (git style) marked.
+//! selection and copy), read-only or editable, with errors and changed lines (git style) marked,
+//! and cells ([`cells`]: ▶ in the gutter, a line above each, its language's chip).
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::highlighter::{Diagnostic, DiagnosticSeverity};
 use gpui_kit::component::input::{
     Editor, EditorMode, EditorState, Enter, GutterDecoration, GutterDecorationCollection, GutterStyle, IndentInline,
-    InputEvent, InputModeKind as _, Position,
+    InputEvent, InputModeKind as _, LineDecorationCollection, Position,
 };
 use gpui_kit::component::{ActiveTheme as _, Icon, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -15,8 +16,14 @@ use gpui_kit::{
     TestSupportExt as _, Window, div, px,
 };
 
+use std::rc::Rc;
+
 use crate::diff::{ChangeMark, LineChange};
 use crate::theme::{self, color};
+
+mod cells;
+
+pub use cells::{CellMark, CellRun};
 
 /// The languages a [`CodeView`] highlights.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -94,12 +101,16 @@ pub struct CodeView {
     /// Lines changed against a baseline (git-style gutter marks), shown while on.
     changes: Vec<ChangeMark>,
     change_marks: GutterDecorationCollection,
+    /// The cells' marks (`cells`), and the editor's collection that paints their ▶ and band.
+    cells: cells::Cells,
+    _cell_marks: LineDecorationCollection,
     /// Errors or editability set by a builder, handed to the editor on the next draw.
     pending: bool,
     _subs: Vec<Subscription>,
 }
 
 impl EventEmitter<CodeChanged> for CodeView {}
+impl EventEmitter<CellRun> for CodeView {}
 
 impl CodeView {
     /// A read-only view of `text` highlighted as `language`.
@@ -120,6 +131,15 @@ impl CodeView {
         });
         let marks = editor.update(cx, |state, cx| state.create_gutter_decorations_collection(Vec::new(), cx));
         let change_marks = editor.update(cx, |state, cx| state.create_gutter_decorations_collection(Vec::new(), cx));
+        let cells = cells::Cells::default();
+        let provider = Rc::new(cells::Provider(cells.marks.clone()));
+        let cell_marks = editor.update(cx, |state, cx| state.create_line_decorations_collection(provider, cx));
+        // The cells' overlay follows the editor's scrolling
+        let follow = cx.observe(&editor, |this: &mut Self, _, cx| {
+            if !this.cells.marks.borrow().is_empty() {
+                cx.notify();
+            }
+        });
         let sub = cx.subscribe(&editor, |this: &mut Self, editor, e: &InputEvent, cx| {
             if matches!(e, InputEvent::Change) && this.editable {
                 let text = editor.read(cx).value().to_string();
@@ -141,7 +161,9 @@ impl CodeView {
             changes: Vec::new(),
             change_marks,
             pending: false,
-            _subs: vec![sub],
+            cells,
+            _cell_marks: cell_marks,
+            _subs: vec![sub, follow],
         }
     }
 
@@ -391,8 +413,22 @@ impl Render for CodeView {
             .child({
                 // Tab takes the completion the menu shows (as Enter does); with no menu, it indents
                 let state = self.editor.clone();
+                let frame = self.cells.frame.clone();
+                let has_cells = !self.cells.marks.borrow().is_empty();
                 div()
+                    .relative()
                     .w_full()
+                    // A ▶ in the gutter runs its cell (before the editor takes the click)
+                    .when(has_cells, |d| {
+                        d.capture_any_mouse_down(cx.listener(|this, e: &gpui_kit::MouseDownEvent, _, cx| {
+                            if e.button == gpui_kit::MouseButton::Left
+                                && let Some(line) = this.cell_at(e.position, cx)
+                            {
+                                cx.emit(CellRun { line });
+                                cx.stop_propagation();
+                            }
+                        }))
+                    })
                     .min_h_0()
                     .when(height.is_none(), |d| d.flex_1())
                     .capture_action(move |_: &IndentInline, window, cx| {
@@ -410,6 +446,14 @@ impl Render for CodeView {
                         }
                     })
                     .child(editor)
+                    .when(has_cells, |d| {
+                        d.child(
+                            gpui_kit::canvas(move |bounds, _, _| frame.set(Some(bounds)), |_, _, _, _| {})
+                                .absolute()
+                                .size_full(),
+                        )
+                        .children(self.cell_overlay(cx))
+                    })
             })
             .when(has_errors, |d| {
                 d.child(
