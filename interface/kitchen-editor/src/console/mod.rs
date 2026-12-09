@@ -1,8 +1,9 @@
 //! The Console: one output per run, newest at the bottom, and a short input under them. A run
 //! comes from the input, a cell of a cell document ([`crate::cells`]) or a line sent from a script;
 //! its title goes back to what made it ([`ConsoleEvent::Show`]). The app gives the tables
-//! ([`ConsoleHost`]); kitchen-scripts runs the code ([`kitchen_scripts::Console`]). What Python
-//! holds is [`ConsoleView::made`], for the Variables panel.
+//! ([`ConsoleHost`]); the project's Console session runs the code, every language
+//! ([`kitchen_scripts::Session`]; one session, shown by several views, each its own history).
+//! What Python holds is [`ConsoleView::made`], for the Variables panel.
 //!
 //! - [`entry`]: one output.
 //! - [`input`]: the input.
@@ -10,7 +11,6 @@
 use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::rc::Rc;
-use std::sync::{Arc, Mutex};
 
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{Sizable as _, h_flex, v_flex};
@@ -19,14 +19,18 @@ use gpui_kit::{
     App, AppContext as _, Context, EventEmitter, InteractiveElement as _, IntoElement, ParentElement as _, Render,
     ScrollHandle, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
-use kitchen_contract::Language;
-use kitchen_scripts::{CellOutput, Console, Made, Sent, Stop, Variables};
+use kitchen_scripts::{Made, Sent, Session, Variables};
 use kitchen_ui::theme::{self, color};
 use kitchen_ui::widgets::CodeLanguage;
 
 mod entry;
 mod input;
 mod sql;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod table;
+#[cfg(target_arch = "wasm32")]
+#[path = "table_none.rs"]
+mod table;
 
 use entry::Entry;
 pub use entry::{Source, language_chip, language_label};
@@ -43,7 +47,7 @@ pub trait ConsoleHost {
 }
 
 /// What the Console tells its owner.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 pub enum ConsoleEvent {
     /// An output's title was clicked: show `file` at `line` (the cell or line that made it).
     Show {
@@ -54,6 +58,17 @@ pub enum ConsoleEvent {
     },
     /// What Python holds changed (the Variables panel redraws).
     Made,
+    /// On a table: step `step` (from 1) answered; its answer is the table to show.
+    Answer { step: usize, table: std::sync::Arc<kitchen_scripts::languages::sql::Table> },
+    /// On a table: the steps were written as a script at `path`; open it in the Code view.
+    Convert { path: PathBuf },
+    /// A line for the status bar.
+    Status(String),
+    /// On a table: the person asked for the plot an example's answer offers (its card's button;
+    /// never on its own): kitchen-plot's catalog kind and columns.
+    Plot { kind: kitchen_plot::catalog::PlotKind, mapping: kitchen_plot::table::Mapping },
+    /// On a table: Restart or Clear; show the table as it was before the steps again.
+    Reset,
 }
 
 /// Outputs kept.
@@ -62,8 +77,7 @@ const KEPT: usize = 200;
 /// The Console.
 pub struct ConsoleView {
     host: Rc<dyn ConsoleHost>,
-    console: Arc<Mutex<Console>>,
-    stops: [Stop; 2],
+    session: Session,
     input: input::Input,
     entries: Vec<Entry>,
     /// The number the next output gets.
@@ -75,10 +89,9 @@ pub struct ConsoleView {
     /// Runs asked for while one runs (Run all): taken in order.
     queue: VecDeque<Queued>,
     scroll: ScrollHandle,
-    /// The Console's files (SQL results are written under `results/`).
-    dir: PathBuf,
-    /// SQL results, by name (`q1`…): later SQL cells name them.
-    results: Vec<(String, Arc<sql::Table>)>,
+    /// On a table ([`ConsoleView::for_table`]): the rows are `df` / `t`, a step's answer is shown
+    /// next. None: cells run as typed.
+    table: Option<table::TableMode>,
 }
 
 /// A run waiting its turn.
@@ -92,7 +105,9 @@ struct Queued {
 impl EventEmitter<ConsoleEvent> for ConsoleView {}
 
 impl ConsoleView {
-    /// A Console for the project in `folder`, its files in `dir`.
+    /// A Console for the project in `folder`, its files in `dir`: a session of its own. Apps
+    /// that show the Console in more than one place make one [`Session`] and use
+    /// [`ConsoleView::on_session`] for each.
     pub fn new(
         host: Rc<dyn ConsoleHost>,
         folder: PathBuf,
@@ -100,17 +115,34 @@ impl ConsoleView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let console = Console::new(&folder, &dir);
-        let stops = console.stops();
+        Self::on_session(host, Session::new(&folder, &dir), window, cx)
+    }
+
+    /// A Console showing `session` (shared with the other views on it), its own history.
+    pub fn on_session(host: Rc<dyn ConsoleHost>, session: Session, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let dir = session.dir().to_path_buf();
+        Self::build(host, session, None, Default::default(), "", &dir, "console_cell", window, cx)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn build(
+        host: Rc<dyn ConsoleHost>,
+        session: Session,
+        table: Option<table::TableMode>,
+        words: crate::complete::Vocabulary,
+        prelude: &str,
+        dir: &std::path::Path,
+        name: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let input = input::Input::new(window, cx);
         // The app's tables and their columns complete besides Python's names
-        let names = crate::complete::Vocabulary { live: Some(input.names.clone()), ..Default::default() };
-        crate::inline_lsp::attach(&input.editor, CodeLanguage::Python, &dir, "console_cell", names, cx);
-        let dir = dir.clone();
+        let names = crate::complete::Vocabulary { live: Some(input.names.clone()), ..Default::default() }.with(words);
+        crate::inline_lsp::attach_with(&input.editor, CodeLanguage::Python, dir, name, names, prelude, cx);
         Self {
             host,
-            console: Arc::new(Mutex::new(console)),
-            stops,
+            session,
             input,
             entries: Vec::new(),
             next: 1,
@@ -119,9 +151,31 @@ impl ConsoleView {
             running: false,
             queue: VecDeque::new(),
             scroll: ScrollHandle::new(),
-            dir,
-            results: Vec::new(),
+            table,
         }
+    }
+
+    /// The prompt's language.
+    pub fn input_language(&self) -> CodeLanguage {
+        self.input.language
+    }
+
+    /// `text` in the input, in `language` (an example, a step opened again).
+    pub fn set_input(&mut self, language: CodeLanguage, text: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.set_language(language, cx);
+        self.input.recall = None;
+        self.input.editor.update(cx, |e, cx| e.set_text(text, window, cx));
+    }
+
+    /// The session it shows.
+    pub fn session(&self) -> &Session {
+        &self.session
+    }
+
+    /// The code of the cells that ran without an error, oldest first, in their language (what
+    /// Convert to script writes).
+    pub fn cells(&self) -> Vec<(CodeLanguage, String)> {
+        self.entries.iter().filter(|e| !e.failed()).map(|e| (e.language, e.code.clone())).collect()
     }
 
     /// What Python holds now.
@@ -149,11 +203,6 @@ impl ConsoleView {
         self.running
     }
 
-    /// Whether SQL cells run here (kitchen-editor feature `sql`).
-    fn has_sql(&self) -> bool {
-        sql::HAS_SQL
-    }
-
     /// Runs what is typed (Enter, ▶).
     pub fn run(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.run_input(window, cx);
@@ -177,74 +226,50 @@ impl ConsoleView {
             cx.notify();
             return;
         }
-        let run_as = match language {
-            CodeLanguage::Rust => Language::Rust,
-            CodeLanguage::Sql => return self.run_sql(code, title, source, cx),
-            _ => Language::Python,
+        // Every language runs in the session; one whose program is missing says so
+        let prepared = match &self.table {
+            Some(t) => t.variables(cx).map(|v| (table::wrap(language, code), v)),
+            None => Ok((code.to_string(), self.host.variables(cx))),
+        };
+        let (ran, variables) = match prepared {
+            Ok(p) => p,
+            Err(why) => {
+                let failed = kitchen_scripts::CellOutput { error: Some(why), ..Default::default() };
+                self.push(Entry::new(0, language, code.trim_end(), title, source, &failed), cx);
+                return;
+            }
         };
         self.running = true;
-        let (console, variables, text) = (self.console.clone(), self.host.variables(cx), code.to_string());
+        let (session, id) = (self.session.clone(), language.name());
+        // A table's rows as `df` need pandas or polars: said before the run (once), not as an
+        // ImportError from inside it
+        let frames = self.table.is_some() && language == CodeLanguage::Python;
         let task = cx.background_spawn(async move {
-            console.lock().unwrap_or_else(|e| e.into_inner()).run(run_as, &text, variables.as_ref())
+            let missing = if frames { session.has_frames().err() } else { None };
+            (missing, session.run(id, &ran, variables.as_ref()))
         });
         let code = code.trim_end().to_string();
         cx.spawn(async move |this, cx| {
-            let output = task.await;
+            let (missing, output) = task.await;
             let _ = this.update(cx, |me, cx| {
                 me.running = false;
+                if let Some(why) = missing {
+                    cx.emit(ConsoleEvent::Status(why));
+                }
                 if let Some(made) = &output.made {
                     me.made = made.clone();
                     cx.emit(ConsoleEvent::Made);
-                } else if run_as == Language::Python {
+                } else if language == CodeLanguage::Python {
                     me.made.clear();
                     cx.emit(ConsoleEvent::Made);
                 }
-                if !output.sent.is_empty() {
+                if me.table.is_some() {
+                    me.table_ran(language, &code, &output, cx);
+                } else if !output.sent.is_empty() {
                     me.host.clone().sent(output.sent.clone(), cx);
                 }
-                me.finish(Entry::new(0, language, &code, title, source, &output), cx);
-            });
-        })
-        .detach();
-        cx.notify();
-    }
-
-    /// A SQL cell: DataFusion over the tables it names and the earlier results. The result is
-    /// kept as `q1`… for later SQL cells, and handed to the app (Python and Variables see it).
-    fn run_sql(&mut self, code: &str, title: Option<String>, source: Source, cx: &mut Context<Self>) {
-        self.running = true;
-        let name = format!("q{}", self.results.len() + 1);
-        let file = self.dir.join("results").join(format!("{name}.arrow"));
-        let (variables, text, kept, n) =
-            (self.host.variables(cx), code.to_string(), self.results.clone(), name.clone());
-        let task = cx.background_spawn(async move {
-            let (table, preview, took) = sql::run(&text, &n, variables.as_ref(), &kept)?;
-            sql::write(&table, &file)?;
-            Ok::<_, String>((table, preview, took, file))
-        });
-        let code = code.trim_end().to_string();
-        cx.spawn(async move |this, cx| {
-            let done = task.await;
-            let _ = this.update(cx, |me, cx| {
-                me.running = false;
-                let entry = match done {
-                    Ok((table, preview, took, file)) => {
-                        let out = CellOutput {
-                            ok: true,
-                            text: format!("{name}: {} rows · DataFusion · {} ms", preview.total, took.as_millis()),
-                            ..CellOutput::default()
-                        };
-                        me.results.push((name.clone(), table));
-                        me.host.clone().sent(vec![Sent { name, file }], cx);
-                        let mut e = Entry::new(0, CodeLanguage::Sql, &code, title, source, &out);
-                        e.preview = Some(preview);
-                        e
-                    }
-                    Err(error) => {
-                        let out = CellOutput { error: Some(error), ..CellOutput::default() };
-                        Entry::new(0, CodeLanguage::Sql, &code, title, source, &out)
-                    }
-                };
+                let mut entry = Entry::new(0, language, &code, title, source, &output);
+                entry.preview = output.answer.as_ref().map(|a| sql::Preview::of(&a.name, &a.table));
                 me.finish(entry, cx);
             });
         })
@@ -262,6 +287,19 @@ impl ConsoleView {
 
     /// Adds an output, numbered, as the newest.
     fn push(&mut self, mut entry: Entry, cx: &mut Context<Self>) {
+        // Its text selectable (and copied with the copy button on its card)
+        let markdown = entry.as_markdown();
+        if !markdown.is_empty() {
+            entry.selectable = Some(cx.new(|cx| {
+                gpui_kit::component::text::TextViewState::markdown(&markdown, cx).selectable(true)
+            }));
+        }
+        // A table step's answer that came before its card: its plot, offered on the card
+        if let Some(t) = self.table.as_mut()
+            && t.unplaced_plot.as_ref().is_some_and(|(code, _)| code == entry.code.trim())
+        {
+            entry.plot = t.unplaced_plot.take().map(|(_, p)| p);
+        }
         entry.n = self.next;
         self.next += 1;
         self.entries.push(entry);
@@ -292,25 +330,25 @@ impl ConsoleView {
     /// Stops the run and drops the runs waiting.
     pub(super) fn stop(&mut self) {
         self.queue.clear();
-        for s in &self.stops {
-            s.stop();
-        }
+        self.session.stop();
     }
 
     fn restart(&mut self, cx: &mut Context<Self>) {
         self.queue.clear();
-        for s in &self.stops {
-            s.stop();
-        }
-        let console = self.console.clone();
-        cx.background_spawn(async move { console.lock().unwrap_or_else(|e| e.into_inner()).reset() }).detach();
+        self.session.stop();
+        let session = self.session.clone();
+        cx.background_spawn(async move { session.reset() }).detach();
         self.made.clear();
         cx.emit(ConsoleEvent::Made);
+        self.table_reset(cx);
         cx.notify();
     }
 
     fn bar(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let tables: Vec<String> = self.host.variables(cx).list().into_iter().map(|v| v.name).collect();
+        let tables: Vec<String> = match self.table {
+            Some(_) => vec!["df / t (the table before the steps)".into()],
+            None => self.host.variables(cx).list().into_iter().map(|v| v.name).collect(),
+        };
         let all_folded = !self.entries.is_empty() && self.entries.iter().all(|e| e.folded);
         let button = |id: &'static str, label: &'static str, tip: &'static str| {
             Button::new(id).ghost().xsmall().label(label).tooltip(tip)
@@ -350,20 +388,42 @@ impl ConsoleView {
             .child(button("console-clear", "Clear", "Clear the outputs").on_click(cx.listener(|me, _, _, cx| {
                 me.entries.clear();
                 me.hot = None;
+                me.table_reset(cx);
                 cx.notify();
             })))
+    }
+}
+
+impl ConsoleView {
+    /// The log's scroll kept between its top and its end. gpui-fast 0.1.22's wheel handler adds
+    /// each turn to the offset unclamped (it only checks the clamped offset would differ, which
+    /// past the end it always does), and its fast path paints without the layout that clamps:
+    /// the log scrolled on into empty space with no end (found 2026-12-09). Run on every draw;
+    /// the wheel draws the view again, so it holds after each turn.
+    fn keep_scroll_in_bounds(&self) {
+        let (offset, max) = (self.scroll.offset(), self.scroll.max_offset());
+        let y = offset.y.clamp(-max.y, px(0.));
+        let x = offset.x.clamp(-max.x, px(0.));
+        if (x, y) != (offset.x, offset.y) {
+            self.scroll.set_offset(gpui_kit::point(x, y));
+        }
     }
 }
 
 impl Render for ConsoleView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.refresh_names(cx);
+        self.keep_scroll_in_bounds();
         let log = v_flex()
             .id("console-log")
             .flex_1()
             .min_h_0()
+            .min_w_0()
             .w_full()
+            // Up and down only: a wide answer scrolls inside its own card, the log never
+            // sideways around empty space
             .overflow_y_scroll()
+            .overflow_x_hidden()
             .track_scroll(&self.scroll)
             .p(px(theme::SM))
             .gap(px(theme::SM))
@@ -379,7 +439,24 @@ impl Render for ConsoleView {
         v_flex()
             .size_full()
             .min_h_0()
+            .min_w_0()
+            .overflow_hidden()
             .bg(color::canvas())
+            // The input's top edge being dragged (it may leave the box: followed over the
+            // whole Console)
+            .on_mouse_move(cx.listener(|me, e: &gpui_kit::MouseMoveEvent, _, cx| {
+                let Some((y0, h0)) = me.input.resizing else { return };
+                if e.pressed_button != Some(gpui_kit::MouseButton::Left) {
+                    me.input.resizing = None;
+                    return;
+                }
+                me.input.set_fixed(Some(h0 + (y0 - e.position.y / px(1.))), cx);
+                cx.notify();
+            }))
+            .on_mouse_up(
+                gpui_kit::MouseButton::Left,
+                cx.listener(|me, _, _, _| me.input.resizing = None),
+            )
             .capture_key_down(cx.listener(|me, e: &gpui_kit::KeyDownEvent, window, cx| {
                 let k = &e.keystroke;
                 let m = &k.modifiers;
@@ -413,6 +490,7 @@ impl Render for ConsoleView {
                     cx.stop_propagation();
                 }
             }))
+            .children(self.table_bar(cx))
             .child(self.bar(cx))
             .child(log)
             .child(self.input_view(cx))

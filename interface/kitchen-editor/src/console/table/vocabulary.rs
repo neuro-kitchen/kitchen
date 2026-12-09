@@ -3,7 +3,7 @@
 
 use crate::complete::{Entry, EntryKind, Vocabulary};
 
-use super::TableLanguage;
+use super::language::TableLanguage;
 
 fn method(name: &str, call: &str, doc: &str) -> Entry {
     Entry::new(name, EntryKind::Method, call, doc).inserting(&format!("{name}("))
@@ -15,7 +15,7 @@ pub fn vocabulary(language: TableLanguage) -> Vocabulary {
     match language {
         TableLanguage::Python => Vocabulary {
             top: vec![
-                df("The rows shown, as a polars DataFrame. Change it, or set `result`."),
+                df("The table before the steps, as a polars DataFrame. Leave the answer in `result`."),
                 Entry::new("pl", EntryKind::Module, "polars", "polars, imported as pl."),
                 Entry::new(
                     "result",
@@ -58,7 +58,7 @@ pub fn vocabulary(language: TableLanguage) -> Vocabulary {
         },
         TableLanguage::Rust => Vocabulary {
             top: vec![
-                df("The rows shown (`Table`). Change it in place: `df = df.filter(...)`."),
+                df("The table before the steps (`Table`, never changed). Leave the answer in `result`: `let result = df.filter(...);`"),
                 Entry::new("send", EntryKind::Function, "send(&table, name)?", "Gives `table` to the app as `name`.")
                     .inserting("send(&"),
                 Entry::new("let", EntryKind::Keyword, "keyword", "Names a value."),

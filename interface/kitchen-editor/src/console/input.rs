@@ -10,7 +10,7 @@ use std::rc::Rc;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
-use gpui_kit::component::{Icon, Sizable as _, h_flex};
+use gpui_kit::component::{Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _, Styled as _,
@@ -30,6 +30,10 @@ const LINE_H: f32 = 18.;
 const PAD: f32 = 10.;
 /// The box's height at one line.
 const BOX_MIN: f32 = 32.;
+/// The bar over the code: the language, the hint, Run.
+const BAR_H: f32 = 26.;
+/// The tallest the person can drag the box (px).
+const BOX_MAX: f32 = 640.;
 
 /// The input.
 pub(super) struct Input {
@@ -41,6 +45,10 @@ pub(super) struct Input {
     pub(super) names: Rc<RefCell<Vocabulary>>,
     /// The tables the names were made from (rebuilt when they change).
     pub(super) names_of: String,
+    /// The height the person dragged the box to (px); `None`: it grows with its lines.
+    pub(super) fixed: Option<f32>,
+    /// A drag of its top edge going on: where it started (window y) and the height then.
+    pub(super) resizing: Option<(f32, f32)>,
 }
 
 impl Input {
@@ -51,13 +59,30 @@ impl Input {
                 .max_lines(MAX_LINES)
                 .borderless()
                 .input("")
+                // Line numbers, set apart from the code; long lines wrap
+                .line_numbers(true)
         });
-        Self { editor, language: CodeLanguage::Python, recall: None, names: Rc::default(), names_of: String::new() }
+        Self {
+            editor,
+            language: CodeLanguage::Python,
+            recall: None,
+            names: Rc::default(),
+            names_of: String::new(),
+            fixed: None,
+            resizing: None,
+        }
     }
 
-    /// Its height: its lines, up to [`MAX_LINES`].
+    /// Its height: the one the person dragged it to, else its lines up to [`MAX_LINES`].
     pub(super) fn height(&self, cx: &App) -> f32 {
-        (self.lines(cx).clamp(1, MAX_LINES) as f32 * LINE_H + PAD).max(BOX_MIN)
+        self.fixed.unwrap_or_else(|| BAR_H + (self.lines(cx).clamp(1, MAX_LINES) as f32 * LINE_H + PAD).max(BOX_MIN))
+    }
+
+    /// Sets the box's height (dragged; `None`: back to growing with its lines).
+    pub(super) fn set_fixed(&mut self, height: Option<f32>, cx: &mut App) {
+        self.fixed = height.map(|h| h.clamp(BOX_MIN, BOX_MAX));
+        let lines = if self.fixed.is_some() { None } else { Some(MAX_LINES) };
+        self.editor.update(cx, |e, cx| e.set_max_lines(lines, cx));
     }
 
     /// How many lines are typed.
@@ -125,12 +150,13 @@ impl ConsoleView {
         true
     }
 
-    /// The next language the prompt offers (SQL only when this build runs it).
+    /// The next language the prompt offers (every one: writing needs no program, Run says
+    /// when one is missing).
     pub(super) fn next_language(&mut self, cx: &mut Context<Self>) {
         let at = LANGUAGES.iter().position(|(l, _)| *l == self.input.language).unwrap_or(0);
         let next = (1..=LANGUAGES.len())
             .map(|i| LANGUAGES[(at + i) % LANGUAGES.len()].0)
-            .find(|l| *l != CodeLanguage::Sql || self.has_sql())
+            .next()
             .unwrap_or(CodeLanguage::Python);
         self.set_language(next, cx);
     }
@@ -176,7 +202,6 @@ impl ConsoleView {
     pub(super) fn input_view(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let (label, fill) = language_label(self.input.language);
         let me = cx.entity().downgrade();
-        let has_sql = self.has_sql();
         let current = self.input.language;
         let prompt = Button::new("console-language")
             .small()
@@ -200,15 +225,9 @@ impl ConsoleView {
             .dropdown_menu(move |m: PopupMenu, _, _| {
                 LANGUAGES.iter().fold(m, |m, (language, name)| {
                     let (me, language) = (me.clone(), *language);
-                    let off = language == CodeLanguage::Sql && !has_sql;
                     m.item(
-                        PopupMenuItem::new(if off {
-                            format!("{name} (not in this build yet)")
-                        } else {
-                            name.to_string()
-                        })
-                        .checked(language == current)
-                        .disabled(off)
+                        PopupMenuItem::new(name.to_string())
+                            .checked(language == current)
                         .on_click(move |_, _, cx| {
                             let _ = me.update(cx, |c, cx| c.set_language(language, cx));
                         }),
@@ -232,39 +251,86 @@ impl ConsoleView {
                 .tooltip("Run (Enter)")
                 .on_click(cx.listener(|me, _, window, cx| me.run_input(window, cx)))
         };
-        h_flex().flex_none().p(px(theme::SM)).border_t_1().border_color(color::border()).bg(color::panel()).child(
-            h_flex()
+        // Its top edge drags the box taller or shorter; a double click lets it grow with its
+        // lines again
+        let edge = div()
+            .id("console-input-resize")
+            .absolute()
+            .top(px(-3.))
+            .left_0()
+            .right_0()
+            .h(px(6.))
+            .cursor_row_resize()
+            .hover(|d| d.bg(color::accent_mark().opacity(0.35)))
+            .on_mouse_down(
+                gpui_kit::MouseButton::Left,
+                cx.listener(|me, e: &gpui_kit::MouseDownEvent, _, cx| {
+                    if e.click_count >= 2 {
+                        me.input.resizing = None;
+                        me.input.set_fixed(None, cx);
+                    } else {
+                        me.input.resizing = Some((e.position.y / px(1.), me.input.height(cx)));
+                    }
+                    cx.stop_propagation();
+                    cx.notify();
+                }),
+            );
+        h_flex()
+            .relative()
+            .flex_none()
+            .p(px(theme::SM))
+            .border_t_1()
+            .border_color(color::border())
+            .bg(color::panel())
+            .child(edge)
+            .child(
+            // The bar (the language, the hint, Run on the right), then the code with its
+            // line numbers
+            v_flex()
                 .id("console-input-box")
                 .relative()
                 .flex_1()
                 .min_w_0()
-                .h(px(self.input.height(cx)))
-                .pl(px(theme::XS))
-                .pr(px(theme::XS))
-                .gap(px(theme::XS))
-                .items_center()
+                .when_some(self.input.fixed, |d, h| d.h(px(h)))
                 .rounded(px(theme::RADIUS))
                 .border_1()
                 .border_color(color::border())
-                .bg(color::canvas())
-                .child(div().flex_none().child(prompt))
-                .child(div().flex_1().min_w_0().h_full().flex().items_center().child(self.input.editor.clone()))
-                .when(empty, |d| {
-                    d.child(
-                        div()
-                            .absolute()
-                            .right(px(40.))
-                            .text_xs()
-                            .text_color(color::text_disabled())
-                            .child("Enter runs · ⇧Enter new line · ↑ history"),
-                    )
-                })
-                .when(waiting > 0, |d| {
-                    d.child(
-                        div().flex_none().text_xs().text_color(color::text_muted()).child(format!("{waiting} waiting")),
-                    )
-                })
-                .child(div().flex_none().child(run)),
+                // One colour: the code's (its line numbers' strip is `raised` too)
+                .bg(color::raised())
+                .overflow_hidden()
+                .child(
+                    h_flex()
+                        .flex_none()
+                        .h(px(BAR_H))
+                        .pl(px(theme::XS))
+                        .pr(px(theme::XS))
+                        .gap(px(theme::XS))
+                        .items_center()
+                        .border_b_1()
+                        .border_color(color::border())
+                        .child(div().flex_none().child(prompt))
+                        .child(div().flex_1())
+                        .when(empty, |d| {
+                            d.child(
+                                div()
+                                    .flex_none()
+                                    .text_xs()
+                                    .text_color(color::text_disabled())
+                                    .child("Enter runs · ⇧Enter new line · ↑ history"),
+                            )
+                        })
+                        .when(waiting > 0, |d| {
+                            d.child(
+                                div()
+                                    .flex_none()
+                                    .text_xs()
+                                    .text_color(color::text_muted())
+                                    .child(format!("{waiting} waiting")),
+                            )
+                        })
+                        .child(div().flex_none().child(run)),
+                )
+                .child(div().flex_1().min_h_0().w_full().pl(px(theme::XS)).child(self.input.editor.clone())),
         )
     }
 }

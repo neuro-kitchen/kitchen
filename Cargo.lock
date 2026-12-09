@@ -5811,6 +5811,7 @@ dependencies = [
  "gpui-kit",
  "kitchen-contract",
  "kitchen-dataframe",
+ "kitchen-plot",
  "kitchen-scripts",
  "kitchen-services",
  "kitchen-shell",
@@ -5887,6 +5888,7 @@ dependencies = [
  "kitchen-scene",
  "kitchen-time",
  "kitchen-ui",
+ "schemars 1.2.3",
  "serde",
  "serde_json",
  "smallvec",
@@ -6113,6 +6115,15 @@ dependencies = [
  "ruzstd",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "kitchen-xtask"
+version = "0.0.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "toml 1.2.3+spec-1.1.0",
 ]
 
 [[package]]
@@ -12944,6 +12955,7 @@ checksum = "ec7a2a501ed189703dba8b08142f057e887dfc4b2cc4db2d343ac6376ba3e0b9"
 name = "xtask"
 version = "0.0.0"
 dependencies = [
+ "kitchen-xtask",
  "serde",
  "serde_json",
  "toml 1.2.3+spec-1.1.0",

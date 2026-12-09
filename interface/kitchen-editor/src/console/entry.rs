@@ -74,6 +74,10 @@ pub(super) struct Entry {
     pub(super) expanded: bool,
     /// A SQL result's first rows.
     pub(super) preview: Option<super::sql::Preview>,
+    /// Its output and error as selectable text (made when it joins the log).
+    pub(super) selectable: Option<gpui_kit::Entity<gpui_kit::component::text::TextViewState>>,
+    /// The plot an example's answer offers (opened only when the person clicks it).
+    pub(super) plot: Option<(kitchen_plot::catalog::PlotKind, kitchen_plot::table::Mapping)>,
 }
 
 impl Entry {
@@ -99,7 +103,38 @@ impl Entry {
             folded: false,
             expanded: false,
             preview: None,
+            selectable: None,
+            plot: None,
         }
+    }
+
+    /// Its code, output and error as one text, for the clipboard.
+    pub(super) fn copied(&self) -> String {
+        let mut out = self.code.trim_end().to_string();
+        for part in [&self.text, &self.error] {
+            if !part.trim().is_empty() {
+                out.push_str("\n\n");
+                out.push_str(part.trim_end());
+            }
+        }
+        out.push('\n');
+        out
+    }
+
+    /// Its output and error as markdown that shows them as they are: each in a fenced block
+    /// (longer fences than any run of backticks inside).
+    pub(super) fn as_markdown(&self) -> String {
+        let fenced = |text: &str| {
+            let longest = text.split(|c| c != '`').map(str::len).max().unwrap_or(0);
+            let fence = "`".repeat(longest.max(2) + 1);
+            format!("{fence}text\n{}\n{fence}\n", text.trim_end())
+        };
+        [&self.text, &self.error].iter().filter(|t| !t.trim().is_empty()).map(|t| fenced(t)).collect::<Vec<_>>().join("\n")
+    }
+
+    /// Whether the cell ended with an error.
+    pub(super) fn failed(&self) -> bool {
+        !self.ok || !self.error.is_empty()
     }
 }
 
@@ -197,6 +232,15 @@ impl ConsoleView {
                     .text_color(color::text_muted())
                     .child(e.source.label()),
             )
+            .child({
+                let copied = e.copied();
+                Button::new(SharedString::from(format!("console-copy-{i}")))
+                    .ghost()
+                    .xsmall()
+                    .icon(Icon::new(IconName::Copy))
+                    .tooltip("Copy the code and its output")
+                    .on_click(move |_, _, cx| cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(copied.clone())))
+            })
             .child(
                 Button::new(SharedString::from(format!("console-fold-{i}")))
                     .ghost()
@@ -212,17 +256,47 @@ impl ConsoleView {
         let open = !e.folded && (!lines.is_empty() || table.is_some());
         // The header band has a line under it while the output shows
         let head = head.when(open, |d| d.border_b_1().border_color(color::border()));
+        // Every line shown: selectable text; else the first lines and "N more lines"
+        let selectable = (shown == lines.len()).then(|| e.selectable.clone()).flatten();
         let body = open.then(|| {
             v_flex()
                 .p(px(theme::SM))
                 .bg(color::canvas())
-                .children(
-                    lines[..shown]
-                        .iter()
-                        .enumerate()
-                        .map(|(k, l)| mono(l, if k < n_text { color::text() } else { color::danger() })),
-                )
+                .when_some(selectable.clone(), |d, state| {
+                    d.child(
+                        div()
+                            .w_full()
+                            .min_w_0()
+                            .text_xs()
+                            .text_color(if e.ok { color::text() } else { color::danger() })
+                            .child(gpui_kit::component::text::TextView::new(&state).selectable(true).w_full()),
+                    )
+                })
+                .when(selectable.is_none(), |d| {
+                    d.children(
+                        lines[..shown]
+                            .iter()
+                            .enumerate()
+                            .map(|(k, l)| mono(l, if k < n_text { color::text() } else { color::danger() })),
+                    )
+                })
                 .children(table)
+                // An example's answer offers its plot; it opens only on a click
+                .when_some(e.plot.clone(), |d, (kind, mapping)| {
+                    d.child(
+                        h_flex().mt(px(theme::XS)).child(
+                            Button::new(SharedString::from(format!("console-plot-{i}")))
+                                .ghost()
+                                .xsmall()
+                                .icon(Icon::new(IconName::ChartColumn))
+                                .label(format!("Open {}", kind.label()))
+                                .tooltip("A plot of this answer, beside the table")
+                                .on_click(cx.listener(move |_, _, _, cx| {
+                                    cx.emit(super::ConsoleEvent::Plot { kind, mapping: mapping.clone() })
+                                })),
+                        ),
+                    )
+                })
                 .when(more > 0 && !e.expanded, |d| {
                     d.child(
                         Button::new(SharedString::from(format!("console-more-{i}")))
@@ -239,6 +313,8 @@ impl ConsoleView {
         // flex_none: a card keeps its height and the log scrolls (they squashed onto each other)
         v_flex()
             .flex_none()
+            .w_full()
+            .min_w_0()
             .rounded(px(theme::RADIUS))
             .border_1()
             // The one at the caret's cell in the accent; the newest in a lighter one
@@ -280,12 +356,18 @@ impl ConsoleView {
                 .child(t.to_string())
         };
         let name = p.name.clone();
-        v_flex()
-            .mt(px(theme::XS))
+        // Columns as wide as they need: the grid scrolls sideways in the card when wider
+        let grid = v_flex()
             .child(
                 h_flex().border_b_1().border_color(color::border()).children(p.columns.iter().map(|c| cell(c, true))),
             )
-            .children(p.rows[..shown].iter().map(|r| h_flex().children(r.iter().map(|v| cell(v, false)))))
+            .children(p.rows[..shown].iter().map(|r| h_flex().children(r.iter().map(|v| cell(v, false)))));
+        v_flex()
+            .mt(px(theme::XS))
+            .min_w_0()
+            .child(
+                div().id(SharedString::from(format!("console-grid-{i}"))).w_full().overflow_x_scroll().child(grid),
+            )
             .child(
                 h_flex()
                     .mt(px(theme::XS))
@@ -317,6 +399,18 @@ impl ConsoleView {
 
 #[cfg(test)]
 mod tests {
+    /// A card copies its code, output and error; its text shows as fenced blocks, fences longer
+    /// than any backticks inside.
+    #[test]
+    fn a_card_copies_its_code_and_output_and_fences_its_text() {
+        let out = CellOutput { ok: false, text: "a ``` b\n".into(), error: Some("Boom".into()), ..Default::default() };
+        let e = Entry::new(1, CodeLanguage::Python, "x = 1\n", None, Source::Typed, &out);
+        assert_eq!(e.copied(), "x = 1\n\na ``` b\n\nBoom\n");
+        let md = e.as_markdown();
+        assert!(md.starts_with("````text\na ``` b\n````\n"), "{md}");
+        assert!(md.contains("```text\nBoom\n```"), "{md}");
+    }
+
     use super::*;
 
     #[test]

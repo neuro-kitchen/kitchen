@@ -12,9 +12,10 @@
 //!   opening or the last commit, toggled on and off.
 //! - [`complete`]: completions and hover help from the app's [`Vocabulary`] and the script's own
 //!   names.
-//! - [`console`]: the Console: cells tried on the app's tables, and the variables.
+//! - [`console`]: the Console: cells tried on the app's tables, and the variables; on a table
+//!   (`ConsoleView::for_table`), Python, Rust or SQL steps on the rows shown, kept and turned
+//!   into a script.
 //! - [`panels`]: the pinned group (Console, Variables, Output, Problems) any workspace docks.
-//! - [`table_code`]: code on the table shown: Python, Rust or SQL steps, kept and exported.
 //! - [`external`]: the script in an external editor (VS Code, Zed, PyCharm…), and the file
 //!   followed while it is edited there.
 //! - [`keys`]: the workspace's own keys (`[code]` in `keybindings.toml`), bound only over it.
@@ -55,8 +56,6 @@ pub mod store;
 /// Type stubs for a scripts folder: the Python plugin's (`languages::python::stubs`).
 pub use kitchen_scripts::languages::python::stubs;
 #[cfg(not(target_arch = "wasm32"))]
-pub mod table_code;
-#[cfg(not(target_arch = "wasm32"))]
 pub mod table_variables;
 pub mod workspace;
 
@@ -66,13 +65,13 @@ pub use console::{ConsoleEvent, ConsoleHost, ConsoleView, Source, language_chip,
 pub use external::ExternalEditor;
 pub use header::{Port, ScriptMeta};
 /// What a Console host speaks.
-pub use kitchen_scripts::{ColumnFile, Sent, Variable, Variables};
+pub use kitchen_scripts::{ColumnFile, Sent, Session, Variable, Variables};
 pub use panels::{PinnedPanel, VariablesView};
 pub use run::{AsyncRunner, RunOutput, Runner, default_runner, script_errors};
 pub use script::Script;
 pub use store::{FileStore, MemoryStore, ScriptStore};
 #[cfg(not(target_arch = "wasm32"))]
-pub use table_code::{TableCode, TableCodeEvent, TableCodeHost, TableLanguage, TableStep};
+pub use console::table::{Rows, TableHost, TableLanguage, TableStep};
 #[cfg(not(target_arch = "wasm32"))]
 pub use table_variables::{TableVariables, TablesHost};
 pub use workspace::{CodeEvent, CodeWorkspace, ContextFn, NodeSpec};

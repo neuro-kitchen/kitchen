@@ -103,6 +103,8 @@ pub struct CodeView {
     errors: Vec<(usize, String)>,
     editable: bool,
     max_lines: Option<usize>,
+    /// An input with line numbers ([`CodeView::line_numbers`]): a gap after them.
+    numbered_input: bool,
     /// Its own frame (off where a panel frames it).
     bordered: bool,
     /// A one-box input (no gutter gap).
@@ -171,6 +173,7 @@ impl CodeView {
             errors: Vec::new(),
             editable: false,
             max_lines: None,
+            numbered_input: false,
             bordered: true,
             input: false,
             error_list: true,
@@ -219,11 +222,28 @@ impl CodeView {
         self
     }
 
+    /// An input with line numbers, set apart from the code (the Console's input); long lines
+    /// still wrap. Call after [`CodeView::input`].
+    pub fn line_numbers(mut self, on: bool) -> Self {
+        if let Some((numbers, _)) = self.setup.as_mut() {
+            *numbers = on;
+        }
+        self.numbered_input = on;
+        self
+    }
+
     /// As tall as its text up to `lines` lines, then it scrolls (by default it fills the height
     /// its parent gives it).
     pub fn max_lines(mut self, lines: usize) -> Self {
         self.max_lines = Some(lines.max(1));
         self
+    }
+
+    /// Changes [`CodeView::max_lines`]: `None` fills the height its parent gives it (a box the
+    /// person resized), `Some` grows with its text up to that many lines.
+    pub fn set_max_lines(&mut self, lines: Option<usize>, cx: &mut Context<Self>) {
+        self.max_lines = lines.map(|l| l.max(1));
+        cx.notify();
     }
 
     /// Marks these errors instead of the ones shown: `(line, message)`, lines 1-based.
@@ -377,8 +397,16 @@ impl CodeView {
 impl Render for CodeView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if let Some((numbers, hint)) = self.setup.take() {
+            let input = self.input;
             self.editor.update(cx, |state, cx| {
                 state.set_line_number(numbers, window, cx);
+                if input && numbers {
+                    // A numbered input: still no fold arrows nor search; its line lit only
+                    // while typing in it
+                    state.set_folding(false, window, cx);
+                    state.set_searchable(false, cx);
+                    state.set_active_line_only_when_focused(true, window, cx);
+                }
                 if !numbers {
                     // An input: no fold arrows either, the text starts at the box's edge
                     state.set_folding(false, window, cx);
@@ -413,7 +441,11 @@ impl Render for CodeView {
             .readonly(!self.editable)
             .bordered(self.bordered)
             // An input: the box around it is its frame and background
-            .when(self.input, |e| e.gutter_style(GutterStyle::default().with_gap(px(0.))).appearance(false))
+            // A numbered input keeps a gap between its numbers and its text
+            .when(self.input, |e| {
+                let gap = if self.numbered_input { px(theme::SM) } else { px(0.) };
+                e.gutter_style(GutterStyle::default().with_gap(gap)).appearance(false)
+            })
             .when_some(height, |e, h| e.h(h))
             .when(height.is_none(), |e| e.h_full());
         let id = cx.entity_id();

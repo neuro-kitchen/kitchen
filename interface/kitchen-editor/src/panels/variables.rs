@@ -32,7 +32,7 @@ impl VariablesView {
     /// Variables of `console`.
     pub fn new(console: Entity<ConsoleView>, cx: &mut Context<Self>) -> Self {
         let _made = cx.subscribe(&console, |_, _, e: &ConsoleEvent, cx| {
-            if *e == ConsoleEvent::Made {
+            if matches!(e, ConsoleEvent::Made) {
                 cx.notify();
             }
         });

@@ -92,6 +92,6 @@ Inside its own views the app uses kitchen's parts:
 - **The start screen:** `kitchen_shell::home::Home` (name, tagline, actions, a list of recent
   projects).
 - **Tables:** `kitchen_table::TableView` over `kitchen_dataframe` (`DataFrameRows`).
-- **Code on a table:** `kitchen_editor::table_code::TableCode` (Python, Rust and SQL steps; the app
-  implements `TableCodeHost`).
+- **Code on a table:** `kitchen_editor::ConsoleView::for_table` (Python, Rust and SQL steps on the
+  project's one Console session; the app implements `TableHost`).
 - **Plots:** `kitchen_plot` charts, drawn off the UI thread.
