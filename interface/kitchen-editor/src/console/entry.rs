@@ -72,6 +72,8 @@ pub(super) struct Entry {
     error: String,
     pub(super) folded: bool,
     pub(super) expanded: bool,
+    /// A SQL result's first rows.
+    pub(super) preview: Option<super::sql::Preview>,
 }
 
 impl Entry {
@@ -96,6 +98,7 @@ impl Entry {
             error: kept(error),
             folded: false,
             expanded: false,
+            preview: None,
         }
     }
 }
@@ -205,7 +208,8 @@ impl ConsoleView {
                         cx.notify();
                     })),
             );
-        let open = !e.folded && !lines.is_empty();
+        let table = (!e.folded).then(|| e.preview.as_ref().map(|p| self.result_view(i, p, e.expanded, cx))).flatten();
+        let open = !e.folded && (!lines.is_empty() || table.is_some());
         // The header band has a line under it while the output shows
         let head = head.when(open, |d| d.border_b_1().border_color(color::border()));
         let body = open.then(|| {
@@ -218,6 +222,7 @@ impl ConsoleView {
                         .enumerate()
                         .map(|(k, l)| mono(l, if k < n_text { color::text() } else { color::danger() })),
                 )
+                .children(table)
                 .when(more > 0 && !e.expanded, |d| {
                     d.child(
                         Button::new(SharedString::from(format!("console-more-{i}")))
@@ -248,6 +253,65 @@ impl ConsoleView {
             .child(head)
             .children(body)
             .when(e.folded, |d| d.opacity(0.85))
+    }
+}
+
+impl ConsoleView {
+    /// A SQL result: a small table, then "N more rows" and "Open in Table".
+    fn result_view(
+        &self,
+        i: usize,
+        p: &super::sql::Preview,
+        expanded: bool,
+        cx: &mut Context<Self>,
+    ) -> gpui_kit::AnyElement {
+        let shown = if expanded { p.rows.len() } else { p.rows.len().min(super::sql::SHOWN_ROWS) };
+        let more = p.total - shown;
+        let cell = |t: &str, head: bool| {
+            div()
+                .flex_1()
+                .min_w(px(64.))
+                .truncate()
+                .text_right()
+                .pr(px(theme::SM))
+                .text_xs()
+                .when(head, |d| d.font_weight(FontWeight::SEMIBOLD).text_color(color::text_muted()))
+                .when(!head, |d| d.font_family(fonts::MONO).text_color(color::text()))
+                .child(t.to_string())
+        };
+        let name = p.name.clone();
+        v_flex()
+            .mt(px(theme::XS))
+            .child(
+                h_flex().border_b_1().border_color(color::border()).children(p.columns.iter().map(|c| cell(c, true))),
+            )
+            .children(p.rows[..shown].iter().map(|r| h_flex().children(r.iter().map(|v| cell(v, false)))))
+            .child(
+                h_flex()
+                    .mt(px(theme::XS))
+                    .gap(px(theme::SM))
+                    .when(more > 0 && p.rows.len() > shown, |d| {
+                        d.child(
+                            Button::new(SharedString::from(format!("console-rows-{i}")))
+                                .ghost()
+                                .xsmall()
+                                .label(format!("{more} more rows"))
+                                .on_click(cx.listener(move |me, _, _, cx| {
+                                    me.entries[i].expanded = true;
+                                    cx.notify();
+                                })),
+                        )
+                    })
+                    .child(
+                        Button::new(SharedString::from(format!("console-open-{i}")))
+                            .ghost()
+                            .xsmall()
+                            .icon(IconName::Table)
+                            .label("Open in Table")
+                            .on_click(cx.listener(move |me, _, _, cx| me.host.clone().open(&name, cx))),
+                    ),
+            )
+            .into_any_element()
     }
 }
 

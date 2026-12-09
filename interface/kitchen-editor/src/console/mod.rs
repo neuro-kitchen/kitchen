@@ -26,9 +26,11 @@ use kitchen_ui::widgets::CodeLanguage;
 
 mod entry;
 mod input;
+mod sql;
 
 use entry::Entry;
 pub use entry::{Source, language_chip, language_label};
+pub use sql::Preview;
 
 /// The app's part.
 pub trait ConsoleHost {
@@ -73,6 +75,10 @@ pub struct ConsoleView {
     /// Runs asked for while one runs (Run all): taken in order.
     queue: VecDeque<Queued>,
     scroll: ScrollHandle,
+    /// The Console's files (SQL results are written under `results/`).
+    dir: PathBuf,
+    /// SQL results, by name (`q1`…): later SQL cells name them.
+    results: Vec<(String, Arc<kitchen_dataframe::Table>)>,
 }
 
 /// A run waiting its turn.
@@ -100,6 +106,7 @@ impl ConsoleView {
         // The app's tables and their columns complete besides Python's names
         let names = crate::complete::Vocabulary { live: Some(input.names.clone()), ..Default::default() };
         crate::inline_lsp::attach(&input.editor, CodeLanguage::Python, &dir, "console_cell", names, cx);
+        let dir = dir.clone();
         Self {
             host,
             console: Arc::new(Mutex::new(console)),
@@ -112,6 +119,8 @@ impl ConsoleView {
             running: false,
             queue: VecDeque::new(),
             scroll: ScrollHandle::new(),
+            dir,
+            results: Vec::new(),
         }
     }
 
@@ -125,7 +134,6 @@ impl ConsoleView {
         self.host.clone()
     }
 
-    /// Whether a run is going.
     /// The outputs, oldest first: where each came from and what it printed.
     pub fn outputs(&self) -> Vec<(String, String)> {
         self.entries.iter().map(|e| (e.source.label(), e.text.clone())).collect()
@@ -136,13 +144,14 @@ impl ConsoleView {
         self.running || !self.queue.is_empty()
     }
 
+    /// Whether a run is going.
     pub fn is_running(&self) -> bool {
         self.running
     }
 
-    /// Whether SQL cells run here (row 3b of plan 64 brings them).
+    /// Whether SQL cells run here (kitchen-editor feature `sql`).
     fn has_sql(&self) -> bool {
-        false
+        sql::HAS_SQL
     }
 
     /// Runs what is typed (Enter, ▶).
@@ -169,14 +178,9 @@ impl ConsoleView {
             return;
         }
         let run_as = match language {
-            CodeLanguage::Rust => Some(Language::Rust),
-            CodeLanguage::Python | CodeLanguage::Plain => Some(Language::Python),
-            _ => None,
-        };
-        let Some(run_as) = run_as else {
-            let out = CellOutput { error: Some("SQL cells are not in this build yet".into()), ..CellOutput::default() };
-            self.push(Entry::new(0, language, code, title, source, &out), cx);
-            return;
+            CodeLanguage::Rust => Language::Rust,
+            CodeLanguage::Sql => return self.run_sql(code, title, source, cx),
+            _ => Language::Python,
         };
         self.running = true;
         let (console, variables, text) = (self.console.clone(), self.host.variables(cx), code.to_string());
@@ -198,14 +202,64 @@ impl ConsoleView {
                 if !output.sent.is_empty() {
                     me.host.clone().sent(output.sent.clone(), cx);
                 }
-                me.push(Entry::new(0, language, &code, title, source, &output), cx);
-                if let Some(q) = me.queue.pop_front() {
-                    me.run_code(&q.code, q.language, q.title, q.source, cx);
-                }
+                me.finish(Entry::new(0, language, &code, title, source, &output), cx);
             });
         })
         .detach();
         cx.notify();
+    }
+
+    /// A SQL cell: DataFusion over the tables it names and the earlier results. The result is
+    /// kept as `q1`… for later SQL cells, and handed to the app (Python and Variables see it).
+    fn run_sql(&mut self, code: &str, title: Option<String>, source: Source, cx: &mut Context<Self>) {
+        self.running = true;
+        let name = format!("q{}", self.results.len() + 1);
+        let file = self.dir.join("results").join(format!("{name}.arrow"));
+        let (variables, text, kept, n) =
+            (self.host.variables(cx), code.to_string(), self.results.clone(), name.clone());
+        let task = cx.background_spawn(async move {
+            let (table, preview, took) = sql::run(&text, &n, variables.as_ref(), &kept)?;
+            let bytes = kitchen_dataframe::ipc::to_ipc(&table).map_err(|e| e.to_string())?;
+            std::fs::create_dir_all(file.parent().unwrap_or(&file)).map_err(|e| e.to_string())?;
+            std::fs::write(&file, bytes).map_err(|e| format!("{}: {e}", file.display()))?;
+            Ok::<_, String>((table, preview, took, file))
+        });
+        let code = code.trim_end().to_string();
+        cx.spawn(async move |this, cx| {
+            let done = task.await;
+            let _ = this.update(cx, |me, cx| {
+                me.running = false;
+                let entry = match done {
+                    Ok((table, preview, took, file)) => {
+                        let out = CellOutput {
+                            ok: true,
+                            text: format!("{name}: {} rows · DataFusion · {} ms", preview.total, took.as_millis()),
+                            ..CellOutput::default()
+                        };
+                        me.results.push((name.clone(), table));
+                        me.host.clone().sent(vec![Sent { name, file }], cx);
+                        let mut e = Entry::new(0, CodeLanguage::Sql, &code, title, source, &out);
+                        e.preview = Some(preview);
+                        e
+                    }
+                    Err(error) => {
+                        let out = CellOutput { error: Some(error), ..CellOutput::default() };
+                        Entry::new(0, CodeLanguage::Sql, &code, title, source, &out)
+                    }
+                };
+                me.finish(entry, cx);
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    /// A run's output joins the others; the next run waiting starts.
+    fn finish(&mut self, entry: Entry, cx: &mut Context<Self>) {
+        self.push(entry, cx);
+        if let Some(q) = self.queue.pop_front() {
+            self.run_code(&q.code, q.language, q.title, q.source, cx);
+        }
     }
 
     /// Adds an output, numbered, as the newest.
