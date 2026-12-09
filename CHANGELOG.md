@@ -6,6 +6,8 @@ All notable changes to kitchen are written here. The format follows
 
 ## [Unreleased]
 
+## [0.0.16] - 2026-12-09
+
 ### Added
 
 - **Dedicated table surface (`interface/kitchen-table`) and renamed `data/kitchen-dataframe`**:
@@ -58,6 +60,23 @@ All notable changes to kitchen are written here. The format follows
 - **`kitchen-downloads`**: installed versions, offline verify and remove of a released program.
 - **The documentation site** (`docs/`, Starlight): Learn, Building an app, Views and plots,
   Reference.
+
+- **Helpers for an engine page's background work** (`kitchen-web` `web/helpers.js`,
+  `helper-worker.js`): plain workers beside a single-thread engine (CubeCL in the browser cannot
+  run with threads); the engine hands units out (`helper_module`, `helper_next`, `helper_put`,
+  `helper_failed`), their number follows the page's answer times. The engine worker calls
+  `_initialize` once (inventory registrations on wasm).
+- **`kitchen_threads::install`**: rayon code runs on this target's pool (the browser's when there is
+  one), with no serial copy of it.
+- **The Console on a table as a view** (`kitchen-editor::ConsoleView::for_table`): one Console
+  `Session` per project (`kitchen-scripts`), shared by the Code view and every table's Console;
+  examples written for the table's columns, each ending with a plot (`ConsoleEvent::Plot`);
+  Convert to script; SQL cells.
+- **The plot catalogue** (`kitchen-plot::catalog`): 38 kinds by family and their inputs, and table
+  plots (`kitchen-plot::table`: resolve a mapping, draw).
+- **The Code workspace's editor**: scripts as tabs, split right/down, breadcrumbs, a go bar,
+  find/replace, code zoom, cells framed and run above/below, Problems by file, Open in editor.
+- **`kitchen-xtask`**: `cargo vb | vt | vc | vr`, the build runner every repository shares.
 
 ### Changed
 
