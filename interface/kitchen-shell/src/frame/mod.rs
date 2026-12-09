@@ -34,10 +34,10 @@
 //! in the search and an agent's tools too. Keys: Ctrl/⌘+1…9 the views in order, Ctrl/⌘+Alt+P
 //! Pipeline, Ctrl/⌘+Alt+C Code, Ctrl/⌘+O Open…, Ctrl/⌘+\ the Panels drawer.
 
+use gpui_kit::assets::IconName;
 use gpui_kit::{
     AnyView, AppContext as _, Context, Entity, EventEmitter, FocusHandle, SharedString, Subscription, Window,
 };
-use gpui_kit::assets::IconName;
 use kitchen_ui::theme::{self, Look};
 use kitchen_ui::widgets::{AccentChanged, AccentPicker};
 use serde_json::Value;
@@ -48,10 +48,10 @@ use crate::picker::Picker;
 use crate::picker_view::{FilePickerView, PickerEvent};
 use crate::search::{Search, SearchEvent};
 
-mod render;
-mod settings;
 mod dialog;
 mod programs;
+mod render;
+mod settings;
 mod spec;
 
 use render::{PEOPLE, frame_commands, people_commands};
@@ -136,12 +136,17 @@ impl Shell {
         let has_programs = !spec.programs.is_empty();
         if has_programs {
             let m = me.clone();
-            spec.registry.extend([CommandSpec::new("shell.programs", "Programs…", IconName::Package, move |window, cx| {
-                let _ = m.update(cx, |s, cx| {
-                    let open = if s.programs.is_some() { None } else { Some(0) };
-                    s.show_programs(open, window, cx)
-                });
-            })
+            spec.registry.extend([CommandSpec::new(
+                "shell.programs",
+                "Programs…",
+                IconName::Package,
+                move |window, cx| {
+                    let _ = m.update(cx, |s, cx| {
+                        let open = if s.programs.is_some() { None } else { Some(0) };
+                        s.show_programs(open, window, cx)
+                    });
+                },
+            )
             .group("App")
             .hint("What is installed beside the app, where, and what can be")
             .read_only()]);

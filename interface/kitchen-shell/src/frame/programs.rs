@@ -19,9 +19,15 @@ impl Shell {
         let me = cx.entity().downgrade();
         let list = self.programs_pages.iter().enumerate().map(|(i, p)| {
             let me = me.clone();
-            nav_row(SharedString::from(format!("programs-page-{i}")), p.title.clone(), p.icon, i == page, move |_, window, cx| {
-                let _ = me.update(cx, |s, cx| s.show_programs(Some(i), window, cx));
-            })
+            nav_row(
+                SharedString::from(format!("programs-page-{i}")),
+                p.title.clone(),
+                p.icon,
+                i == page,
+                move |_, window, cx| {
+                    let _ = me.update(cx, |s, cx| s.show_programs(Some(i), window, cx));
+                },
+            )
             .into_any_element()
         });
         let p = &self.programs_pages[page];
@@ -41,16 +47,34 @@ impl Shell {
                     .text_sm()
                     .child(Icon::new(IconName::FolderOpen).small().text_color(color::text_muted()))
                     .child(div().text_color(color::text_muted()).child("Installed in"))
-                    .child(div().flex_1().min_w_0().truncate().font_family(fonts::MONO).text_xs().child(dir.display().to_string()))
-                    .child(Button::new("programs-open-folder").ghost().xsmall().label("Open").on_click(move |_, _, cx| {
-                        cx.open_url(&format!("file://{}", open.display()));
-                    }))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .font_family(fonts::MONO)
+                            .text_xs()
+                            .child(dir.display().to_string()),
+                    )
+                    .child(Button::new("programs-open-folder").ghost().xsmall().label("Open").on_click(
+                        move |_, _, cx| {
+                            cx.open_url(&format!("file://{}", open.display()));
+                        },
+                    ))
             }))
             .child((p.body)(window, cx));
         let shut = me.clone();
         let close: Close = Rc::new(move |window, cx| {
             let _ = shut.update(cx, |s, cx| s.show_programs(None, window, cx));
         });
-        dialog("programs", "Programs", IconName::Package, list.collect::<Vec<_>>(), p.title.clone(), body.into_any_element(), close)
+        dialog(
+            "programs",
+            "Programs",
+            IconName::Package,
+            list.collect::<Vec<_>>(),
+            p.title.clone(),
+            body.into_any_element(),
+            close,
+        )
     }
 }

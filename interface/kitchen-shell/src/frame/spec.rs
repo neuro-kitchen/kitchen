@@ -123,6 +123,11 @@ pub struct WorkspaceSpec {
     pub key: Option<SharedString>,
     /// Its side panes, shown in the Panels drawer when the window is narrow ([`TitleFit::drawer`]).
     pub drawer: Option<AnyView>,
+    /// Its items in the status bar while it shows (panel toggles, the caret's place), after the
+    /// status text.
+    pub status: Option<StatusItems>,
+    /// Its items at the head of the View menu while it shows (its panels, its zoom).
+    pub view_menu: Vec<MenuItem>,
 }
 
 impl WorkspaceSpec {
@@ -145,7 +150,21 @@ impl WorkspaceSpec {
             placement: Placement::View,
             key: None,
             drawer: None,
+            status: None,
+            view_menu: Vec::new(),
         }
+    }
+
+    /// Its status bar items ([`WorkspaceSpec::status`]).
+    pub fn status(mut self, items: StatusItems) -> Self {
+        self.status = Some(items);
+        self
+    }
+
+    /// Its View menu items ([`WorkspaceSpec::view_menu`]).
+    pub fn view_menu(mut self, items: Vec<MenuItem>) -> Self {
+        self.view_menu = items;
+        self
     }
 
     /// The shared Pipeline workspace: the app's pipeline screen in `view`. The app fills its

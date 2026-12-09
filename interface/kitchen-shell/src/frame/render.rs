@@ -8,9 +8,8 @@ use gpui_kit::component::menu::DropdownMenu as _;
 use gpui_kit::component::{Icon, Selectable as _, Sizable as _, TitleBar, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Context, FontWeight, InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton,
-    ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div,
-    px,
+    Context, FontWeight, InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton, ParentElement as _, Render,
+    SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, px,
 };
 use kitchen_ui::icons::standard;
 use kitchen_ui::theme::{self, color};
@@ -26,8 +25,18 @@ use crate::jobs;
 impl Shell {
     fn title_bar(&self, rounded: bool, fit: TitleFit, cx: &mut Context<Self>) -> impl IntoElement {
         // The general menus; narrow: one button holding them as submenus
+        // View: the workspace's own items first, while it shows
+        let own = &self.workspace().view_menu;
+        let view = if own.is_empty() {
+            self.view_menu.clone()
+        } else {
+            let mut items = own.clone();
+            items.push(MenuItem::Separator);
+            items.extend(self.view_menu.items.iter().cloned());
+            MenuSpec::new(self.view_menu.title.clone(), items).hint(self.view_menu.hint.clone())
+        };
         let menus: Vec<&MenuSpec> =
-            [Some(&self.file_menu), self.edit_menu.as_ref(), Some(&self.view_menu), Some(&self.help_menu)]
+            [Some(&self.file_menu), self.edit_menu.as_ref(), Some(&view), Some(&self.help_menu)]
                 .into_iter()
                 .flatten()
                 .collect();
@@ -261,6 +270,8 @@ impl Shell {
     fn status_bar(&self, rounded: bool, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let pct = |f: Option<f32>| f.map_or(String::new(), |f| format!(" {:.0} %", f * 100.0));
         let items = self.status_items.clone().map(|f| f(window, cx));
+        let own = self.workspace().status.clone().map(|f| f(window, cx));
+        let has_own = own.is_some();
         let jobs = jobs::running().into_iter().map(|j| {
             let id = j.id;
             h_flex()
@@ -303,7 +314,11 @@ impl Shell {
             .bg(color::chrome())
             .when(rounded, |d| d.rounded_b(px(WINDOW_RADIUS - 1.0)))
             .text_xs()
-            .child(div().min_w_0().flex_1().truncate().child(self.status.clone()))
+            .when(!has_own, |d| d.child(div().min_w_0().flex_1().truncate().child(self.status.clone())))
+            .when(has_own, |d| {
+                d.child(div().flex_none().max_w(px(280.)).truncate().child(self.status.clone()))
+                    .child(div().min_w_0().flex_1().h_full().children(own))
+            })
             .children(items)
             .children(jobs)
             .children(self.meters.map(|(cpu, used, total)| {

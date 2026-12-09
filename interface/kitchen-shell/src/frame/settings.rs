@@ -110,9 +110,15 @@ impl Shell {
             Nav::Group(g) => nav_group(&g),
             Nav::Page(i, t, icon) => {
                 let me = me.clone();
-                nav_row(SharedString::from(format!("settings-section-{i}")), t, icon, i == section, move |_, window, cx| {
-                    let _ = me.update(cx, |s, cx| s.show_settings(Some(i), window, cx));
-                })
+                nav_row(
+                    SharedString::from(format!("settings-section-{i}")),
+                    t,
+                    icon,
+                    i == section,
+                    move |_, window, cx| {
+                        let _ = me.update(cx, |s, cx| s.show_settings(Some(i), window, cx));
+                    },
+                )
                 .into_any_element()
             }
         });
