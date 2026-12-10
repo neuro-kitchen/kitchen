@@ -67,6 +67,8 @@ members = [
     # The agent workspace and the MCP host serving the registered commands
     "interface/kitchen-chat",
 
+    # ---- playground/: lessons run by hand, never published ----
+    "playground",
     # The layer check (cargo xtask check-layers) and other repository tasks
     "xtask",
     # The build runner every repository's xtask uses (cargo vb | vt | vc)

@@ -44,6 +44,11 @@ name = "interface"
 crates = ["kitchen-ui", "kitchen-table", "kitchen-plot", "kitchen-views", "kitchen-shell", "kitchen-editor", "kitchen-pipeline", "kitchen-chat"]
 
 [[layers]]
+name = "playground"
+# playground/: lessons run by hand before a release; never published
+crates = ["kitchen-playground"]
+
+[[layers]]
 name = "tools"
 # Never published
 crates = ["xtask", "kitchen-xtask"]

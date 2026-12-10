@@ -5878,6 +5878,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "kitchen-playground"
+version = "0.0.17"
+dependencies = [
+ "gpui-kit",
+ "kitchen-contract",
+ "kitchen-scene",
+ "kitchen-scene-store",
+ "kitchen-services",
+ "kitchen-time",
+ "kitchen-ui",
+ "kitchen-views",
+]
+
+[[package]]
 name = "kitchen-plot"
 version = "0.0.17"
 dependencies = [
@@ -6073,11 +6087,9 @@ dependencies = [
  "futures-channel",
  "gpui-kit",
  "image",
- "kitchen-contract",
  "kitchen-plot",
  "kitchen-scene",
  "kitchen-scene-store",
- "kitchen-services",
  "kitchen-time",
  "kitchen-ui",
  "mp4",

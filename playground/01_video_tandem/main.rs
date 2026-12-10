@@ -3,8 +3,8 @@
 //! traces (32 of its channels) and every channel as a heat map below; moving the clock moves
 //! both. Space plays, ←/→ step a frame, the wheel zooms time.
 //!
-//! `cargo run --profile validate -p kitchen-views --features store --example tandem -- [folder]`
-//! (default: `datasets/videos` beside kitchen).
+//! `cargo vr tandem -- [folder]` (default: `datasets/videos` beside kitchen). A playground lesson:
+//! checked by hand, never published.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -150,7 +150,7 @@ fn main() {
     let folder = std::env::args_os()
         .nth(1)
         .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../datasets/videos"));
+        .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../datasets/videos"));
     gpui_kit::application().with_assets(AppAssets::new()).run(move |cx| {
         gpui_kit::init(cx);
         kitchen_ui::theme::apply(cx);

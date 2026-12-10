@@ -45,12 +45,3 @@ openh264 = { workspace = true, optional = true }
 [[example]]
 name = "gallery"
 path = "examples/gallery/main.rs"
-
-[[example]]
-name = "tandem"
-required-features = ["store"]
-
-[dev-dependencies]
-# The tandem example: the scene's formats and the project file
-kitchen-contract.workspace = true
-kitchen-services.workspace = true
