@@ -28,20 +28,11 @@ impl RingBlock {
     fn from_channel_major(first_sample: u64, channels: usize, len: usize, samples: Vec<f32>) -> Self {
         let mut minmax = Vec::with_capacity(channels);
         for c in 0..channels {
-            let row = &samples[c * len..(c + 1) * len];
-            let (mut lo, mut hi) = (f32::INFINITY, f32::NEG_INFINITY);
-            for &v in row {
-                if v < lo {
-                    lo = v;
-                }
-                if v > hi {
-                    hi = v;
-                }
+            let mut extent = Extent::default();
+            for &v in &samples[c * len..(c + 1) * len] {
+                extent.add(v);
             }
-            if !lo.is_finite() {
-                (lo, hi) = (0.0, 0.0);
-            }
-            minmax.push((lo, hi));
+            minmax.push(extent.pair());
         }
         Self { first_sample, len, samples, minmax }
     }
@@ -51,7 +42,42 @@ impl RingBlock {
     }
 }
 
-/// Bounded circular block ring for the UI's ephemeral rolling window.
+/// The minimum and maximum of the values seen, NaN left out; `(NaN, NaN)` when there were none
+/// (a gap, or only NaN): drawn as nothing, never as zero. Infinities are values like any other.
+#[derive(Debug, Clone, Copy, Default)]
+struct Extent {
+    seen: bool,
+    lo: f32,
+    hi: f32,
+}
+
+impl Extent {
+    fn add(&mut self, v: f32) {
+        if v.is_nan() {
+            return;
+        }
+        if self.seen {
+            self.lo = self.lo.min(v);
+            self.hi = self.hi.max(v);
+        } else {
+            (self.seen, self.lo, self.hi) = (true, v, v);
+        }
+    }
+
+    fn merge(&mut self, (lo, hi): (f32, f32)) {
+        if !lo.is_nan() {
+            self.add(lo);
+            self.add(hi);
+        }
+    }
+
+    fn pair(self) -> (f32, f32) {
+        if self.seen { (self.lo, self.hi) } else { (f32::NAN, f32::NAN) }
+    }
+}
+
+/// Bounded circular block ring for the UI's ephemeral rolling window. Samples keep their place in
+/// time: a gap (frames lost) stays a gap, samples already held are not taken twice.
 #[derive(Debug, Clone)]
 pub struct LiveRing {
     channels: usize,
@@ -101,20 +127,30 @@ impl LiveRing {
         }
     }
 
-    /// Pushes channel-major `values` (`channels × samples`) starting at `first_sample`.
-    /// When the ring exceeds `max_blocks`, evicts the oldest closed block in `O(1)` with zero
-    /// recalculation of remaining blocks.
+    /// Pushes channel-major `values` (`channels × samples`) starting at `first_sample`. A start
+    /// after the head (frames lost) closes the block being filled, so the gap stays empty; samples
+    /// before the head (already held) are skipped. When the ring exceeds `max_blocks`, the oldest
+    /// block is dropped whole, nothing recomputed.
     pub fn push_f32(&mut self, first_sample: u64, samples: usize, values: &[f32]) {
         if samples == 0 || values.len() < self.channels * samples {
             return;
         }
-        if self.pending_len == 0 && self.blocks.is_empty() {
-            self.pending_first = first_sample;
-        } else if self.pending_len == 0 {
+        let started = self.pending_len > 0 || !self.blocks.is_empty();
+        let head = self.head_sample();
+        // Already held: keep only what is new
+        let skip = if started { head.saturating_sub(first_sample).min(samples as u64) as usize } else { 0 };
+        if skip == samples {
+            return;
+        }
+        let first_sample = first_sample + skip as u64;
+        if started && first_sample > head && self.pending_len > 0 {
+            self.close_pending();
+        }
+        if self.pending_len == 0 {
             self.pending_first = first_sample;
         }
 
-        let mut offset = 0usize;
+        let mut offset = skip;
         while offset < samples {
             let take = (BLOCK_SAMPLES - self.pending_len).min(samples - offset);
             for c in 0..self.channels {
@@ -125,29 +161,35 @@ impl LiveRing {
             offset += take;
 
             if self.pending_len == BLOCK_SAMPLES {
-                let mut flat = Vec::with_capacity(self.channels * BLOCK_SAMPLES);
-                for c in 0..self.channels {
-                    flat.extend_from_slice(&self.pending[c]);
-                    self.pending[c].clear();
-                }
-                let blk = RingBlock::from_channel_major(self.pending_first, self.channels, BLOCK_SAMPLES, flat);
-                self.blocks.push_back(blk);
-                while self.blocks.len() > self.max_blocks {
-                    self.blocks.pop_front(); // O(1) eviction — zero recalculation!
-                    self.evicted_blocks += 1;
-                }
-                self.pending_first += BLOCK_SAMPLES as u64;
-                self.pending_len = 0;
+                self.close_pending();
             }
         }
     }
 
+    /// The block being filled, closed as it is (full, or short before a gap).
+    fn close_pending(&mut self) {
+        let len = self.pending_len;
+        let mut flat = Vec::with_capacity(self.channels * len);
+        for c in 0..self.channels {
+            flat.extend_from_slice(&self.pending[c]);
+            self.pending[c].clear();
+        }
+        self.blocks.push_back(RingBlock::from_channel_major(self.pending_first, self.channels, len, flat));
+        while self.blocks.len() > self.max_blocks {
+            self.blocks.pop_front();
+            self.evicted_blocks += 1;
+        }
+        self.pending_first += len as u64;
+        self.pending_len = 0;
+    }
+
     /// Computes BinMax `(min, max)` columns for `channels` over `range` at `width` screen columns.
     /// Uses precomputed immutable block summaries whenever a column spans >= 1 full block, and
-    /// exact samples when zoomed in. Returns `channels.len() × width` `(min, max)` pairs.
+    /// exact samples when zoomed in. Returns `channels.len() × width` `(min, max)` pairs;
+    /// `(NaN, NaN)` where a column has no value (a gap, not yet received, only NaN).
     pub fn query_binmax(&self, channels: &[usize], range: Range<u64>, width: usize) -> Vec<(f32, f32)> {
         let width = width.max(1);
-        let mut out = vec![(0.0f32, 0.0f32); channels.len() * width];
+        let mut out = vec![(f32::NAN, f32::NAN); channels.len() * width];
         if range.start >= range.end || channels.is_empty() {
             return out;
         }
@@ -159,23 +201,20 @@ impl LiveRing {
                 if ch >= self.channels {
                     continue;
                 }
-                let (mut lo, mut hi) = (f32::INFINITY, f32::NEG_INFINITY);
+                let mut extent = Extent::default();
                 for blk in &self.blocks {
                     if blk.end_sample() <= c0 || blk.first_sample >= c1 {
                         continue;
                     }
                     if blk.first_sample >= c0 && blk.end_sample() <= c1 {
-                        // Whole block inside column: O(1) precomputed summary!
-                        let (blo, bhi) = blk.minmax[ch];
-                        lo = lo.min(blo);
-                        hi = hi.max(bhi);
+                        // Whole block inside the column: its summary
+                        extent.merge(blk.minmax[ch]);
                     } else {
                         let s0 = c0.saturating_sub(blk.first_sample) as usize;
                         let s1 = (c1 - blk.first_sample).min(blk.len as u64) as usize;
                         let row = &blk.samples[ch * blk.len..];
                         for &v in &row[s0..s1] {
-                            lo = lo.min(v);
-                            hi = hi.max(v);
+                            extent.add(v);
                         }
                     }
                 }
@@ -185,39 +224,49 @@ impl LiveRing {
                         let s0 = c0.saturating_sub(self.pending_first) as usize;
                         let s1 = (c1 - self.pending_first).min(self.pending_len as u64) as usize;
                         for &v in &self.pending[ch][s0..s1] {
-                            lo = lo.min(v);
-                            hi = hi.max(v);
+                            extent.add(v);
                         }
                     }
                 }
-                if lo.is_finite() {
-                    out[ci * width + col] = (lo, hi);
-                }
+                out[ci * width + col] = extent.pair();
             }
         }
         out
     }
 
-    /// Computes an amplitude histogram for `channel` over `range` in `[min_value, max_value]`, in the signal's own unit.
+    /// Counts the values of `channel` over `range` in `bins` equal bins of
+    /// `[min_value, max_value)`, in the signal's own unit: the blocks held and the one being
+    /// filled. Values outside the range, and NaN, are not counted.
     pub fn amplitude_histogram(&self, channel: usize, range: Range<u64>, bins: usize, min_value: f32, max_value: f32) -> Vec<u32> {
-        let mut counts = vec![0u32; bins.max(1)];
-        if channel >= self.channels || range.start >= range.end || max_value <= min_value {
+        let bins = bins.max(1);
+        let mut counts = vec![0u32; bins];
+        if channel >= self.channels || range.start >= range.end || min_value.is_nan() || max_value.is_nan() || max_value <= min_value {
             return counts;
         }
-        let scale = bins as f32 / (max_value - min_value);
+        let width = f64::from(max_value) - f64::from(min_value);
+        let mut count = |values: &[f32]| {
+            for &v in values {
+                // NaN fails both comparisons
+                if !(v >= min_value && v < max_value) {
+                    continue;
+                }
+                let idx = ((f64::from(v) - f64::from(min_value)) / width * bins as f64) as usize;
+                counts[idx.min(bins - 1)] += 1;
+            }
+        };
         for blk in &self.blocks {
             if blk.end_sample() <= range.start || blk.first_sample >= range.end {
                 continue;
             }
             let s0 = range.start.saturating_sub(blk.first_sample) as usize;
             let s1 = (range.end - blk.first_sample).min(blk.len as u64) as usize;
-            let row = &blk.samples[channel * blk.len..];
-            for &v in &row[s0..s1] {
-                let idx = ((v - min_value) * scale).floor() as isize;
-                if idx >= 0 && (idx as usize) < bins {
-                    counts[idx as usize] += 1;
-                }
-            }
+            count(&blk.samples[channel * blk.len..][s0..s1]);
+        }
+        let p_end = self.pending_first + self.pending_len as u64;
+        if self.pending_len > 0 && p_end > range.start && self.pending_first < range.end {
+            let s0 = range.start.saturating_sub(self.pending_first) as usize;
+            let s1 = (range.end - self.pending_first).min(self.pending_len as u64) as usize;
+            count(&self.pending[channel][s0..s1]);
         }
         counts
     }
@@ -228,27 +277,73 @@ mod tests {
     use super::*;
 
     #[test]
-    fn evicts_oldest_blocks_in_o1_and_preserves_spike_extrema() {
+    fn evicts_oldest_blocks_and_keeps_spike_extrema() {
         let mut ring = LiveRing::new(2, BLOCK_SAMPLES * 4);
-        // Push 10 blocks (2560 samples) — ring keeps last 5 blocks, evicts 5 in O(1)
+        // 10 blocks; the ring keeps the last 5
         for b in 0..10u64 {
             let mut vals = vec![1.0f32; 2 * BLOCK_SAMPLES];
-            // Inject a sharp spike peak on ch 0 in block 8
             if b == 8 {
                 vals[42] = -95.0;
                 vals[43] = 45.0;
             }
             ring.push_f32(b * BLOCK_SAMPLES as u64, BLOCK_SAMPLES, &vals);
         }
-        assert!(ring.evicted_blocks() >= 5);
+        assert_eq!(ring.evicted_blocks(), 5);
         let head = ring.head_sample();
+        assert_eq!(head, 10 * BLOCK_SAMPLES as u64);
         let cols = ring.query_binmax(&[0], ring.earliest_sample()..head, 16);
         let min_all = cols.iter().map(|(lo, _)| *lo).fold(f32::INFINITY, f32::min);
         let max_all = cols.iter().map(|(_, hi)| *hi).fold(f32::NEG_INFINITY, f32::max);
-        assert_eq!(min_all, -95.0, "BinMax must never lose a spike trough");
-        assert_eq!(max_all, 45.0, "BinMax must never lose a spike peak");
-
+        assert_eq!((min_all, max_all), (-95.0, 45.0), "no spike lost between pixels");
         let hist = ring.amplitude_histogram(0, ring.earliest_sample()..head, 20, -100.0, 100.0);
-        assert!(hist.iter().sum::<u32>() > 0);
+        assert_eq!(hist.iter().sum::<u32>(), 5 * BLOCK_SAMPLES as u32, "every value held, once");
+    }
+
+    #[test]
+    fn a_gap_stays_a_gap_and_later_samples_keep_their_place() {
+        let mut ring = LiveRing::new(1, BLOCK_SAMPLES * 8);
+        ring.push_f32(0, 100, &[1.0; 100]);
+        // Samples 100..300 lost; the next frame starts at 300 with a spike at 300
+        let mut later = vec![2.0; 100];
+        later[0] = 50.0;
+        ring.push_f32(300, 100, &later);
+        assert_eq!(ring.head_sample(), 400);
+        // One column per sample
+        let cols = ring.query_binmax(&[0], 0..400, 400);
+        assert_eq!(cols[99], (1.0, 1.0));
+        assert!(cols[100..300].iter().all(|(lo, hi)| lo.is_nan() && hi.is_nan()), "the gap is empty, not zero");
+        assert_eq!(cols[300], (50.0, 50.0), "the spike at its own sample");
+        assert_eq!(cols[301], (2.0, 2.0));
+    }
+
+    #[test]
+    fn samples_held_already_are_not_taken_twice() {
+        let mut ring = LiveRing::new(1, BLOCK_SAMPLES * 8);
+        ring.push_f32(0, 100, &(0..100).map(|i| i as f32).collect::<Vec<_>>());
+        ring.push_f32(50, 100, &(50..150).map(|i| -(i as f32)).collect::<Vec<_>>());
+        assert_eq!(ring.head_sample(), 150);
+        let cols = ring.query_binmax(&[0], 0..150, 150);
+        assert_eq!(cols[60], (60.0, 60.0), "the first copy stays");
+        assert_eq!(cols[120], (-120.0, -120.0), "the new part is added");
+        ring.push_f32(0, 10, &[9.0; 10]);
+        assert_eq!(ring.head_sample(), 150, "wholly old: ignored");
+        let hist = ring.amplitude_histogram(0, 0..150, 300, -150.0, 150.0);
+        assert_eq!(hist.iter().sum::<u32>(), 150);
+    }
+
+    #[test]
+    fn nan_and_infinities_are_reported_as_they_are() {
+        let mut ring = LiveRing::new(1, BLOCK_SAMPLES * 4);
+        let mut vals = vec![f32::NAN; BLOCK_SAMPLES];
+        vals[10] = f32::NEG_INFINITY;
+        vals[11] = 3.0;
+        ring.push_f32(0, BLOCK_SAMPLES, &vals);
+        ring.push_f32(BLOCK_SAMPLES as u64, BLOCK_SAMPLES, &vec![f32::NAN; BLOCK_SAMPLES]);
+        let whole = ring.query_binmax(&[0], 0..BLOCK_SAMPLES as u64, 1);
+        assert_eq!(whole, [(f32::NEG_INFINITY, 3.0)], "−∞ is a value, NaN is left out");
+        let empty = ring.query_binmax(&[0], BLOCK_SAMPLES as u64..2 * BLOCK_SAMPLES as u64, 1);
+        assert!(empty[0].0.is_nan(), "only NaN: no value, not zero");
+        let hist = ring.amplitude_histogram(0, 0..2 * BLOCK_SAMPLES as u64, 4, 0.0, 4.0);
+        assert_eq!(hist, [0, 0, 0, 1], "NaN and −∞ are not counted; 3.0 in [3, 4)");
     }
 }
