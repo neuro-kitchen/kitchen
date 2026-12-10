@@ -6,6 +6,18 @@ All notable changes to kitchen are written here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **`kitchen-stream`** (runtime): live frames for every app, moved from dsp-kitchen's
+  `dspk-stream`. A `Frame` delivered reliably, with a per-frame deadline (a QUIC stream each,
+  cancelled when late), or as QUIC datagrams (sliced to the packet size, reassembled, incomplete
+  frames dropped after the deadline); QUIC settings for a lab network; socket options (ECN L4S,
+  busy polling, buffers) that report what the kernel refused; the clock offset between two
+  machines.
+- **`kitchen-media`** (data): video as data with no drawing, moved from `dspk-stream`: an MP4's
+  H.264 as access units for streaming, JPEG XS (feature `jpegxs`), and Vulkan Video support per
+  GPU (feature `vulkan`).
+
 ### Fixed
 
 - `ProjectLayout::of_data`: data in a project's `results/` (a Write output being sorted) belongs
