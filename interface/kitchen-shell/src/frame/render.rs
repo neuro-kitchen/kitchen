@@ -23,7 +23,7 @@ use crate::command::{CommandSpec, MenuItem, MenuSpec, RunCommand};
 use crate::jobs;
 
 impl Shell {
-    fn title_bar(&self, rounded: bool, fit: TitleFit, cx: &mut Context<Self>) -> impl IntoElement {
+    fn title_bar(&self, rounded: bool, fit: TitleFit, keys: bool, cx: &mut Context<Self>) -> impl IntoElement {
         // The general menus; narrow: one button holding them as submenus
         // View: the workspace's own items first, while it shows
         let own = &self.workspace().view_menu;
@@ -81,7 +81,13 @@ impl Shell {
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(if count > 999 { "999+".to_string() } else { count.to_string() })
             });
-            let key = self.registry.get(&format!("shell.workspace.{}", w.id)).and_then(|c| c.key_label());
+            let command = self.registry.get(&format!("shell.workspace.{}", w.id));
+            let key = command.as_ref().and_then(|c| c.key_label());
+            // While Ctrl is held: the key as a chip over the button's corner (the bar does not move)
+            let chip = command
+                .and_then(|c| c.key.clone())
+                .filter(|_| keys)
+                .map(|k| div().absolute().right(px(-2.)).bottom(px(-4.)).child(kitchen_ui::widgets::key_chip(&k)));
             let tip = match (&key, w.hint.is_empty()) {
                 (Some(k), false) => format!("{}: {} ({k})", w.title, w.hint),
                 (Some(k), true) => format!("{} ({k})", w.title),
@@ -94,9 +100,11 @@ impl Shell {
                 .icon(w.icon)
                 .tooltip(tip);
             let button = if labelled { button.label(w.title.clone()) } else { button };
-            button.children(pill).selected(i == self.current).on_click(cx.listener(move |this, _, _, cx| {
-                this.set_workspace(&id, cx);
-            }))
+            let button =
+                button.children(pill).selected(i == self.current).on_click(cx.listener(move |this, _, _, cx| {
+                    this.set_workspace(&id, cx);
+                }));
+            div().relative().child(button).children(chip)
         };
         // The app's views, one detented switcher; full width: with their names
         let views: Vec<_> = self
@@ -543,8 +551,11 @@ impl Render for Shell {
                         .on_click(close),
                 ))
         });
+        let keys = kitchen_ui::widgets::keys_shown(window, cx);
         let shell = v_flex()
             .id("shell")
+            // Key chips follow Ctrl (kitchen-ui `key_hint`)
+            .on_modifiers_changed(|_, window, _| window.refresh())
             .key_context("Shell")
             .track_focus(&self.focus)
             .size_full()
@@ -571,7 +582,7 @@ impl Render for Shell {
                     cx.stop_propagation();
                 }
             }))
-            .child(self.title_bar(rounded, fit, cx))
+            .child(self.title_bar(rounded, fit, keys, cx))
             .child(self.menu_row(fit))
             .child(
                 div()

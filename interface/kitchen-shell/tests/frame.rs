@@ -111,3 +111,32 @@ fn a_narrow_window_keeps_every_title_bar_control_in_reach(cx: &mut TestAppContex
     cx.update_window(window, |_, window, cx| window.click("title-more", cx)).unwrap();
     frame(cx, window);
 }
+
+#[gpui_kit::test]
+fn key_chips_show_while_ctrl_is_held(cx: &mut TestAppContext) {
+    use kitchen_ui::widgets::{ShowKeys, keys_shown, set_show_keys};
+    let (window, _g) = open(cx);
+    frame(cx, window);
+    let shown = |cx: &mut TestAppContext| cx.update_window(window, |_, w, cx| keys_shown(w, cx)).unwrap();
+    cx.update_window(window, |_, w, _| w.activate_window()).unwrap();
+    cx.run_until_parked();
+    assert!(!shown(cx), "hidden until Ctrl is held");
+    let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+    vcx.simulate_modifiers_change(gpui_kit::Modifiers::control());
+    assert!(shown(cx), "shown while Ctrl is held");
+    let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+    vcx.simulate_modifiers_change(gpui_kit::Modifiers::none());
+    assert!(!shown(cx), "hidden once it is let go");
+    let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+    vcx.simulate_modifiers_change(gpui_kit::Modifiers::control());
+    vcx.deactivate_window();
+    cx.run_until_parked();
+    assert!(!shown(cx), "hidden when the window loses focus, Ctrl still down");
+    cx.update_window(window, |_, w, _| w.activate_window()).unwrap();
+    cx.run_until_parked();
+    let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+    vcx.simulate_modifiers_change(gpui_kit::Modifiers::none());
+    cx.update(|cx| set_show_keys(ShowKeys::Always, cx));
+    assert!(shown(cx), "the setting keeps them shown");
+    cx.update(|cx| set_show_keys(ShowKeys::WhileHeld, cx));
+}
