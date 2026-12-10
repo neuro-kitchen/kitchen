@@ -39,6 +39,8 @@ pub struct Frame {
     pub source_time_ns: u64,
     /// The sender's clock when sent (Unix ns): the deadline is measured from it.
     pub sent_unix_ns: u64,
+    /// Units the source lost just before `first_sample` (0: none).
+    pub lost_before: u64,
     /// Decodable on its own (a video keyframe; every signal block is).
     pub keyframe: bool,
     /// What the frame holds, in the app's layout.

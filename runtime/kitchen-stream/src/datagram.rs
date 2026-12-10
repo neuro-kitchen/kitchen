@@ -1,4 +1,4 @@
-//! Frames as QUIC datagrams (RFC 9221): each datagram is a 40-byte little-endian [`Header`] and
+//! Frames as QUIC datagrams (RFC 9221): each datagram is a 48-byte little-endian [`Header`] and
 //! one slice of the frame's data, at most one packet, so nothing is retransmitted and nothing
 //! waits behind a lost packet. A frame larger than a packet is sliced; the [`Reassembler`] puts it
 //! back together and drops frames still incomplete after their deadline, so its memory stays
@@ -9,7 +9,8 @@
 //!
 //! Moved from dsp-kitchen `dspk-stream` (live/quic/datagram.rs), on [`Frame`] instead of dspk's
 //! `TapFrame`, with one reassembler for every stream of a connection (it was one per tap and
-//! dropped the other taps' datagrams).
+//! dropped the other taps' datagrams), and the samples lost before a frame carried (the 40-byte
+//! header dropped them).
 
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
@@ -17,7 +18,7 @@ use std::time::{Duration, Instant};
 use crate::Frame;
 
 /// Bytes of [`Header`].
-pub const HEADER_BYTES: usize = 40;
+pub const HEADER_BYTES: usize = 48;
 /// [`Header::flags`]: the frame is a keyframe.
 pub const FLAG_KEYFRAME: u16 = 1 << 0;
 /// The smallest slice of data a datagram carries, whatever the path's packet size says.
@@ -36,6 +37,7 @@ pub struct Header {
     pub slices: u16,
     pub source_time_ns: u64,
     pub sent_unix_ns: u64,
+    pub lost_before: u64,
 }
 
 impl Header {
@@ -50,6 +52,7 @@ impl Header {
             slices,
             source_time_ns: frame.source_time_ns,
             sent_unix_ns: frame.sent_unix_ns,
+            lost_before: frame.lost_before,
         }
     }
 
@@ -63,6 +66,7 @@ impl Header {
         out.extend_from_slice(&self.slices.to_le_bytes());
         out.extend_from_slice(&self.source_time_ns.to_le_bytes());
         out.extend_from_slice(&self.sent_unix_ns.to_le_bytes());
+        out.extend_from_slice(&self.lost_before.to_le_bytes());
     }
 
     /// The header and the slice after it; `None` when `buf` is shorter than a header.
@@ -83,6 +87,7 @@ impl Header {
             slices: u16_at(22),
             source_time_ns: u64_at(24),
             sent_unix_ns: u64_at(32),
+            lost_before: u64_at(40),
         };
         Some((header, &buf[HEADER_BYTES..]))
     }
@@ -95,6 +100,7 @@ impl Header {
             count: self.count,
             source_time_ns: self.source_time_ns,
             sent_unix_ns: self.sent_unix_ns,
+            lost_before: self.lost_before,
             keyframe: self.flags & FLAG_KEYFRAME != 0,
             data,
         }
@@ -239,6 +245,7 @@ mod tests {
             count: 1,
             source_time_ns: 123_456,
             sent_unix_ns: 789_000,
+            lost_before: 3,
             keyframe: true,
             data: (0..bytes).map(|i| (i % 251) as u8).collect(),
         }
