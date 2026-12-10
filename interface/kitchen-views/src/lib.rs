@@ -50,4 +50,6 @@ pub use selection::{SelectionChanged, SelectionModel};
 pub use sync::Alignment;
 pub use tab_menu::{KindGroup, close_button, kind_menu};
 pub use time_panel::{TimePanel, TimePanelEvent};
+#[cfg(feature = "h264")]
+pub use video_view::LiveVideoView;
 pub use video_view::{Quality, VideoView};

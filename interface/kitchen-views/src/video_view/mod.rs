@@ -24,6 +24,8 @@
 //! markers (dspk). Each is told where the frame is drawn and which frame it is ([`OverlayFrame`]).
 
 mod images;
+#[cfg(feature = "h264")]
+pub mod live;
 
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -44,6 +46,8 @@ use crate::video::thumbs::Thumbs;
 use crate::video::{VideoInfo, VideoSource};
 pub use images::Quality;
 use images::{Decoder, Images, bgra_image};
+#[cfg(feature = "h264")]
+pub use live::LiveVideoView;
 
 /// Where the shown frame is drawn and which it is, for an overlay to place what it paints:
 /// a point `(x, y)` in the video's pixels is at `origin + (x, y) · scale` in the window.

@@ -8,6 +8,12 @@ All notable changes to kitchen are written here. The format follows
 
 ### Added
 
+- **kitchen-views: live H.264** (feature `h264`). `video::live::LiveVideo` decodes compressed
+  frames as they arrive, on a thread of its own, into a ring of recent frames within a byte
+  budget. Pushing never waits. After any loss (decoder behind, a gap on the way, a failed frame)
+  it drops until the next keyframe, so no smeared pictures, and says so (`LiveStats`).
+  `LiveVideoView` draws the newest frame, or holds one from the ring, with size, rate, drops and
+  decode latency in its status line.
 - **`kitchen-stream`** (runtime): live frames for every app, moved from dsp-kitchen's
   `dspk-stream`. A `Frame` delivered reliably, with a per-frame deadline (a QUIC stream each,
   cancelled when late), or as QUIC datagrams (sliced to the packet size, reassembled, incomplete

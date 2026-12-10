@@ -5,3 +5,5 @@ mod events;
 mod masks;
 mod trace;
 mod video;
+#[cfg(feature = "h264")]
+mod video_live;
