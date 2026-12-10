@@ -42,7 +42,7 @@ oxideav-jpegxs = { workspace = true, optional = true }
 # Not in a browser (a page receives over WebTransport, kitchen-web)
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
 quinn = { workspace = true, optional = true }
-tokio = { workspace = true, features = ["time"], optional = true }
+tokio = { workspace = true, features = ["time", "sync", "rt"], optional = true }
 bytes = { workspace = true, optional = true }
 ash = { workspace = true, optional = true }
 
@@ -51,3 +51,13 @@ libc = { version = "0.2", optional = true }
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time"] }
+# A QUIC connection with a self-signed certificate, for tests/quic.rs
+kitchen-network.workspace = true
+
+[[test]]
+name = "quic"
+required-features = ["quic"]
+
+[[test]]
+name = "media"
+required-features = ["mp4"]

@@ -19,14 +19,20 @@ Also:
 - `clock`: the offset between two machines' clocks from four timestamps (as NTP), the best of
   the recent exchanges.
 
+On the receiving side, one `quic::Incoming` per connection accepts every one-way stream and
+reads every datagram: it routes frames to the receiver of their stream (`frames(stream)`, with the
+few that arrived before anyone asked) and hands the app its own streams (`next_app_stream`; the
+sender opens them with `quic::open_app_stream`). Each one-way stream starts with a byte saying
+which it is, so two subscriptions never take each other's frames.
+
 The connection is the app's (TLS and pairing: `kitchen-network`).
 
 Moved from dsp-kitchen `dspk-stream` (2026-12-10). dsp-kitchen's device protocol keeps its
 messages, server, client and director, and sends its frames through this crate.
 
 Video as data, with no drawing (`media`): an MP4's H.264 as access units for streaming (Annex-B,
-parameter sets before every keyframe), JPEG XS (pure Rust and scalar for now: 82 ms to encode a
-400×450 frame on the reference laptop, so archive and tests, not live), and which GPUs encode and
+parameter sets before every keyframe), JPEG XS (pure Rust and scalar for now: 42 ms to encode and 24–27 ms to
+decode a 400×450 frame on the reference laptop, measured 2026-12-10, so archive and tests, not live), and which GPUs encode and
 decode through Vulkan Video. Drawing and decoding video to show it stays in `kitchen-views`.
 
 ## Features

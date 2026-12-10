@@ -3,16 +3,42 @@
 //! connection is the app's (its TLS and pairing are `kitchen-network`'s); a reliable stream is
 //! the app's own protocol on a stream it opens.
 //!
+//! Every one-way stream on a live connection starts with a byte saying whose it is:
+//! [`TAG_FRAME`] (a frame sent with a deadline) or [`TAG_APP`] (the app's own protocol: open it
+//! with [`open_app_stream`]). One [`Incoming`] per connection accepts them all and reads every
+//! datagram, routes frames by [`Frame::stream`], and hands the app its own streams: two
+//! subscriptions never take each other's frames or streams.
+//!
 //! Moved from dsp-kitchen `dspk-stream` (live/quic/mod.rs `live_transport_config`, the per-tap
-//! pumps of live/quic/server.rs and `TapReceiver` of live/quic/client.rs).
+//! pumps of live/quic/server.rs and `TapReceiver` of live/quic/client.rs). There, each
+//! subscription accepted every stream and read every datagram of the connection, so two
+//! subscriptions dropped each other's frames, and one could take the stream a new subscription
+//! waited for.
+
+mod incoming;
+
+pub use incoming::{FrameReceiver, Incoming};
 
 use std::sync::Arc;
 use std::time::Duration;
 
 use tokio::sync::mpsc::Receiver;
 
-use crate::datagram::{self, Reassembler, Slicer};
+use crate::datagram::{self, Slicer};
 use crate::{Frame, StreamError, StreamResult, is_stale, unix_now_ns};
+
+/// First byte of a one-way stream holding one frame ([`send_with_deadline`]).
+pub const TAG_FRAME: u8 = b'F';
+/// First byte of a one-way stream of the app's own protocol ([`open_app_stream`]).
+pub const TAG_APP: u8 = b'A';
+
+/// Opens a one-way stream for the app's own protocol on a live connection: the peer's
+/// [`Incoming::next_app_stream`] hands it over, past its tag.
+pub async fn open_app_stream(connection: &quinn::Connection) -> StreamResult<quinn::SendStream> {
+    let mut stream = connection.open_uni().await.map_err(|e| StreamError::Closed(e.to_string()))?;
+    stream.write_all(&[TAG_APP]).await.map_err(|e| StreamError::Closed(e.to_string()))?;
+    Ok(stream)
+}
 
 /// The `RESET_STREAM` code of a frame cancelled at its deadline.
 pub const ERR_STALE_FRAME: u32 = 0x10;
@@ -51,7 +77,9 @@ pub async fn send_with_deadline(connection: quinn::Connection, mut frames: Recei
         let c = connection.clone();
         tokio::spawn(async move {
             let Ok(mut s) = c.open_uni().await else { return };
-            let bytes = datagram::encode(&frame);
+            let mut bytes = Vec::with_capacity(1 + datagram::HEADER_BYTES + frame.data.len());
+            bytes.push(TAG_FRAME);
+            bytes.extend_from_slice(&datagram::encode(&frame));
             match tokio::time::timeout(deadline, s.write_all(&bytes)).await {
                 Ok(Ok(())) => {
                     let _ = s.finish();
@@ -66,7 +94,8 @@ pub async fn send_with_deadline(connection: quinn::Connection, mut frames: Recei
 
 /// Sends `frames` on `connection` as datagrams (sliced to the path's datagram size), until
 /// `frames` ends or the connection refuses one. A frame already older than `deadline_ms` is
-/// dropped. Fails at once when the peer does not take datagrams.
+/// dropped. Fails at once when the peer does not take datagrams, and on a frame needing more than
+/// [`datagram::MAX_SLICES`] datagrams ([`datagram::TooLarge`]).
 pub async fn send_datagrams(
     connection: quinn::Connection,
     mut frames: Receiver<Frame>,
@@ -82,83 +111,19 @@ pub async fn send_datagrams(
         }
         let size = connection.max_datagram_size().unwrap_or(FALLBACK_DATAGRAM);
         let mut refused = None;
-        slicer.slice(&frame, size, |d| match connection.send_datagram(bytes::Bytes::copy_from_slice(d)) {
-            Ok(()) => true,
-            Err(e) => {
-                refused = Some(e.to_string());
-                false
-            }
-        });
+        // A frame too large for datagrams is the sender's mistake: said, never cut
+        slicer
+            .slice(&frame, size, |d| match connection.send_datagram(bytes::Bytes::copy_from_slice(d)) {
+                Ok(()) => true,
+                Err(e) => {
+                    refused = Some(e.to_string());
+                    false
+                }
+            })
+            .map_err(|e| StreamError::Malformed(e.to_string()))?;
         if let Some(e) = refused {
             return Err(StreamError::Closed(e));
         }
     }
     Ok(())
-}
-
-/// Frames sent with [`send_with_deadline`], of every stream of the connection (route them by
-/// [`Frame::stream`]). Frames cancelled at their deadline are skipped.
-pub struct DeadlineReceiver {
-    connection: quinn::Connection,
-    max_bytes: usize,
-}
-
-impl DeadlineReceiver {
-    /// Frames of at most `max_bytes` (larger ones are skipped).
-    pub fn new(connection: quinn::Connection, max_bytes: usize) -> Self {
-        Self { connection, max_bytes }
-    }
-
-    /// The next frame; `None` when the connection closed.
-    pub async fn next(&mut self) -> StreamResult<Option<Frame>> {
-        loop {
-            let mut stream = match self.connection.accept_uni().await {
-                Ok(s) => s,
-                Err(quinn::ConnectionError::ApplicationClosed(_) | quinn::ConnectionError::LocallyClosed) => {
-                    return Ok(None);
-                }
-                Err(e) => return Err(StreamError::Closed(e.to_string())),
-            };
-            // A reset (stale) frame or one too large: skipped
-            if let Ok(bytes) = stream.read_to_end(self.max_bytes).await
-                && let Some(frame) = datagram::decode(&bytes)
-            {
-                return Ok(Some(frame));
-            }
-        }
-    }
-}
-
-/// Frames sent with [`send_datagrams`], of every stream of the connection, put back together.
-pub struct DatagramReceiver {
-    connection: quinn::Connection,
-    reassembler: Reassembler,
-}
-
-impl DatagramReceiver {
-    /// Incomplete frames are dropped after `deadline_ms`.
-    pub fn new(connection: quinn::Connection, deadline_ms: u32) -> Self {
-        Self { connection, reassembler: Reassembler::new(deadline_ms) }
-    }
-
-    /// Frames dropped incomplete so far.
-    pub fn expired(&self) -> u64 {
-        self.reassembler.expired
-    }
-
-    /// The next whole frame; `None` when the connection closed.
-    pub async fn next(&mut self) -> StreamResult<Option<Frame>> {
-        loop {
-            let bytes = match self.connection.read_datagram().await {
-                Ok(b) => b,
-                Err(quinn::ConnectionError::ApplicationClosed(_) | quinn::ConnectionError::LocallyClosed) => {
-                    return Ok(None);
-                }
-                Err(e) => return Err(StreamError::Closed(e.to_string())),
-            };
-            if let Some(frame) = self.reassembler.push(&bytes) {
-                return Ok(Some(frame));
-            }
-        }
-    }
 }

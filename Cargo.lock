@@ -6024,6 +6024,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "kitchen-stream"
+version = "0.0.17"
+dependencies = [
+ "anyhow",
+ "ash",
+ "bytes",
+ "kitchen-network",
+ "libc",
+ "mp4",
+ "oxideav-jpegxs",
+ "quinn",
+ "thiserror 2.0.21",
+ "tokio",
+]
+
+[[package]]
 name = "kitchen-table"
 version = "0.0.17"
 dependencies = [
@@ -7683,6 +7699,12 @@ dependencies = [
  "futures-core",
  "pin-project-lite",
 ]
+
+[[package]]
+name = "oxideav-jpegxs"
+version = "0.0.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0079b421afb934bb2288be7b41eee6ba55344f2252652e2ce75ed6060f82e92f"
 
 [[package]]
 name = "page_size"
