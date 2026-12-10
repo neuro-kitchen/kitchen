@@ -83,7 +83,13 @@ impl Tandem {
         };
         match kitchen_views::video::open_with(&opened.video, None, Some(&opened.cache)) {
             Ok(source) => {
-                this.video = Some(cx.new(|cx| VideoView::new(source, clock.clone(), Alignment::identity(), cx)));
+                let cache = opened.cache.clone();
+                this.video = Some(cx.new(|cx| {
+                    let mut v = VideoView::new(source, clock.clone(), Alignment::identity(), cx);
+                    // Under a millisecond while the cursor moves: the proxy, made once in the cache
+                    v.use_proxy(cache, cx);
+                    v
+                }));
             }
             Err(e) => this.error = Some(e.to_string()),
         }

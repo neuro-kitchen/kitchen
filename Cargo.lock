@@ -6070,6 +6070,7 @@ dependencies = [
 name = "kitchen-views"
 version = "0.0.17"
 dependencies = [
+ "futures-channel",
  "gpui-kit",
  "image",
  "kitchen-contract",

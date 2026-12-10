@@ -37,6 +37,8 @@ serde_json.workspace = true
 # Image-sequence frames
 image.workspace = true
 smallvec.workspace = true
+# A decoded frame handed from the decoder's thread to the view
+futures-channel.workspace = true
 mp4 = { workspace = true, optional = true }
 openh264 = { workspace = true, optional = true }
 

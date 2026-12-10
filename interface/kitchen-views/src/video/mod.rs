@@ -10,6 +10,10 @@
 //!   run as a separate process: its licence stays outside this crate — [`ffmpeg`], on a packet
 //!   index built once ([`index`]).
 //!
+//! For a response under a millisecond a view also keeps [`thumbs`] (every frame small, in
+//! memory) and, for files, a [`proxy`] (every frame a keyframe, one in-process decode each,
+//! feature `h264`); the original's exact frame replaces them once the cursor rests.
+//!
 //! In a browser the page decodes with WebCodecs (the hardware's decoder) and hands frames over;
 //! that source lives with the web app's loader.
 
@@ -18,7 +22,10 @@ pub mod ffmpeg;
 pub mod index;
 #[cfg(feature = "h264")]
 pub mod mp4;
+#[cfg(feature = "h264")]
+pub mod proxy;
 pub mod sequence;
+pub mod thumbs;
 /// Frame times: kitchen-time's `frames`.
 pub use kitchen_time::frames as times;
 

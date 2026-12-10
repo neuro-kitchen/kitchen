@@ -48,4 +48,4 @@ pub use selection::{SelectionChanged, SelectionModel};
 pub use sync::Alignment;
 pub use tab_menu::{KindGroup, close_button, kind_menu};
 pub use time_panel::{TimePanel, TimePanelEvent};
-pub use video_view::VideoView;
+pub use video_view::{Quality, VideoView};

@@ -120,6 +120,9 @@ impl VideoSource for Mp4H264 {
         // Going on from where the decoder is, when that is between the keyframe and the target
         let from = match self.decoded {
             Some(d) if self.decoder.is_some() && d >= key && d < target => d + 1,
+            // A keyframe (an IDR: decoding starts again there) to the open decoder, which keeps
+            // the parameter sets: no new decoder per jump (every frame of a proxy is one)
+            _ if self.decoder.is_some() && key == target => key,
             _ => {
                 let mut decoder = Decoder::new().map_err(|e| VideoError::Decode(e.to_string()))?;
                 let _ = decoder.decode(&self.params).map_err(|e| VideoError::Decode(e.to_string()))?;

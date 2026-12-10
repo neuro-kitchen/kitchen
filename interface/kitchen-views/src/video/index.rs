@@ -151,7 +151,7 @@ fn cache_name(path: &Path) -> PathBuf {
     PathBuf::from(format!("{name}.video-index.json"))
 }
 
-fn stamp(path: &Path) -> VideoResult<(u64, u64)> {
+pub(crate) fn stamp(path: &Path) -> VideoResult<(u64, u64)> {
     let meta = std::fs::metadata(path).map_err(|e| VideoError::io(path, e))?;
     let modified =
         meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs());

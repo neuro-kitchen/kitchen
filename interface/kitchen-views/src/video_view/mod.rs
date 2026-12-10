@@ -1,23 +1,34 @@
 //! The video view: the frame at the clock's moment, an app's overlays over it, and what a
-//! researcher needs under it (the frame number, the time on both clocks, dropped frames, how well the clocks are
-//! aligned).
+//! researcher needs under it (the frame number, the time on both clocks, dropped frames, how well
+//! the clocks are aligned).
 //!
 //! It follows the workspace's [`Clock`]: on every move it maps the reference time onto the video's
 //! clock ([`Alignment`]), finds the frame shown then ([`crate::video::FrameTimes::frame_at`]), and
-//! shows it, from the cache or decoded off the UI thread (only the latest frame asked for is
-//! decoded: scrubbing fast does not queue up). Frames are made ready to draw where they are
-//! decoded, never on the UI thread, and kept so; while the clock plays forward the next ones are
-//! decoded ahead ([`PREFETCH`]), stopping as soon as another frame is asked for. Opening a video sets the clock's step to its frame
-//! interval, so frame steps land on frames. The playback keys work over it.
+//! shows the best picture it has **at once**, then better ones as they come ([`Quality`]):
+//!
+//! 1. a thumbnail ([`crate::video::thumbs`]: every frame small, in memory), when nothing better is
+//!    ready;
+//! 2. the proxy's frame ([`VideoView::use_proxy`]: every frame a keyframe, one in-process decode,
+//!    under a millisecond at camera sizes);
+//! 3. the original's own frame, decoded once the cursor rests ([`SETTLE_MS`]) — what is shown at
+//!    rest is always the recording's exact frame, and the status line says when it is not.
+//!
+//! Two lanes decode off the UI thread, the proxy's and the original's; each decodes only the
+//! latest frame asked for (scrubbing fast does not queue up). Around the shown frame both sides
+//! are decoded ahead from the proxy ([`AROUND`]); while the clock plays, the original's next frames
+//! ([`PREFETCH`]). Frames are made ready to draw where they are decoded, never on the UI thread.
+//! Opening a video sets the clock's step to its frame interval, so frame steps land on frames.
 //!
 //! Overlays ([`Overlay`]) are what an app paints over the frame without the view knowing what
 //! they are: segmentation outlines on a time-lapse (lucem), ROIs of calcium imaging or spike-time
 //! markers (dspk). Each is told where the frame is drawn and which frame it is ([`OverlayFrame`]).
 
-use std::collections::VecDeque;
+mod images;
+
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
@@ -26,11 +37,13 @@ use gpui_kit::{
     px,
 };
 use kitchen_ui::theme::{self, color};
-use smallvec::SmallVec;
 
 use crate::clock::{Clock, ClockEvent, Faster, JumpBack, JumpForward, Slower, StepBack, StepForward, TogglePlay};
 use crate::sync::Alignment;
-use crate::video::{Frame, VideoError, VideoInfo, VideoSource};
+use crate::video::thumbs::Thumbs;
+use crate::video::{VideoInfo, VideoSource};
+pub use images::Quality;
+use images::{Decoder, Images, bgra_image};
 
 /// Where the shown frame is drawn and which it is, for an overlay to place what it paints:
 /// a point `(x, y)` in the video's pixels is at `origin + (x, y) · scale` in the window.
@@ -64,78 +77,73 @@ pub fn fit(bounds: Bounds<Pixels>, width: u32, height: u32) -> (Point<Pixels>, f
     (point(bounds.origin.x + px((bw - w) / 2.0), bounds.origin.y + px((bh - h) / 2.0)), scale)
 }
 
-/// Decoded frames kept for scrubbing (bytes).
+/// The original's frames kept for scrubbing (bytes).
 const CACHE_BYTES: usize = 512 << 20;
-/// Frames decoded ahead of the shown one while the clock plays forward.
+/// The proxy's frames kept (bytes).
+const PROXY_BYTES: usize = 256 << 20;
+/// The original's frames decoded ahead of the shown one while the clock plays.
 pub const PREFETCH: usize = 12;
+/// The proxy's frames decoded on each side of the shown one.
+pub const AROUND: usize = 24;
+/// How long the cursor rests before the original's frame is decoded (while it moves, the
+/// proxy's and the thumbnails answer).
+pub const SETTLE_MS: u64 = 40;
 
-/// Frames ready to draw, by index, least recently used out first within a byte budget.
-struct Images {
-    kept: VecDeque<(usize, Arc<RenderImage>, usize)>,
-    used: usize,
-    budget: usize,
+/// Which decoder a lane runs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Which {
+    Proxy,
+    Exact,
 }
 
-impl Images {
-    fn new(budget: usize) -> Self {
-        Self { kept: VecDeque::new(), used: 0, budget }
-    }
-
-    fn get(&mut self, index: usize) -> Option<Arc<RenderImage>> {
-        let at = self.kept.iter().position(|(i, ..)| *i == index)?;
-        let entry = self.kept.remove(at)?;
-        let image = entry.1.clone();
-        self.kept.push_back(entry);
-        Some(image)
-    }
-
-    fn contains(&self, index: usize) -> bool {
-        self.kept.iter().any(|(i, ..)| *i == index)
-    }
-
-    fn put(&mut self, index: usize, image: Arc<RenderImage>, bytes: usize) {
-        if let Some(at) = self.kept.iter().position(|(i, ..)| *i == index) {
-            let old = self.kept.remove(at).expect("found");
-            self.used -= old.2;
-        }
-        self.used += bytes;
-        self.kept.push_back((index, image, bytes));
-        while self.used > self.budget && self.kept.len() > 1 {
-            let old = self.kept.pop_front().expect("more than one");
-            self.used -= old.2;
-        }
-    }
-}
-
-/// Frame `index` decoded and made ready to draw (off the UI thread).
-fn decode_ready(source: &Mutex<Box<dyn VideoSource>>, index: usize) -> Result<(Arc<RenderImage>, usize), VideoError> {
-    let frame = source.lock().unwrap_or_else(|e| e.into_inner()).frame(index)?;
-    let bytes = frame.bytes();
-    Ok((render_image(&frame)?, bytes))
+/// A decoder off the UI thread: running, and the latest frame asked for meanwhile.
+#[derive(Default)]
+struct Lane {
+    busy: bool,
+    wanted: Option<usize>,
+    /// Decoding ahead is running; set `stop` to end it early.
+    ahead: Arc<AtomicBool>,
+    stop: Arc<AtomicBool>,
 }
 
 /// A video in a view, following a clock.
 pub struct VideoView {
-    source: Arc<Mutex<Box<dyn VideoSource>>>,
+    /// The original's decoder, on its own thread.
+    source: Arc<Decoder>,
+    /// The proxy's, once made or found ([`VideoView::use_proxy`]).
+    proxy: Option<Arc<Decoder>>,
+    thumbs: Option<Arc<Thumbs>>,
     info: VideoInfo,
     clock: Entity<Clock>,
     alignment: Alignment,
     images: Arc<Mutex<Images>>,
-    shown: Option<(usize, Arc<RenderImage>)>,
-    /// Decoding ahead is running; set `stop_ahead` to end it early.
-    ahead: Arc<AtomicBool>,
-    stop_ahead: Arc<AtomicBool>,
-    /// A decode is running.
-    busy: bool,
-    /// The frame to show next (asked for while a decode ran).
-    wanted: Option<usize>,
+    proxied: Arc<Mutex<Images>>,
+    /// The frame the clock is on.
+    target: Option<usize>,
+    /// What is drawn: its frame index (a thumbnail's may be before the target), image, quality.
+    shown: Option<(usize, Arc<RenderImage>, Quality)>,
+    exact: Lane,
+    fast: Lane,
+    /// What the proxy is doing, for the status line (`making a proxy…`).
+    proxy_note: Option<String>,
+    /// Stops the thumbnails and the proxy's making when the view goes.
+    cancel: Arc<AtomicBool>,
     overlays: Vec<Overlay>,
     error: Option<String>,
     _clock: Subscription,
 }
 
+impl Drop for VideoView {
+    fn drop(&mut self) {
+        self.cancel.store(true, Ordering::Relaxed);
+        self.exact.stop.store(true, Ordering::Relaxed);
+        self.fast.stop.store(true, Ordering::Relaxed);
+    }
+}
+
 impl VideoView {
     /// `source` in a view following `clock`, its time mapped onto the clock's by `alignment`.
+    /// Thumbnails of a video file start at once (with `ffmpeg`).
     pub fn new(
         source: Box<dyn VideoSource>,
         clock: Entity<Clock>,
@@ -160,17 +168,25 @@ impl VideoView {
                 c.set_range(a.min(a0), b.max(b0), cx);
             }
         });
+        let cancel = Arc::new(AtomicBool::new(false));
+        let thumbs = (info.path.is_file() && crate::video::ffmpeg::available())
+            .then(|| Thumbs::start(&info.path, info.width, info.height, info.frames(), cancel.clone()).ok())
+            .flatten();
         let mut view = Self {
-            source: Arc::new(Mutex::new(source)),
+            source: Arc::new(Decoder::new(source, "original")),
+            proxy: None,
+            thumbs,
             info,
             clock: clock.clone(),
             alignment,
             images: Arc::new(Mutex::new(Images::new(CACHE_BYTES))),
+            proxied: Arc::new(Mutex::new(Images::new(PROXY_BYTES))),
+            target: None,
             shown: None,
-            ahead: Arc::new(AtomicBool::new(false)),
-            stop_ahead: Arc::new(AtomicBool::new(false)),
-            busy: false,
-            wanted: None,
+            exact: Lane::default(),
+            fast: Lane::default(),
+            proxy_note: None,
+            cancel,
             overlays: Vec::new(),
             error: None,
             _clock: sub,
@@ -178,6 +194,53 @@ impl VideoView {
         let t = clock.read(cx).position();
         view.show_time(t, cx);
         view
+    }
+
+    /// Finds the video's proxy in `cache` (the app's cache folder, `.<app>/cache/`), or makes it
+    /// there in the background ([`crate::video::proxy`]); from then on frames answer in under a
+    /// millisecond while the cursor moves. Without the `h264` feature, or for an image sequence,
+    /// nothing happens.
+    pub fn use_proxy(&mut self, cache: std::path::PathBuf, cx: &mut Context<Self>) {
+        #[cfg(feature = "h264")]
+        {
+            if !self.info.path.is_file() || self.proxy.is_some() || !crate::video::ffmpeg::available() {
+                return;
+            }
+            let (path, frames, cancel) = (self.info.path.clone(), self.info.frames(), self.cancel.clone());
+            if let Some(found) = crate::video::proxy::open(&path, &cache, frames) {
+                self.set_proxy(Box::new(found), cx);
+                return;
+            }
+            self.proxy_note = Some("making a proxy…".into());
+            cx.notify();
+            cx.spawn(async move |this, cx| {
+                // Seconds of ffmpeg: a thread of its own, not the shared executor's
+                let (tx, rx) = futures_channel::oneshot::channel();
+                let _ = std::thread::Builder::new().name("video proxy".into()).spawn(move || {
+                    let _ = tx.send(crate::video::proxy::make(&path, &cache, frames, &cancel));
+                });
+                let Ok(made) = rx.await else { return };
+                let _ = this.update(cx, |v, cx| match made {
+                    Ok(proxy) => v.set_proxy(Box::new(proxy), cx),
+                    Err(e) => {
+                        v.proxy_note = Some(format!("no proxy: {e}"));
+                        cx.notify();
+                    }
+                });
+            })
+            .detach();
+        }
+        #[cfg(not(feature = "h264"))]
+        let _ = (cache, cx);
+    }
+
+    fn set_proxy(&mut self, proxy: Box<dyn VideoSource>, cx: &mut Context<Self>) {
+        self.proxy = Some(Arc::new(Decoder::new(proxy, "proxy")));
+        self.proxy_note = None;
+        if let Some(index) = self.target {
+            self.decode_around(index);
+        }
+        cx.notify();
     }
 
     pub fn info(&self) -> &VideoInfo {
@@ -204,9 +267,14 @@ impl VideoView {
         cx.notify();
     }
 
-    /// The frame index shown, when one is.
+    /// The frame index shown, when one is (a thumbnail's may be shortly before the clock's).
     pub fn shown_frame(&self) -> Option<usize> {
-        self.shown.as_ref().map(|(i, _)| *i)
+        self.shown.as_ref().map(|(i, ..)| *i)
+    }
+
+    /// What the shown picture is.
+    pub fn shown_quality(&self) -> Option<Quality> {
+        self.shown.as_ref().map(|(.., q)| *q)
     }
 
     /// Shows the frame at reference time `t`.
@@ -215,83 +283,171 @@ impl VideoView {
         self.show(index, cx);
     }
 
-    /// Shows frame `index`: from the cache at once, else decoded off the UI thread.
-    fn show(&mut self, index: usize, cx: &mut Context<Self>) {
-        if self.shown_frame() == Some(index) {
-            return;
-        }
-        // The lock is released at the end of this statement, before the frame is shown
-        let cached = self.images.lock().unwrap_or_else(|e| e.into_inner()).get(index);
-        if let Some(image) = cached {
-            self.shown = Some((index, image));
+    /// Draws `image` (frame `index`, of `quality`) when it is the target's and better than what is
+    /// drawn.
+    fn offer(&mut self, index: usize, image: Arc<RenderImage>, quality: Quality, cx: &mut Context<Self>) {
+        let better = match &self.shown {
+            Some((i, _, q)) => *i != index || quality > *q,
+            None => true,
+        };
+        if self.target == Some(index) && better {
+            self.shown = Some((index, image, quality));
             self.error = None;
             cx.notify();
+        }
+    }
+
+    /// Shows frame `index`: the best picture ready at once, better ones as they are decoded.
+    fn show(&mut self, index: usize, cx: &mut Context<Self>) {
+        if self.target == Some(index) {
+            return;
+        }
+        self.target = Some(index);
+        let exact = self.images.lock().unwrap_or_else(|e| e.into_inner()).get(index);
+        if let Some(image) = exact {
+            self.offer(index, image, Quality::Exact, cx);
+            self.decode_around(index);
             self.decode_ahead(index, cx);
             return;
         }
-        // A frame the cache does not hold: what is decoded ahead is not what is wanted
-        self.stop_ahead.store(true, Ordering::Relaxed);
-        if self.busy {
-            self.wanted = Some(index);
+        // Frames decoded ahead are not what is wanted now
+        self.exact.stop.store(true, Ordering::Relaxed);
+        let proxied = self.proxied.lock().unwrap_or_else(|e| e.into_inner()).get(index);
+        match proxied {
+            Some(image) => {
+                self.offer(index, image, Quality::Proxy, cx);
+                self.decode_around(index);
+            }
+            None => {
+                self.show_thumbnail(index, cx);
+                if self.proxy.is_some() {
+                    self.fast.stop.store(true, Ordering::Relaxed);
+                    self.request(Which::Proxy, index, cx);
+                }
+            }
+        }
+        self.request(Which::Exact, index, cx);
+    }
+
+    /// The thumbnail at or before `index`, drawn at once (small: made here, on the UI thread).
+    fn show_thumbnail(&mut self, index: usize, cx: &mut Context<Self>) {
+        let Some(thumbs) = &self.thumbs else { return };
+        let Some((at, bgra)) = thumbs.at(index) else { return };
+        if let Some(image) = bgra_image(thumbs.width, thumbs.height, bgra) {
+            self.shown = Some((at, image, Quality::Thumbnail));
+            cx.notify();
+        }
+    }
+
+    fn lane(&mut self, which: Which) -> &mut Lane {
+        match which {
+            Which::Proxy => &mut self.fast,
+            Which::Exact => &mut self.exact,
+        }
+    }
+
+    /// Frame `index` decoded by `which` off the UI thread (the original's once the cursor rests);
+    /// while the lane is busy, only the latest frame asked for is kept.
+    fn request(&mut self, which: Which, index: usize, cx: &mut Context<Self>) {
+        let source = match which {
+            Which::Proxy => match &self.proxy {
+                Some(p) => p.clone(),
+                None => return,
+            },
+            Which::Exact => self.source.clone(),
+        };
+        let lane = self.lane(which);
+        if lane.busy {
+            lane.wanted = Some(index);
             return;
         }
-        self.busy = true;
-        let (source, images) = (self.source.clone(), self.images.clone());
+        lane.busy = true;
+        let settle = which == Which::Exact && !self.clock.read(cx).is_playing();
+        let cache = match which {
+            Which::Proxy => self.proxied.clone(),
+            Which::Exact => self.images.clone(),
+        };
         cx.spawn(async move |this, cx| {
-            let decoded = cx.background_executor().spawn(async move { decode_ready(&source, index) }).await;
+            if settle {
+                cx.background_executor().timer(Duration::from_millis(SETTLE_MS)).await;
+            }
+            // Still the frame wanted (the cursor rested on it)?
+            let current = this.update(cx, |v, _| v.target == Some(index) && v.lane(which).wanted.is_none());
+            let decoded = match current {
+                Ok(true) => Some(source.decode(index).await),
+                Ok(false) => None,
+                Err(_) => return,
+            };
             let _ = this.update(cx, |v, cx| {
-                v.busy = false;
+                v.lane(which).busy = false;
                 match decoded {
-                    Ok((image, bytes)) => {
-                        images.lock().unwrap_or_else(|e| e.into_inner()).put(index, image.clone(), bytes);
-                        v.error = None;
-                        v.shown = Some((index, image));
+                    Some(Ok((image, bytes))) => {
+                        cache.lock().unwrap_or_else(|e| e.into_inner()).put(index, image.clone(), bytes);
+                        let quality = if which == Which::Exact { Quality::Exact } else { Quality::Proxy };
+                        v.offer(index, image, quality, cx);
                     }
-                    Err(e) => v.error = Some(e.to_string()),
+                    Some(Err(e)) if which == Which::Exact => {
+                        v.error = Some(e.to_string());
+                        cx.notify();
+                    }
+                    _ => {}
                 }
-                match v.wanted.take() {
-                    Some(next) => v.show(next, cx),
-                    None => v.decode_ahead(index, cx),
+                match v.lane(which).wanted.take() {
+                    Some(next) => v.request(which, next, cx),
+                    None if which == Which::Exact => v.decode_ahead(index, cx),
+                    None => v.decode_around(index),
                 }
-                cx.notify();
+                // The target moved on while this lane waited: its frame too
+                if let Some(t) = v.target.filter(|t| *t != index && !v.lane(which).busy) {
+                    let have = match which {
+                        Which::Exact => v.images.lock().unwrap_or_else(|e| e.into_inner()).contains(t),
+                        Which::Proxy => v.proxied.lock().unwrap_or_else(|e| e.into_inner()).contains(t),
+                    };
+                    if !have {
+                        v.request(which, t, cx);
+                    }
+                }
             });
         })
         .detach();
     }
 
-    /// While the clock plays forward: the [`PREFETCH`] frames after `index` decoded into the
-    /// cache, one task at a time, ended early when another frame is asked for.
+    /// The proxy's frames on both sides of `index` (nearest first) decoded into its cache, so
+    /// stepping and scrubbing nearby answer at once. Ended early when another frame is asked for.
+    fn decode_around(&mut self, index: usize) {
+        let Some(proxy) = self.proxy.clone() else { return };
+        if self.fast.ahead.load(Ordering::Relaxed) {
+            return;
+        }
+        let frames = self.info.frames();
+        let todo: Vec<usize> = {
+            let have = self.proxied.lock().unwrap_or_else(|e| e.into_inner());
+            (1..=AROUND)
+                .flat_map(|d| [index.checked_add(d).filter(|i| *i < frames), index.checked_sub(d)])
+                .flatten()
+                .filter(|i| !have.contains(*i))
+                .collect()
+        };
+        run_ahead(&self.fast, &proxy, self.proxied.clone(), todo);
+    }
+
+    /// While the clock plays: the original's [`PREFETCH`] frames after `index` (before it,
+    /// playing backwards) decoded into the cache. Ended early when another frame is asked for.
     fn decode_ahead(&mut self, index: usize, cx: &mut Context<Self>) {
         let clock = self.clock.read(cx);
-        if !clock.is_playing() || clock.rate() <= 0.0 || self.ahead.load(Ordering::Relaxed) {
+        if !clock.is_playing() || clock.rate() == 0.0 || self.exact.ahead.load(Ordering::Relaxed) {
             return;
         }
-        let end = (index + 1 + PREFETCH).min(self.info.frames());
         let todo: Vec<usize> = {
-            let images = self.images.lock().unwrap_or_else(|e| e.into_inner());
-            (index + 1..end).filter(|i| !images.contains(*i)).collect()
+            let have = self.images.lock().unwrap_or_else(|e| e.into_inner());
+            let next: Vec<usize> = if clock.rate() > 0.0 {
+                (index + 1..(index + 1 + PREFETCH).min(self.info.frames())).collect()
+            } else {
+                (index.saturating_sub(PREFETCH)..index).rev().collect()
+            };
+            next.into_iter().filter(|i| !have.contains(*i)).collect()
         };
-        if todo.is_empty() {
-            return;
-        }
-        self.ahead.store(true, Ordering::Relaxed);
-        self.stop_ahead.store(false, Ordering::Relaxed);
-        let (source, images, ahead, stop) =
-            (self.source.clone(), self.images.clone(), self.ahead.clone(), self.stop_ahead.clone());
-        cx.background_executor()
-            .spawn(async move {
-                for i in todo {
-                    if stop.load(Ordering::Relaxed) {
-                        break;
-                    }
-                    match decode_ready(&source, i) {
-                        Ok((image, bytes)) => images.lock().unwrap_or_else(|e| e.into_inner()).put(i, image, bytes),
-                        Err(_) => break,
-                    }
-                }
-                ahead.store(false, Ordering::Relaxed);
-            })
-            .detach();
+        run_ahead(&self.exact, &self.source, self.images.clone(), todo);
     }
 
     fn status(&self, cx: &App) -> String {
@@ -306,6 +462,9 @@ impl VideoView {
             format!("video {t_video:.3} s"),
             format!("reference {:.3} s", clock.position()),
         ];
+        if let Some(label) = self.shown_quality().and_then(Quality::label) {
+            parts.push(label.to_string());
+        }
         if let Some(rate) = self.info.times.rate() {
             parts.push(format!("{rate:.2} fps"));
         }
@@ -318,20 +477,21 @@ impl VideoView {
         if (clock.rate() - 1.0).abs() > 1e-9 {
             parts.push(format!("{}×", clock.rate()));
         }
+        if let Some(note) = &self.proxy_note {
+            parts.push(note.clone());
+        }
         parts.join(" · ")
     }
 }
 
-/// `frame` as an image GPUI draws (BGRA).
-fn render_image(frame: &Frame) -> Result<Arc<RenderImage>, VideoError> {
-    let mut bgra = frame.rgba.as_ref().clone();
-    for px in bgra.as_chunks_mut::<4>().0 {
-        px.swap(0, 2);
+/// Queues `todo` on `decoder`'s thread into `cache`, one run per lane at a time, skipped once
+/// the lane's `stop` is set.
+fn run_ahead(lane: &Lane, decoder: &Decoder, cache: Arc<Mutex<Images>>, todo: Vec<usize>) {
+    if todo.is_empty() || lane.ahead.swap(true, Ordering::Relaxed) {
+        return;
     }
-    let buffer = image::RgbaImage::from_raw(frame.width, frame.height, bgra)
-        .ok_or_else(|| VideoError::Decode(format!("frame {}: wrong size", frame.index)))?;
-    let frames: SmallVec<[image::Frame; 1]> = SmallVec::from_elem(image::Frame::new(buffer), 1);
-    Ok(Arc::new(RenderImage::new(frames)))
+    lane.stop.store(false, Ordering::Relaxed);
+    decoder.ahead(todo, cache, lane.stop.clone(), lane.ahead.clone());
 }
 
 impl Render for VideoView {
@@ -355,7 +515,7 @@ impl Render for VideoView {
             .size_full()
         });
         let picture = match &self.shown {
-            Some((_, image)) => div()
+            Some((_, image, _)) => div()
                 .relative()
                 .size_full()
                 .child(img(image.clone()).size_full().object_fit(ObjectFit::Contain))
