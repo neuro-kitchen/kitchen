@@ -44,3 +44,44 @@ fn a_zarr_array_reads_in_either_layout() {
         assert_eq!(out[50 + 49], value(1, 149) as f32 * 0.25, "time_first {time_first}");
     }
 }
+
+/// An NWB series' data (hdmf-zarr): time first by `_ARRAY_DIMENSIONS`, the rate on `starting_time`,
+/// `conversion` in volts shown in µV.
+#[test]
+fn an_nwb_series_reads_in_microvolts() {
+    let (channels, samples) = (3usize, 100usize);
+    let store = Arc::new(MemoryStore::new());
+    GroupBuilder::new().build(store.clone(), "/").unwrap().store_metadata().unwrap();
+    for g in ["/acquisition", "/acquisition/raw"] {
+        GroupBuilder::new().build(store.clone(), g).unwrap().store_metadata().unwrap();
+    }
+    let mut start = ArrayBuilder::new(Vec::<u64>::new(), Vec::<u64>::new(), data_type::float64(), 0f64)
+        .build(store.clone(), "/acquisition/raw/starting_time")
+        .unwrap();
+    start.attributes_mut().insert("rate".into(), serde_json::json!(30000.0));
+    start.store_metadata().unwrap();
+    let mut data = ArrayBuilder::new(vec![samples as u64, channels as u64], vec![50, 3], data_type::int16(), 0i16)
+        .build(store.clone(), "/acquisition/raw/data")
+        .unwrap();
+    for (k, v) in [
+        ("unit", serde_json::json!("volts")),
+        ("conversion", serde_json::json!(2.5e-6)),
+        ("offset", serde_json::json!(0.0)),
+        ("_ARRAY_DIMENSIONS", serde_json::json!(["num_times", "num_DIM2"])),
+    ] {
+        data.attributes_mut().insert(k.into(), v);
+    }
+    data.store_metadata().unwrap();
+    let values: Vec<i16> = (0..samples * channels).map(|k| k as i16 - 150).collect();
+    data.store_array_subset(&[0..samples as u64, 0..channels as u64], values.as_slice()).unwrap();
+
+    let z = ZarrSignal::from_store(store, "/acquisition/raw/data").unwrap();
+    assert_eq!((z.shape().channels, z.shape().samples, z.shape().rate), (channels, samples as u64, 30000.0));
+    assert_eq!(z.shape().unit.as_deref(), Some("µV"));
+    let mut out = vec![0.0f32; 4];
+    z.read(&[1], 10..14, &mut out).unwrap();
+    let want: Vec<f32> = (10..14).map(|t| ((t * channels + 1) as f32 - 150.0) * 2.5).collect();
+    for (o, w) in out.iter().zip(&want) {
+        assert!((o - w).abs() < 1e-4, "{out:?} vs {want:?}");
+    }
+}

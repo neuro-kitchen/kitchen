@@ -31,6 +31,13 @@ pub(super) struct Series {
 }
 
 impl Series {
+    /// Its shape and the reference time it covers.
+    pub(super) fn shape(&self) -> (crate::source::DenseShape, Option<TimeRange>) {
+        (self.source.shape().clone(), self.index.span())
+    }
+}
+
+impl Series {
     pub(super) fn open(store: &Store, entity: &EntityEntry, given: Option<Arc<dyn DenseSource>>) -> StoreResult<Self> {
         let path = store.path_of(&entity.storage.path);
         // An app's own source gets its pyramid in memory: a file beside the storage path may
