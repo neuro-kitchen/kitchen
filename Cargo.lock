@@ -6032,6 +6032,7 @@ dependencies = [
  "bytes",
  "kitchen-network",
  "libc",
+ "memmap2",
  "mp4",
  "oxideav-jpegxs",
  "quinn",

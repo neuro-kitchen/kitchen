@@ -16,8 +16,12 @@ Also:
   offload, a 1 ms first round-trip estimate, many streams in flight).
 - `socket::tune()` (feature `socket`): `SO_BUSY_POLL` and buffer sizes on the UDP socket of a QUIC
   endpoint; returns each option the kernel refused.
-- `clock`: the offset between two machines' clocks from four timestamps (as NTP), the best of
-  the recent exchanges.
+- `clock`: the offset between two machines' clocks from four timestamps (as NTP), and the rate
+  between them: `ClockEstimate::fit()` fits a line through ten minutes of exchanges (the quieter
+  half, as LSL), so ±20 ppm (1.7 s a day) is corrected, not only today's offset.
+- `shm` (feature `shm`, Unix): frames between programs on one machine through a broadcast ring
+  in shared memory (`/dev/shm`): one writer that never waits, any number of readers at their
+  own pace, a reader that falls behind told how many frames it lost, never a torn frame.
 
 On the receiving side, one `quic::Incoming` per connection accepts every one-way stream and
 reads every datagram: it routes frames to the receiver of their stream (`frames(stream)`, with the
@@ -45,6 +49,7 @@ decode through Vulkan Video. Drawing and decoding video to show it stays in `kit
 | `mp4` | an MP4's H.264 as access units |
 | `jpegxs` | JPEG XS |
 | `vulkan` | what each GPU encodes and decodes through Vulkan Video (native) |
+| `shm` | the shared-memory ring between programs on one machine (Unix) |
 | `full` | all of them |
 
 Tests run with none, `quic`, and `full`, so no part leans on another without saying so.

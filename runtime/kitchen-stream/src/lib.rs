@@ -31,10 +31,12 @@ pub mod datagram;
 pub mod media;
 #[cfg(all(feature = "quic", not(target_family = "wasm")))]
 pub mod quic;
+#[cfg(all(feature = "shm", unix))]
+pub mod shm;
 #[cfg(feature = "socket")]
 pub mod socket;
 
-pub use clock::{ClockEstimate, ClockSample};
+pub use clock::{ClockEstimate, ClockFit, ClockSample};
 
 /// One frame of a stream.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]

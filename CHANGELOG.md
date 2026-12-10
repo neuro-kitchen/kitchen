@@ -8,6 +8,13 @@ All notable changes to kitchen are written here. The format follows
 
 ### Added
 
+- **kitchen-stream: clock drift.** `ClockSample.at_ns`; `ClockEstimate::fit()` → `ClockFit`
+  (offset, rate in ppm, residual) by least squares over the quieter half of ten minutes of
+  exchanges; `device_time` / `client_time`. A 20 ppm drift through 5 ms of queueing is found
+  within 0.5 ppm (test).
+- **kitchen-stream: `shm`** (feature, Unix): a broadcast ring of frames in shared memory for
+  programs on the same machine (seqlock slots; readers at their own pace, losses counted, never
+  a torn frame); `datagram::encode_into`, `datagram::whole_header`.
 - **kitchen-views: live H.264** (feature `h264`). `video::live::LiveVideo` decodes compressed
   frames as they arrive, on a thread of its own, into a ring of recent frames within a byte
   budget. Pushing never waits. After any loss (decoder behind, a gap on the way, a failed frame)
@@ -37,6 +44,9 @@ All notable changes to kitchen are written here. The format follows
 
 ### Fixed
 
+- **kitchen-stream: reassembly copies each slice once**, straight to its place in the frame's
+  buffer (it kept a buffer per slice and joined them byte by byte); measured in
+  `what_reassembly_costs_before_and_now`.
 - `ProjectLayout::of_data`: data in a project's `results/` (a Write output being sorted) belongs
   to that project, so its results go beside it, not in `results/results/`. A data folder named
   `results` with its own project file stays its own project.
