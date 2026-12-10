@@ -1,0 +1,31 @@
+[package]
+name = "kitchen-media"
+description = "Video as data for the neuro-kitchen apps, with no drawing: an MP4's H.264 as access units for streaming, JPEG XS, and which GPUs encode and decode through Vulkan Video"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository = "https://github.com/neuro-kitchen/kitchen"
+publish.workspace = true
+readme = "README.md"
+
+# Moved from dsp-kitchen `dspk-stream` (feat/dspk-live, 2026-12-10: device/video_source.rs,
+# device/jpegxs.rs, device/vulkan_video.rs).
+
+[features]
+default = []
+# JPEG XS (ISO/IEC 21122) in pure Rust
+jpegxs = ["dep:oxideav-jpegxs", "dep:anyhow"]
+# Vulkan Video: what each GPU can encode and decode (native only)
+vulkan = ["dep:ash", "dep:anyhow"]
+
+[dependencies]
+thiserror.workspace = true
+# MP4 demuxing (pure Rust; kitchen-views decodes with it too)
+mp4.workspace = true
+anyhow = { workspace = true, optional = true }
+oxideav-jpegxs = { workspace = true, optional = true }
+
+[target.'cfg(not(target_family = "wasm"))'.dependencies]
+ash = { workspace = true, optional = true }
