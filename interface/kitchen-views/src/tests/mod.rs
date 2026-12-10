@@ -4,3 +4,4 @@ mod blueprint;
 mod events;
 mod masks;
 mod trace;
+mod video;

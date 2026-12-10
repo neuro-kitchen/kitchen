@@ -6,14 +6,16 @@
 //! Sources ([`VideoSource`]), picked by [`open`]:
 //! - an image sequence (a folder of PNG, JPEG or TIFF frames: high-speed cameras) — [`sequence`];
 //! - MP4 with H.264, decoded in Rust (feature `h264`, OpenH264) — `mp4`;
-//! - anything else (AVI with MJPEG, Norpix, MKV…) through the system's `ffmpeg`, run as a separate
-//!   process: its licence stays outside this crate — [`ffmpeg`].
+//! - anything else (MPEG-4 Part 2, AVI with MJPEG, Norpix, MKV…) through the system's `ffmpeg`,
+//!   run as a separate process: its licence stays outside this crate — [`ffmpeg`], on a packet
+//!   index built once ([`index`]).
 //!
 //! In a browser the page decodes with WebCodecs (the hardware's decoder) and hands frames over;
 //! that source lives with the web app's loader.
 
 pub mod cache;
 pub mod ffmpeg;
+pub mod index;
 #[cfg(feature = "h264")]
 pub mod mp4;
 pub mod sequence;
@@ -24,6 +26,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 pub use cache::FrameCache;
+pub use index::VideoIndex;
 pub use times::FrameTimes;
 
 /// One decoded frame: RGBA, 8 bits a channel, rows top to bottom.
@@ -108,6 +111,12 @@ pub trait VideoSource: Send {
 /// `h264`), or anything `ffmpeg` reads. `rate` is the frame rate of an image sequence without
 /// timestamps (ignored for files, which carry theirs).
 pub fn open(path: &Path, rate: Option<f64>) -> VideoResult<Box<dyn VideoSource>> {
+    open_with(path, rate, None)
+}
+
+/// [`open`], the packet index of a video read through ffmpeg kept in `cache` (the app's cache
+/// folder, e.g. `.<app>/cache/`) so it is built once.
+pub fn open_with(path: &Path, rate: Option<f64>, cache: Option<&Path>) -> VideoResult<Box<dyn VideoSource>> {
     if path.is_dir() {
         return Ok(Box::new(sequence::Sequence::open(path, rate)?));
     }
@@ -122,7 +131,7 @@ pub fn open(path: &Path, rate: Option<f64>) -> VideoResult<Box<dyn VideoSource>>
         }
     }
     if ffmpeg::available() {
-        return Ok(Box::new(ffmpeg::Ffmpeg::open(path)?));
+        return Ok(Box::new(ffmpeg::Ffmpeg::open_cached(path, cache)?));
     }
     let hint = if matches!(ext.as_str(), "mp4" | "m4v" | "mov") && !cfg!(feature = "h264") {
         "this build decodes MP4 only through ffmpeg, which was not found: install ffmpeg".to_string()
