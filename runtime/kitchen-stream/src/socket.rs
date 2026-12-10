@@ -2,7 +2,8 @@
 //! `quinn::Endpoint::new`), and what the machine's network offers.
 //!
 //! - `SO_BUSY_POLL`: the kernel polls the network card for this long before sleeping, which cuts
-//!   wake-up delay. It usually needs `CAP_NET_ADMIN`; refused otherwise, and [`tune`] says so.
+//!   wake-up delay. Some kernels refuse it without `CAP_NET_ADMIN` (Linux 7.3 allowed it unprivileged,
+//!   2026-12-10); a refusal is reported by [`tune`].
 //! - Larger send and receive buffers (bursts of video slices).
 //!
 //! Moved from dsp-kitchen `dspk-stream` (live/kernel_bypass.rs). Changed on the way: [`tune`]
@@ -137,7 +138,7 @@ mod tests {
         // Asking for more than any limit allows is always reported
         let huge = tune(&socket, Tuning { busy_poll_us: 0, buffer_bytes: 1 << 30 });
         assert_eq!(huge.0.iter().map(|(n, _)| *n).collect::<Vec<_>>(), ["SO_SNDBUF", "SO_RCVBUF"], "{huge:?}");
-        // Busy polling may be refused (no CAP_NET_ADMIN): either way it is reported, never hidden
+        // Busy polling may be refused (some kernels want CAP_NET_ADMIN): either way it is reported, never hidden
         let busy = tune(&socket, Tuning { busy_poll_us: 50, buffer_bytes: 0 });
         assert!(busy.0.iter().all(|(name, _)| *name == "SO_BUSY_POLL"), "{busy:?}");
     }
