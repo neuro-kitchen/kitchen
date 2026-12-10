@@ -6,6 +6,12 @@ All notable changes to kitchen are written here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- `ProjectLayout::of_data`: data in a project's `results/` (a Write output being sorted) belongs
+  to that project, so its results go beside it, not in `results/results/`. A data folder named
+  `results` with its own project file stays its own project.
+
 ## [0.0.17] - 2026-12-10
 
 ### Added
