@@ -196,7 +196,8 @@ impl LiveRing {
         let span = (range.end - range.start) as f64;
         for col in 0..width {
             let c0 = range.start + ((col as f64 / width as f64) * span).floor() as u64;
-            let c1 = (range.start + (((col + 1) as f64 / width as f64) * span).ceil() as u64).max(c0 + 1).min(range.end);
+            let c1 =
+                (range.start + (((col + 1) as f64 / width as f64) * span).ceil() as u64).max(c0 + 1).min(range.end);
             for (ci, &ch) in channels.iter().enumerate() {
                 if ch >= self.channels {
                     continue;
@@ -237,10 +238,22 @@ impl LiveRing {
     /// Counts the values of `channel` over `range` in `bins` equal bins of
     /// `[min_value, max_value)`, in the signal's own unit: the blocks held and the one being
     /// filled. Values outside the range, and NaN, are not counted.
-    pub fn amplitude_histogram(&self, channel: usize, range: Range<u64>, bins: usize, min_value: f32, max_value: f32) -> Vec<u32> {
+    pub fn amplitude_histogram(
+        &self,
+        channel: usize,
+        range: Range<u64>,
+        bins: usize,
+        min_value: f32,
+        max_value: f32,
+    ) -> Vec<u32> {
         let bins = bins.max(1);
         let mut counts = vec![0u32; bins];
-        if channel >= self.channels || range.start >= range.end || min_value.is_nan() || max_value.is_nan() || max_value <= min_value {
+        if channel >= self.channels
+            || range.start >= range.end
+            || min_value.is_nan()
+            || max_value.is_nan()
+            || max_value <= min_value
+        {
             return counts;
         }
         let width = f64::from(max_value) - f64::from(min_value);

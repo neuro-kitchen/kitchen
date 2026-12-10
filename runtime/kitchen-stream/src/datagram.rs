@@ -220,12 +220,7 @@ impl Reassembler {
     /// frames larger than `max_frame_bytes` are dropped.
     pub fn new(deadline_ms: u32, max_frame_bytes: usize) -> Self {
         let ms = if deadline_ms == 0 { crate::DEFAULT_DEADLINE_MS } else { deadline_ms };
-        Self {
-            deadline: Duration::from_millis(u64::from(ms)),
-            max_frame_bytes,
-            in_flight: HashMap::new(),
-            expired: 0,
-        }
+        Self { deadline: Duration::from_millis(u64::from(ms)), max_frame_bytes, in_flight: HashMap::new(), expired: 0 }
     }
 
     /// One datagram; the frame when it was its last missing slice.
@@ -359,9 +354,7 @@ mod tests {
             let got: Vec<Frame> = doubled.iter().filter_map(|d| r.push(d)).collect();
             assert_eq!(got.len(), 1, "one frame at {max_datagram} B");
             assert_eq!(got[0], extremes, "every field at {max_datagram} B");
-            let bits = |b: &[u8]| -> Vec<u32> {
-                b.as_chunks::<4>().0.iter().map(|c| u32::from_le_bytes(*c)).collect()
-            };
+            let bits = |b: &[u8]| -> Vec<u32> { b.as_chunks::<4>().0.iter().map(|c| u32::from_le_bytes(*c)).collect() };
             assert_eq!(bits(&got[0].data), bits(&extremes.data), "every sample's bits");
         }
         assert_eq!(decode(&encode(&extremes)), Some(extremes), "on a stream of its own");

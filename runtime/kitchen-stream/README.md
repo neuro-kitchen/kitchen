@@ -14,7 +14,7 @@ Also:
 
 - `quic::transport_config()` (feature `quic`): QUIC settings for a lab network (datagrams on, segmentation
   offload, a 1 ms first round-trip estimate, many streams in flight).
-- `socket::tune()` (feature `socket`): ECN `ECT(1)` (L4S), `SO_BUSY_POLL`, buffer sizes on the UDP socket of a QUIC
+- `socket::tune()` (feature `socket`): `SO_BUSY_POLL` and buffer sizes on the UDP socket of a QUIC
   endpoint; returns each option the kernel refused.
 - `clock`: the offset between two machines' clocks from four timestamps (as NTP), the best of
   the recent exchanges.

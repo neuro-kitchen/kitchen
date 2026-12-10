@@ -85,10 +85,35 @@ fn h264_access_units_match_ffmpeg_bit_for_bit() {
     let (mp4, reference) = (dir.join("h264.mp4"), dir.join("h264.annexb"));
     let src = src.to_str().unwrap();
     let encoded = ["libx264", "libopenh264"].iter().any(|codec| {
-        ffmpeg(&["-i", src, "-t", "2", "-an", "-c:v", codec, "-g", "30", "-bf", "0", "-pix_fmt", "yuv420p", mp4.to_str().unwrap()])
+        ffmpeg(&[
+            "-i",
+            src,
+            "-t",
+            "2",
+            "-an",
+            "-c:v",
+            codec,
+            "-g",
+            "30",
+            "-bf",
+            "0",
+            "-pix_fmt",
+            "yuv420p",
+            mp4.to_str().unwrap(),
+        ])
     });
     assert!(encoded, "ffmpeg could not encode H.264 (libx264 or libopenh264)");
-    assert!(ffmpeg(&["-i", mp4.to_str().unwrap(), "-c", "copy", "-bsf:v", "h264_mp4toannexb", "-f", "h264", reference.to_str().unwrap()]));
+    assert!(ffmpeg(&[
+        "-i",
+        mp4.to_str().unwrap(),
+        "-c",
+        "copy",
+        "-bsf:v",
+        "h264_mp4toannexb",
+        "-f",
+        "h264",
+        reference.to_str().unwrap()
+    ]));
 
     let ours = frames(&mp4);
     assert_eq!(ours.len(), frame_count(&mp4), "every access unit");

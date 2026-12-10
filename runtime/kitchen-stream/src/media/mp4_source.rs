@@ -81,11 +81,8 @@ impl Mp4AnnexBSource {
         let is_h264 = track.media_type().is_ok_and(|m| m == MediaType::H264);
         let stbl = &track.trak.mdia.minf.stbl;
         let (params, length_size, codec) = if is_h264 {
-            let avc = stbl
-                .stsd
-                .avc1
-                .as_ref()
-                .ok_or_else(|| Error::Invalid(format!("video {name}: missing avc1 box")))?;
+            let avc =
+                stbl.stsd.avc1.as_ref().ok_or_else(|| Error::Invalid(format!("video {name}: missing avc1 box")))?;
             let mut params = Vec::new();
             for nal in avc.avcc.sequence_parameter_sets.iter().chain(&avc.avcc.picture_parameter_sets) {
                 params.extend_from_slice(&[0, 0, 0, 1]);
@@ -181,9 +178,7 @@ impl Mp4AnnexBSource {
         } else {
             sample.bytes.to_vec()
         };
-        let pts_ns = self
-            .loop_offset_ns
-            .saturating_add(self.pts_ns.get(self.cursor as usize).copied().unwrap_or(0));
+        let pts_ns = self.loop_offset_ns.saturating_add(self.pts_ns.get(self.cursor as usize).copied().unwrap_or(0));
 
         let frame = AnnexBFrame { index: self.emitted, pts_ns, keyframe, bytes };
         self.cursor += 1;

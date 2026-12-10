@@ -9,14 +9,7 @@ use kitchen_stream::{Frame, unix_now_ns};
 use tokio::sync::mpsc;
 
 fn frame(stream: u16, sequence: u64, bytes: usize) -> Frame {
-    Frame {
-        stream,
-        sequence,
-        count: 1,
-        sent_unix_ns: unix_now_ns(),
-        data: samples(bytes / 4),
-        ..Default::default()
-    }
+    Frame { stream, sequence, count: 1, sent_unix_ns: unix_now_ns(), data: samples(bytes / 4), ..Default::default() }
 }
 
 /// f32 samples a careless path changes (NaNs with payloads, -0.0, subnormals, infinities) and a
@@ -47,10 +40,10 @@ async fn deliveries_and_app_streams_share_one_connection() {
     client.set_default_client_config(client_config);
 
     let address = server.local_addr().unwrap();
-    let (connecting, accepted) = tokio::join!(
-        async { client.connect(address, "localhost").unwrap().await.unwrap() },
-        async { server.accept().await.unwrap().await.unwrap() },
-    );
+    let (connecting, accepted) =
+        tokio::join!(async { client.connect(address, "localhost").unwrap().await.unwrap() }, async {
+            server.accept().await.unwrap().await.unwrap()
+        },);
     let (to_device, device) = (connecting, accepted);
 
     // The device: its own protocol on a stream, stream 1 with a deadline, stream 2 as datagrams
