@@ -15,8 +15,19 @@ All notable changes to kitchen are written here. The format follows
   polling, buffers) that report what the kernel refused; the clock offset between two
   machines; video as data with no drawing: an MP4's H.264 as access units for streaming, JPEG XS,
   Vulkan Video support per GPU. Each part is a feature (`quic`, `socket`, `mp4`, `jpegxs`,
-  `vulkan`, `full`); with none it builds for the browser.
+  `vulkan`, `full`); with none it builds for the browser. Changed on the way, each with a test:
+  one receiver per connection (`quic::Incoming`: one-way streams are tagged, frames handed to
+  their stream's receiver; dspk-stream's subscriptions read every stream and datagram of the
+  connection and lost each other's frames); a 52-byte datagram header with the whole 64-bit
+  sequence (it was cut to 32); a frame needing more than 65 535 datagrams refused (`TooLarge`;
+  it was cut silently); reassembly bounded by a largest frame; no ECN `ECT(1)` mark (quinn sets
+  each packet's ECN itself, and RFC 9331 wants a scalable congestion control for it); socket
+  buffers read back (the kernel caps them without an error). Checked bit for bit: every field
+  at its extremes over datagrams and a real QUIC connection; MP4 access units against ffmpeg.
 - `kitchen-views::live_ring`: the last seconds of a live signal for drawing (min/max blocks).
+  Fixed on the way from dsp-kitchen's `UiRollingRing`: samples after a gap keep their place,
+  empty and all-NaN columns read as nothing (not 0), −∞ is an extreme, NaN is never counted in
+  the histogram, and the block still filling is counted.
 
 ### Fixed
 
