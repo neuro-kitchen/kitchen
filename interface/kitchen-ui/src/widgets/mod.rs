@@ -1,7 +1,7 @@
 //! Small pieces both apps use: an accent picker, a titled section, a labelled row, a slider, a dropdown of fixed
 //! options, a stepper and a dragged number, a colour swatch, a centred empty state, an icon
 //! button, a key chip, panes as cards with icon rails, a resize edge, a header and what a hidden pane
-//! leaves, a rail of tool groups; and the text views: code ([`CodeView`]), diffs ([`DiffView`]) and light markdown
+//! leaves, a rail of tool groups, a live source's controls; and the text views: code ([`CodeView`]), diffs ([`DiffView`]) and light markdown
 //! ([`TextView`]). Plain data in, no store; colours from the current look
 //! ([`crate::theme::color`]).
 
@@ -11,6 +11,7 @@ mod code_view;
 mod diff_view;
 mod empty;
 mod key_chip;
+mod live_bar;
 mod menu_select;
 mod panel_header;
 mod panes;
@@ -31,6 +32,7 @@ pub use empty::EmptyState;
 pub use key_chip::{
     ShowKeys, key_chip, key_hint, key_label, keys_shown, redraw_on_modifiers, set_show_keys, show_keys,
 };
+pub use live_bar::{LiveAction, LiveBar, LiveState, live_bar};
 pub use menu_select::MenuSelect;
 pub use panel_header::{HEADER_HEIGHT, PanelHeader, hidden_pane};
 pub use panes::{
