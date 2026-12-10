@@ -250,4 +250,3 @@ fn a_long_preset_name_stays_inside_its_row(cx: &mut TestAppContext) {
     })
     .unwrap();
 }
-
