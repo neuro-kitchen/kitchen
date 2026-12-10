@@ -17,7 +17,7 @@ features = ["kitchen-views/store", "kitchen-views/h264"]
 [[layers]]
 name = "data"
 # data/: types, ops, results, pipelines; tables; depends on nothing of ours
-crates = ["kitchen-contract", "kitchen-dataframe", "kitchen-time", "kitchen-scene", "kitchen-media"]
+crates = ["kitchen-contract", "kitchen-dataframe", "kitchen-time", "kitchen-scene"]
 
 [[layers]]
 name = "runtime"

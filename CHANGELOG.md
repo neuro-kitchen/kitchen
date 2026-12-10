@@ -13,10 +13,10 @@ All notable changes to kitchen are written here. The format follows
   cancelled when late), or as QUIC datagrams (sliced to the packet size, reassembled, incomplete
   frames dropped after the deadline); QUIC settings for a lab network; socket options (ECN L4S,
   busy polling, buffers) that report what the kernel refused; the clock offset between two
-  machines.
-- **`kitchen-media`** (data): video as data with no drawing, moved from `dspk-stream`: an MP4's
-  H.264 as access units for streaming, JPEG XS (feature `jpegxs`), and Vulkan Video support per
-  GPU (feature `vulkan`).
+  machines; video as data with no drawing: an MP4's H.264 as access units for streaming, JPEG XS,
+  Vulkan Video support per GPU. Each part is a feature (`quic`, `socket`, `mp4`, `jpegxs`,
+  `vulkan`, `full`); with none it builds for the browser.
+- `kitchen-views::live_ring`: the last seconds of a live signal for drawing (min/max blocks).
 
 ### Fixed
 

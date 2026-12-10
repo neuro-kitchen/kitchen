@@ -1,6 +1,6 @@
 [package]
 name = "kitchen-stream"
-description = "Live streams for the neuro-kitchen apps: frames of any stream (signal blocks, video access units) delivered reliably, with a per-frame deadline, or as QUIC datagrams; datagram framing and bounded reassembly; low-latency QUIC and socket settings; clock offsets between two machines"
+description = "Live streams for the neuro-kitchen apps: frames of any stream (signal blocks, video, events) delivered reliably, with a per-frame deadline, or as QUIC datagrams; datagram framing and reassembly; low-latency QUIC and socket settings; clock offsets; video as data (MP4 H.264 access units, JPEG XS, Vulkan Video support), each part a feature"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -11,21 +11,43 @@ publish.workspace = true
 readme = "README.md"
 
 # Moved from dsp-kitchen `dspk-stream` (feat/dspk-live, 2026-12-10: live/quic/datagram.rs, the
-# delivery modes of live/quic/{server,client}.rs, live/clock.rs, live/kernel_bypass.rs). The
+# delivery modes of live/quic/{server,client}.rs, live/clock.rs, live/kernel_bypass.rs,
+# device/{video_source, jpegxs, vulkan_video}.rs). Each part is a feature, so an app builds only
+# what it uses; the tests run with none, `quic`, and `full`. The
 # device protocol, its server and client, and the director stay dspk's and use this crate.
 
+[features]
+default = []
+# Frames over QUIC: the deadline and datagram deliveries, QUIC settings (native only)
+quic = ["dep:quinn", "dep:tokio", "dep:bytes"]
+# Low-latency socket options and what the machine's network offers (set on Linux)
+socket = ["dep:libc"]
+# An MP4's H.264 as access units for streaming
+mp4 = ["dep:mp4"]
+# JPEG XS (ISO/IEC 21122) in pure Rust
+jpegxs = ["dep:oxideav-jpegxs", "dep:anyhow"]
+# Vulkan Video: what each GPU can encode and decode (native only)
+vulkan = ["dep:ash", "dep:anyhow"]
+# Everything (tests, the device program)
+full = ["quic", "socket", "mp4", "jpegxs", "vulkan"]
+
+# Always: Frame, Delivery, datagram framing and reassembly, the clock offset (builds for the
+# browser too)
 [dependencies]
 thiserror.workspace = true
+mp4 = { workspace = true, optional = true }
+anyhow = { workspace = true, optional = true }
+oxideav-jpegxs = { workspace = true, optional = true }
 
-# QUIC: not in a browser (a page receives over WebTransport, kitchen-web)
+# Not in a browser (a page receives over WebTransport, kitchen-web)
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
-quinn.workspace = true
-tokio = { workspace = true, features = ["time"] }
-bytes.workspace = true
+quinn = { workspace = true, optional = true }
+tokio = { workspace = true, features = ["time"], optional = true }
+bytes = { workspace = true, optional = true }
+ash = { workspace = true, optional = true }
 
-# Socket options (ECN, busy polling, buffer sizes)
 [target.'cfg(target_os = "linux")'.dependencies]
-libc = "0.2"
+libc = { version = "0.2", optional = true }
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time"] }

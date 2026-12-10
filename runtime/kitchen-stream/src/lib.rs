@@ -7,19 +7,31 @@
 //!   sample). The app writes it with its own protocol.
 //! - [`Delivery::Deadline`]: every frame on a QUIC stream of its own, dropped before sending or
 //!   cancelled (`RESET_STREAM`) once older than its deadline, so a view never drifts behind live
-//!   and a late frame never holds up the next ([`quic::send_with_deadline`]).
+//!   and a late frame never holds up the next (`quic::send_with_deadline`, feature `quic`).
 //! - [`Delivery::Datagram`]: QUIC datagrams (RFC 9221), each at most one packet
 //!   ([`datagram`]): no retransmission, no head-of-line blocking; a frame with a lost slice is
 //!   dropped after its deadline ([`datagram::Reassembler`]).
 //!
-//! Also: [`quic::transport_config`] (QUIC settings for a lab network), [`socket`] (low-latency
-//! socket options, reporting what the kernel refused), and [`clock`] (the offset between two
-//! machines' clocks, NTP's four timestamps).
+//! Also: [`clock`] (the offset between two machines' clocks, NTP's four timestamps) and [`media`]
+//! (video as data: MP4 H.264 access units, JPEG XS, Vulkan Video support).
+//!
+//! | Feature | Adds |
+//! |---|---|
+//! | *(none)* | [`Frame`], [`Delivery`], [`datagram`], [`clock`]; builds for the browser |
+//! | `quic` | `quic`: the deadline and datagram deliveries over quinn, QUIC settings (native) |
+//! | `socket` | `socket`: low-latency socket options, reporting what the kernel refused |
+//! | `mp4` | `media::mp4_source`: an MP4's H.264 as access units |
+//! | `jpegxs` | `media::jpegxs` |
+//! | `vulkan` | `media::vulkan_video`: what each GPU encodes and decodes (native) |
+//! | `full` | all of them |
 
 pub mod clock;
 pub mod datagram;
-#[cfg(not(target_family = "wasm"))]
+#[cfg(any(feature = "mp4", feature = "jpegxs", feature = "vulkan"))]
+pub mod media;
+#[cfg(all(feature = "quic", not(target_family = "wasm")))]
 pub mod quic;
+#[cfg(feature = "socket")]
 pub mod socket;
 
 pub use clock::{ClockEstimate, ClockSample};

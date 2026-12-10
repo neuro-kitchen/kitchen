@@ -12,9 +12,9 @@ of events); what a frame holds is the app's, this crate moves it.
 
 Also:
 
-- `quic::transport_config()`: QUIC settings for a lab network (datagrams on, segmentation
+- `quic::transport_config()` (feature `quic`): QUIC settings for a lab network (datagrams on, segmentation
   offload, a 1 ms first round-trip estimate, many streams in flight).
-- `socket::tune()`: ECN `ECT(1)` (L4S), `SO_BUSY_POLL`, buffer sizes on the UDP socket of a QUIC
+- `socket::tune()` (feature `socket`): ECN `ECT(1)` (L4S), `SO_BUSY_POLL`, buffer sizes on the UDP socket of a QUIC
   endpoint; returns each option the kernel refused.
 - `clock`: the offset between two machines' clocks from four timestamps (as NTP), the best of
   the recent exchanges.
@@ -23,3 +23,22 @@ The connection is the app's (TLS and pairing: `kitchen-network`).
 
 Moved from dsp-kitchen `dspk-stream` (2026-12-10). dsp-kitchen's device protocol keeps its
 messages, server, client and director, and sends its frames through this crate.
+
+Video as data, with no drawing (`media`): an MP4's H.264 as access units for streaming (Annex-B,
+parameter sets before every keyframe), JPEG XS (pure Rust and scalar for now: 82 ms to encode a
+400×450 frame on the reference laptop, so archive and tests, not live), and which GPUs encode and
+decode through Vulkan Video. Drawing and decoding video to show it stays in `kitchen-views`.
+
+## Features
+
+| Feature | Adds |
+|---|---|
+| *(none)* | `Frame`, `Delivery`, datagram framing and reassembly, clock offset; builds for the browser |
+| `quic` | the deadline and datagram deliveries over quinn, QUIC settings (native) |
+| `socket` | low-latency socket options, reporting what the kernel refused |
+| `mp4` | an MP4's H.264 as access units |
+| `jpegxs` | JPEG XS |
+| `vulkan` | what each GPU encodes and decodes through Vulkan Video (native) |
+| `full` | all of them |
+
+Tests run with none, `quic`, and `full`, so no part leans on another without saying so.

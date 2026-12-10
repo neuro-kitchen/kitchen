@@ -3,6 +3,8 @@
 //! joins late decodes from the next keyframe. Frames carry their MP4 timestamps, for pacing.
 //! A device replays a video this way; MPEG-4 Part 2 tracks are passed through as stored.
 //!
+//! Feature `mp4`.
+//!
 //! Moved from dsp-kitchen `dspk-stream` (device/video_source.rs).
 
 use std::collections::HashSet;
@@ -10,7 +12,7 @@ use std::fs::File;
 use std::io::BufReader;
 use std::path::{Path, PathBuf};
 
-use crate::{Error, Result};
+use super::{Error, Result};
 use mp4::{MediaType, Mp4Reader, TrackType};
 
 /// Metadata of a demuxed H.264 video stream.
