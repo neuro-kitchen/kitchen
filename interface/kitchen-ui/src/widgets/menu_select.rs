@@ -54,7 +54,9 @@ impl RenderOnce for MenuSelect {
             .gap_1()
             .child(div().flex_1().min_w_0().truncate().text_left().child(current))
             .child(Icon::new(IconName::ChevronDown).xsmall());
-        Button::new(id).outline().small().min_w_0().w_full().child(face).cursor_pointer().dropdown_menu(
+        // The button sizes to its content and does not shrink: a box of the place's width holds it,
+        // so a long option is cut to "…" instead of widening the row (over its label)
+        let button = Button::new(id).outline().small().min_w_0().w_full().child(face).cursor_pointer().dropdown_menu(
             move |menu, _, _| {
                 let mut menu = menu.scrollable(true).max_h(px(MENU_MAX_H));
                 for (i, label) in options.iter().enumerate() {
@@ -67,6 +69,7 @@ impl RenderOnce for MenuSelect {
                 }
                 menu
             },
-        )
+        );
+        div().w_full().min_w_0().overflow_hidden().child(button)
     }
 }

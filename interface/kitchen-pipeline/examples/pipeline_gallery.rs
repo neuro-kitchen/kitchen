@@ -192,7 +192,7 @@ impl PipelineHost for DspkLike {
                 ("high".to_string(), ParamValue::Number(high)),
             ]),
         };
-        vec![p("Spikes", 300.0, 6000.0), p("LFP", 1.0, 300.0)]
+        vec![p("Spikes", 300.0, 6000.0), p("LFP", 1.0, 300.0), p("band-pass 250–7500 Hz (Butterworth 3), the long name", 250.0, 7500.0)]
     }
 
     fn param_editor(
