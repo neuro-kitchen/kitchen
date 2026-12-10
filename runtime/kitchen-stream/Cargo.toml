@@ -1,0 +1,31 @@
+[package]
+name = "kitchen-stream"
+description = "Live streams for the neuro-kitchen apps: frames of any stream (signal blocks, video access units) delivered reliably, with a per-frame deadline, or as QUIC datagrams; datagram framing and bounded reassembly; low-latency QUIC and socket settings; clock offsets between two machines"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository = "https://github.com/neuro-kitchen/kitchen"
+publish.workspace = true
+readme = "README.md"
+
+# Moved from dsp-kitchen `dspk-stream` (feat/dspk-live, 2026-12-10: live/quic/datagram.rs, the
+# delivery modes of live/quic/{server,client}.rs, live/clock.rs, live/kernel_bypass.rs). The
+# device protocol, its server and client, and the director stay dspk's and use this crate.
+
+[dependencies]
+thiserror.workspace = true
+
+# QUIC: not in a browser (a page receives over WebTransport, kitchen-web)
+[target.'cfg(not(target_family = "wasm"))'.dependencies]
+quinn.workspace = true
+tokio = { workspace = true, features = ["time"] }
+bytes.workspace = true
+
+# Socket options (ECN, busy polling, buffer sizes)
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time"] }

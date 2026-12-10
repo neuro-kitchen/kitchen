@@ -32,6 +32,7 @@ crates = [
     "kitchen-server",
     "kitchen-web",
     "kitchen-network",
+    "kitchen-stream",
     "kitchen-threads",
     "kitchen-downloads",
     "kitchen-tools",

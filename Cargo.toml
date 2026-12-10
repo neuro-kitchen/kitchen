@@ -36,6 +36,8 @@ members = [
     "runtime/kitchen-web",
     # The network layer: a server's certificate authority, pairing with a short code, TLS for QUIC
     "runtime/kitchen-network",
+    # Live streams: frames delivered reliably, with a deadline, or as QUIC datagrams; clock offsets
+    "runtime/kitchen-stream",
     # The threads data work is split over: rayon, or web workers in a page built with threads
     "runtime/kitchen-threads",
     # Verified downloads and the model cache: all network access of the apps' models
@@ -159,6 +161,7 @@ spake2 = "0.4.0"
 hmac = "0.13.0"
 getrandom = "0.4.4"
 kitchen-network = { path = "runtime/kitchen-network", version = "0.0.17" }
+kitchen-stream = { path = "runtime/kitchen-stream", version = "0.0.17" }
 kitchen-threads = { path = "runtime/kitchen-threads", version = "0.0.17" }
 # The browser side (kitchen-web), as lucem and dsp-kitchen use them
 wasm-bindgen = "0.2.130"
