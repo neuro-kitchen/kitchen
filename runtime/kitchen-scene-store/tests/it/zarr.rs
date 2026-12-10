@@ -85,3 +85,30 @@ fn an_nwb_series_reads_in_microvolts() {
         assert!((o - w).abs() < 1e-4, "{out:?} vs {want:?}");
     }
 }
+
+/// The real NWB fixture zoomed in past the pyramid: the same chunk read on every redraw is
+/// decoded once (skipped where `datasets/videos` is not).
+#[test]
+fn a_zoomed_in_redraw_reads_decoded_chunks() {
+    let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../datasets/videos/ZFM-02370_mini.imec0.ap.short.nwb.zarr");
+    if !dir.is_dir() {
+        eprintln!("skipped: no datasets/videos NWB Zarr");
+        return;
+    }
+    let z = ZarrSignal::open(&dir, Some("/acquisition/raw/data")).unwrap();
+    let channels: Vec<usize> = (0..385).collect();
+    let mut out = vec![0f32; 385 * 3000];
+    // 0.1 s at 20 s: inside one 1 s chunk
+    let window = |k: u64| 600_000 + k * 30..603_000 + k * 30;
+    let t = std::time::Instant::now();
+    z.read(&channels, window(0), &mut out).unwrap();
+    let cold = t.elapsed();
+    let t = std::time::Instant::now();
+    for k in 1..=60 {
+        z.read(&channels, window(k), &mut out).unwrap();
+    }
+    let warm = t.elapsed() / 60;
+    eprintln!("zoomed in, 385 channels × 0.1 s: first {cold:?}, each redraw after {warm:?}");
+    assert!(warm * 5 < cold, "redraws read decoded chunks: {warm:?} vs {cold:?}");
+}

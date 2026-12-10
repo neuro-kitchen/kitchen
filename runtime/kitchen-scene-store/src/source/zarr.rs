@@ -9,13 +9,18 @@
 //! An NWB series' `data` (hdmf-zarr: `/acquisition/<name>/data`) reads too: its axes are named in
 //! `_ARRAY_DIMENSIONS` (`num_times` first), its rate is the sibling `starting_time`'s `rate`, and
 //! `conversion` / `offset` scale it to `unit`; volts are shown in µV.
+//!
+//! Decoded chunks are kept ([`CHUNK_CACHE_BYTES`], least recently used out first): a view zoomed
+//! in past the pyramid reads the same chunk on every redraw (each clock tick while playing), and
+//! a compressed chunk (NWB's gzip, a second of 385 channels: 23 MB) is decoded once, not each time.
 
 use std::ops::Range;
 use std::path::Path;
 use std::sync::Arc;
 
 use serde_json::Value;
-use zarrs::array::Array;
+use zarrs::array::chunk_cache::{ChunkCache as _, ChunkCacheDecodedLruSizeLimit};
+use zarrs::array::{Array, CodecOptions};
 use zarrs::group::Group;
 use zarrs::storage::ReadableStorageTraits;
 
@@ -23,7 +28,10 @@ use super::raw::Dtype;
 use super::{DenseShape, DenseSource, MemoryOrder, check_read};
 use crate::error::{StoreError, StoreResult};
 
-type Store = Arc<dyn ReadableStorageTraits + Send + Sync>;
+type Store = Arc<dyn ReadableStorageTraits>;
+
+/// Decoded chunks kept per array (bytes).
+pub const CHUNK_CACHE_BYTES: u64 = 384 << 20;
 
 /// The rate of the NWB series whose `data` is at `path`: its sibling `starting_time`'s `rate`.
 fn nwb_series(store: &Store, path: &str) -> Option<f64> {
@@ -46,7 +54,8 @@ fn err(what: &str, e: impl std::fmt::Display) -> StoreError {
 /// A 2D Zarr array of samples.
 pub struct ZarrSignal {
     shape: DenseShape,
-    array: Array<dyn ReadableStorageTraits + Send + Sync>,
+    /// The array, read through its decoded chunks' cache.
+    chunks: ChunkCacheDecodedLruSizeLimit,
     order: MemoryOrder,
     dtype: Dtype,
     gain: f32,
@@ -117,7 +126,8 @@ impl ZarrSignal {
             (None, None, None) => (1.0, 0.0, unit),
         };
         let shape = DenseShape { channels, samples, rate, dtype: dtype.name().into(), unit };
-        Ok(Self { shape, array, order, dtype, gain: gain as f32, offset: offset as f32 })
+        let chunks = ChunkCacheDecodedLruSizeLimit::new(Arc::new(array), CHUNK_CACHE_BYTES);
+        Ok(Self { shape, chunks, order, dtype, gain: gain as f32, offset: offset as f32 })
     }
 
     /// Values of channels `ch` × `samples` in the array's order, scaled.
@@ -127,10 +137,11 @@ impl ZarrSignal {
             MemoryOrder::TimeMajor => [samples, ch],
         };
         let read = |e: zarrs::array::ArrayError| err("read", e);
+        let options = CodecOptions::default();
         macro_rules! get {
             ($t:ty) => {
-                self.array
-                    .retrieve_array_subset::<Vec<$t>>(&subset)
+                self.chunks
+                    .retrieve_array_subset::<Vec<$t>>(&subset, &options)
                     .map_err(read)?
                     .into_iter()
                     .map(|v| v as f32)
@@ -138,7 +149,7 @@ impl ZarrSignal {
             };
         }
         let mut values: Vec<f32> = match self.dtype {
-            Dtype::F32 => self.array.retrieve_array_subset::<Vec<f32>>(&subset).map_err(read)?,
+            Dtype::F32 => self.chunks.retrieve_array_subset::<Vec<f32>>(&subset, &options).map_err(read)?,
             Dtype::I8 => get!(i8),
             Dtype::U8 => get!(u8),
             Dtype::I16 => get!(i16),
@@ -146,8 +157,8 @@ impl ZarrSignal {
             Dtype::I32 => get!(i32),
             Dtype::F64 => get!(f64),
             Dtype::F16 => self
-                .array
-                .retrieve_array_subset::<Vec<half::f16>>(&subset)
+                .chunks
+                .retrieve_array_subset::<Vec<half::f16>>(&subset, &options)
                 .map_err(read)?
                 .into_iter()
                 .map(f32::from)
