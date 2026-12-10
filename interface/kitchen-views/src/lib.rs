@@ -31,6 +31,8 @@ pub mod plot_view;
 pub mod selection;
 pub mod tab_menu;
 pub mod time_panel;
+/// The last seconds of a live signal for drawing (min/max blocks).
+pub mod live_ring;
 pub mod video;
 pub mod video_view;
 
