@@ -8,6 +8,29 @@ All notable changes to kitchen are written here. The format follows
 
 ## [0.0.17] - 2026-12-10
 
+### Added
+
+- **Video at the exact frame, answering in under a millisecond** (`kitchen-views` video):
+  - A packet index on open (`VideoIndex`: every frame's own timestamp, keyframe and byte
+    position; cached in the app's cache folder): frames are numbered by their times, never the
+    nominal rate, and a jump decodes from the keyframe before it. Tested: a frame reached by a
+    jump is byte-identical to the frame reached in order.
+  - The view shows the best picture it has at once and better ones as they come: a thumbnail
+    (`video::thumbs`, every frame small in memory), the proxy's frame (`video::proxy`, feature
+    `h264`: the video re-encoded once as H.264 with every frame a keyframe, beside the project;
+    0.93 ms a jump on the 119 fps fixture), then the original's exact frame once the cursor
+    rests. The status line says `preview` or `proxy` when it is not the original's frame
+    (`VideoView::use_proxy`, `VideoView::shown_quality`, `Quality`).
+  - Each decoder runs on a thread of its own, so video never waits behind other background
+    work; frames are decoded ahead on both sides of the cursor, and ahead while playing.
+- **Trace lanes over kitchen-scene-store** (`kitchen-views` feature `store`, `StoreTraces`), and
+  the `tandem` example: a project folder's NWB Zarr recording and video on one clock.
+- **NWB Zarr series read in their units** (`kitchen-scene-store` `ZarrSignal`): an
+  ElectricalSeries' rate from `starting_time`, its axes from `_ARRAY_DIMENSIONS`, volts shown in
+  µV; `Store::series_shape`.
+- **Key chips show while Ctrl (⌘) is held** (`kitchen-ui` `key_hint`, `ShowKeys`; the shell frame
+  shows each workspace's key over its button while Ctrl is down).
+
 ### Changed
 
 - **One project file per app, with its results** (`kitchen-services::project`): `project.<app>.json`
@@ -17,6 +40,10 @@ All notable changes to kitchen are written here. The format follows
   keeps results elsewhere. The app's own keys share the file and are kept (`ProjectFile::app`).
 
 ### Fixed
+
+- **Video through ffmpeg 9 opens again**: `-vsync` was removed there; `-fps_mode passthrough`.
+- **Zoomed in past the pyramid, a redraw no longer decodes its chunk again** (`ZarrSignal` keeps
+  decoded chunks): 130 ms → 2.9 ms a redraw on a gzip NWB recording, 385 channels.
 
 - **A long option in a dropdown ends in "…" inside its row** (`kitchen-ui` `MenuSelect`): a long
   preset name in the Pipeline Inspector widened its row and spilled over the label.
