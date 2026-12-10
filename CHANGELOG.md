@@ -6,6 +6,15 @@ All notable changes to kitchen are written here. The format follows
 
 ## [Unreleased]
 
+## [0.0.17] - 2026-12-10
+
+### Fixed
+
+- **A long option in a dropdown ends in "…" inside its row** (`kitchen-ui` `MenuSelect`): a long
+  preset name in the Pipeline Inspector widened its row and spilled over the label.
+- **The release can publish every crate again:** `kitchen-ui`'s `kitchen-table` dev-dependency is
+  path-only (the dev-dependency cycle stopped `cargo publish --workspace` for 0.0.16).
+
 ## [0.0.16] - 2026-12-09
 
 ### Added
