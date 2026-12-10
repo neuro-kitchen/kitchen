@@ -34,6 +34,11 @@ resumable); zoomed in, from the samples.
 ## Reading fast
 
 The store reads only the standard's fast paths: raw `.bin` with a JSON sidecar (mmapped, any
-dtype, values scaled into the unit) and plain Zarr. Other formats are an app's: it implements
+dtype, values scaled into the unit) and Zarr. An NWB file's series in Zarr (format `nwb-zarr`,
+array `/acquisition/<name>/data`) reads too: its rate from `starting_time`, its axes from
+`_ARRAY_DIMENSIONS`, its values scaled by `conversion` and `offset`, volts shown in µV.
+Decoded Zarr chunks are kept (least recently used out first), so a view zoomed in past the
+pyramid does not decode the same chunk on every redraw. `Store::series_shape` gives a series'
+channels, samples, rate, unit and span before anything is drawn. Other formats are an app's: it implements
 `DenseSource` (`shape`, `read`, `read_native`) and hands it over with `Store::give_source`.
 Readers keep the stored dtype; raw data is never written.
