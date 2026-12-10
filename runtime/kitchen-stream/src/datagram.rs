@@ -120,9 +120,22 @@ impl Header {
 /// `frame` whole, as one header and its data (a frame on a stream of its own).
 pub fn encode(frame: &Frame) -> Vec<u8> {
     let mut out = Vec::with_capacity(HEADER_BYTES + frame.data.len());
-    Header::of(frame, 0, 1).encode(&mut out);
-    out.extend_from_slice(&frame.data);
+    encode_into(frame, &mut out);
     out
+}
+
+/// The header [`encode`] puts before a whole frame's data.
+pub fn whole_header(frame: &Frame) -> [u8; HEADER_BYTES] {
+    let mut out = Vec::with_capacity(HEADER_BYTES);
+    Header::of(frame, 0, 1).encode(&mut out);
+    out.try_into().expect("a header is HEADER_BYTES")
+}
+
+/// [`encode`] into `out` (cleared first), reusing its memory.
+pub fn encode_into(frame: &Frame, out: &mut Vec<u8>) {
+    out.clear();
+    Header::of(frame, 0, 1).encode(out);
+    out.extend_from_slice(&frame.data);
 }
 
 /// A frame written by [`encode`]; `None` when it is not one (short, or a slice of a larger one).
@@ -192,12 +205,84 @@ pub fn slices(frame: &Frame, max_datagram: usize) -> Result<Vec<Vec<u8>>, TooLar
     Ok(out)
 }
 
+/// A frame being put back together: one buffer for its data, each slice copied straight to its
+/// place (every slice but the last has the same length, the sender's `per`; known from the
+/// first such slice to arrive, the last one held until then).
 struct Partial {
     header: Header,
-    slices: Vec<Option<Vec<u8>>>,
+    data: Vec<u8>,
+    /// The slices' length (every one but the last), once a slice other than the last arrived.
+    per: Option<usize>,
+    /// The last slice, while `per` is not known yet.
+    last: Option<Vec<u8>>,
+    /// The last slice's length, once placed.
+    last_len: Option<usize>,
+    have: Vec<bool>,
     received: usize,
-    bytes: usize,
     started: Instant,
+}
+
+impl Partial {
+    fn new(header: Header, started: Instant) -> Self {
+        Self {
+            header,
+            data: Vec::new(),
+            per: None,
+            last: None,
+            last_len: None,
+            have: vec![false; header.slices as usize],
+            received: 0,
+            started,
+        }
+    }
+
+    /// Places slice `i`; `Err` when it cannot be part of this frame (a length that disagrees) or
+    /// the frame grows past `max` bytes.
+    fn place(&mut self, i: usize, slice: &[u8], max: usize) -> Result<(), ()> {
+        let n = self.have.len();
+        let is_last = i + 1 == n;
+        if !is_last {
+            match self.per {
+                Some(per) if per != slice.len() => return Err(()),
+                Some(_) => {}
+                None => {
+                    let per = slice.len();
+                    // The frame is at least every full slice and one byte of the last
+                    if per == 0 || per * (n - 1) >= max {
+                        return Err(());
+                    }
+                    self.per = Some(per);
+                    self.data.reserve_exact(per * n);
+                    self.data.resize(per * (n - 1), 0);
+                    if let Some(last) = self.last.take() {
+                        self.put_last(&last, max)?;
+                    }
+                }
+            }
+            let at = i * self.per.expect("set above");
+            self.data[at..at + slice.len()].copy_from_slice(slice);
+        } else if self.per.is_some() {
+            self.put_last(slice, max)?;
+        } else {
+            if slice.len() > max {
+                return Err(());
+            }
+            self.last = Some(slice.to_vec());
+        }
+        self.have[i] = true;
+        self.received += 1;
+        Ok(())
+    }
+
+    fn put_last(&mut self, slice: &[u8], max: usize) -> Result<(), ()> {
+        let per = self.per.expect("known");
+        if slice.len() > per || per * (self.have.len() - 1) + slice.len() > max {
+            return Err(());
+        }
+        self.data.extend_from_slice(slice);
+        self.last_len = Some(slice.len());
+        Ok(())
+    }
 }
 
 /// Puts sliced frames back together, for every stream of a connection. A frame still incomplete
@@ -252,13 +337,7 @@ impl Reassembler {
             self.in_flight.remove(&oldest);
             self.expired += 1;
         }
-        let partial = self.in_flight.entry(key).or_insert_with(|| Partial {
-            header,
-            slices: vec![None; header.slices as usize],
-            received: 0,
-            bytes: 0,
-            started: now,
-        });
+        let partial = self.in_flight.entry(key).or_insert_with(|| Partial::new(header, now));
         // A slice that disagrees with the frame's first one (another slice count or fields) is
         // not part of it
         let mut same = header;
@@ -267,22 +346,16 @@ impl Reassembler {
             return None;
         }
         let i = header.slice as usize;
-        if partial.slices[i].is_none() {
-            partial.bytes += data.len();
-            if partial.bytes > self.max_frame_bytes {
-                self.in_flight.remove(&key);
-                self.expired += 1;
-                return None;
-            }
-            partial.slices[i] = Some(data.to_vec());
-            partial.received += 1;
+        if !partial.have[i] && partial.place(i, data, self.max_frame_bytes).is_err() {
+            self.in_flight.remove(&key);
+            self.expired += 1;
+            return None;
         }
-        if partial.received < partial.slices.len() {
+        if partial.received < partial.have.len() {
             return None;
         }
         let done = self.in_flight.remove(&key)?;
-        let data = done.slices.into_iter().flatten().flatten().collect();
-        Some(done.header.frame(data))
+        Some(done.header.frame(done.data))
     }
 }
 
@@ -431,6 +504,57 @@ mod tests {
         // Its second slice arrives after the deadline: the first was dropped, the frame never completes
         assert!(r.push_at(&sent[1], t0 + Duration::from_millis(20)).is_none());
         assert_eq!(r.expired, 1);
+    }
+
+    /// The reassembly this replaced (2026-12-10): a buffer per slice, joined byte by byte.
+    fn reassembled_before(datagrams: &[Vec<u8>]) -> Option<Frame> {
+        let mut slices: Vec<Option<Vec<u8>>> = Vec::new();
+        let mut header = None;
+        for d in datagrams {
+            let (h, data) = Header::decode(d)?;
+            if slices.is_empty() {
+                slices = vec![None; h.slices as usize];
+                header = Some(h);
+            }
+            slices[h.slice as usize] = Some(data.to_vec());
+        }
+        let data = slices.into_iter().flatten().flatten().collect();
+        Some(header?.frame(data))
+    }
+
+    /// What reassembly costs, before and now, on a Neuropixels block (385 channels × 30 samples of
+    /// int16, 23 100 B: 20 datagrams of 1 200 B) and a 1 MB video access unit; printed. The same
+    /// frames come out of both.
+    #[test]
+    fn what_reassembly_costs_before_and_now() {
+        for (what, bytes) in [("385 ch × 30 samples int16", 385 * 30 * 2), ("1 MB video frame", 1 << 20)] {
+            let frames: Vec<Frame> = (0..200).map(|n| frame(1, n, bytes)).collect();
+            let sent: Vec<Vec<Vec<u8>>> = frames.iter().map(|f| parts(f, 1200)).collect();
+            let rounds = if bytes > 100_000 { 5 } else { 50 };
+            let t = Instant::now();
+            for _ in 0..rounds {
+                for (f, d) in frames.iter().zip(&sent) {
+                    assert_eq!(reassembled_before(d).as_ref(), Some(f));
+                }
+            }
+            let before = t.elapsed().as_secs_f64() / (rounds * frames.len()) as f64;
+            let mut r = Reassembler::new(1000, usize::MAX);
+            let t = Instant::now();
+            for _ in 0..rounds {
+                for (f, d) in frames.iter().zip(&sent) {
+                    let got = d.iter().filter_map(|x| r.push(x)).next();
+                    assert_eq!(got.as_ref(), Some(f));
+                }
+            }
+            let now = t.elapsed().as_secs_f64() / (rounds * frames.len()) as f64;
+            println!(
+                "reassembly, {what} ({} datagrams): before {:.1} µs, now {:.1} µs a frame ({:.1}× faster)",
+                sent[0].len(),
+                before * 1e6,
+                now * 1e6,
+                before / now
+            );
+        }
     }
 
     #[test]
