@@ -7,6 +7,8 @@ license = "MIT OR Apache-2.0"
 
 [build]
 profile = "validate"
+# kitchen-views' StoreTraces and its tandem example (a recording and its video on one clock)
+features = ["kitchen-views/store"]
 
 # Compute and the shared math, below every layer here, are their own repositories
 # (neuro-kitchen/kitchen-compute, kitchen-math; decision 0018), from crates.io.

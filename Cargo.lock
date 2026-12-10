@@ -6072,8 +6072,11 @@ version = "0.0.17"
 dependencies = [
  "gpui-kit",
  "image",
+ "kitchen-contract",
  "kitchen-plot",
  "kitchen-scene",
+ "kitchen-scene-store",
+ "kitchen-services",
  "kitchen-time",
  "kitchen-ui",
  "mp4",

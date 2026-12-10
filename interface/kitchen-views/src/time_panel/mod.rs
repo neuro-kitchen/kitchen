@@ -33,6 +33,8 @@ pub use events::{EventTrack, Interval};
 pub use lane::Lane;
 pub use raster::{RasterLane, RasterRow};
 pub use spectrogram::{SpectrogramLane, SpectrogramSource, Spectrum};
+#[cfg(feature = "store")]
+pub use trace::StoreTraces;
 pub use trace::{MemoryTraces, TraceLane, TraceMode, TraceSource};
 
 /// What the panel tells the app.

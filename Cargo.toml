@@ -121,6 +121,7 @@ kitchen-shell = { path = "interface/kitchen-shell", version = "0.0.17" }
 kitchen-contract = { path = "data/kitchen-contract", version = "0.0.17" }
 kitchen-time = { path = "data/kitchen-time", version = "0.0.17" }
 kitchen-scene = { path = "data/kitchen-scene", version = "0.0.17" }
+kitchen-scene-store = { path = "runtime/kitchen-scene-store", version = "0.0.17" }
 kitchen-dataframe = { path = "data/kitchen-dataframe", version = "0.0.17" }
 kitchen-table = { path = "interface/kitchen-table", version = "0.0.17" }
 # Tables (kitchen-table): Arrow arrays and their compute kernels, Parquet. Default features off:

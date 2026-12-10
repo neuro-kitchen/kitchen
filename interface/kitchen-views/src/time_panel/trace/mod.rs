@@ -6,6 +6,8 @@ pub mod draw;
 pub mod heatmap;
 pub mod memory;
 pub mod scale;
+#[cfg(feature = "store")]
+pub mod store;
 
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
@@ -15,6 +17,8 @@ use kitchen_time::TimeRange;
 
 pub use draw::draw;
 pub use memory::MemoryTraces;
+#[cfg(feature = "store")]
+pub use store::StoreTraces;
 
 /// A signal a trace lane reads: kitchen-scene-store's series, an app's own reader, memory.
 pub trait TraceSource: Send + Sync {
