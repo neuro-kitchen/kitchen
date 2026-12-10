@@ -22,7 +22,7 @@ use std::process::Command;
 /// Where a Python environment comes from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PythonSource {
-    /// The one attached to the project (`project.json`; [`crate::python_env`]).
+    /// The one attached to the project (`project.<app>.json`; [`crate::python_env`]).
     Attached,
     /// The project's own (`.venv`).
     Project,

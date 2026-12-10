@@ -8,6 +8,14 @@ All notable changes to kitchen are written here. The format follows
 
 ## [0.0.17] - 2026-12-10
 
+### Changed
+
+- **One project file per app, with its results** (`kitchen-services::project`): `project.<app>.json`
+  (`project.dspk.json`, …) beside the data replaces `project.json`. It lists what the work made
+  (`ResultFile`: path, kind, the data it came from, made by, when; `record_result`,
+  `forget_result`, `results_of`), paths relative to the project, and `results_dir` when the user
+  keeps results elsewhere. The app's own keys share the file and are kept (`ProjectFile::app`).
+
 ### Fixed
 
 - **A long option in a dropdown ends in "…" inside its row** (`kitchen-ui` `MenuSelect`): a long

@@ -221,7 +221,7 @@ fn environment(state: &Rc<RefCell<State>>, tools: &PythonTools) -> AnyElement {
         }))
         .child(choose)
         .children(tools.python_env.is_some().then_some(clear));
-    // The open project's: kept in its project.json
+    // The open project's: kept in its project.<app>.json
     let this = match project {
         None => muted("Open a project to attach an environment to it.".into()).into_any_element(),
         Some(folder) => {
