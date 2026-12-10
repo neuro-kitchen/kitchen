@@ -183,9 +183,10 @@ pub fn probe_vulkan_video() -> Result<Vec<VulkanVideoAdapterInfo>> {
     Ok(adapters)
 }
 
-/// Creates a real logical `ash::Device` with hardware `VIDEO_ENCODE_KHR` + `VK_KHR_video_encode_h264`
-/// + `VK_EXT_external_memory_dma_buf` + `VK_KHR_video_encode_intra_refresh` (when supported),
-/// allocates a real `VkVideoSessionKHR`, and reports its exact VRAM DPB/session memory footprint.
+/// Creates a logical `ash::Device` with a video encode queue and the extensions
+/// `VK_KHR_video_encode_h264`, `VK_EXT_external_memory_dma_buf` and (when supported)
+/// `VK_KHR_video_encode_intra_refresh`, creates a `VkVideoSessionKHR`, and reports the memory the
+/// driver asks for it. It encodes nothing.
 pub fn verify_vulkan_encode_session(
     adapter_index: usize,
     width: u32,

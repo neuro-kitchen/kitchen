@@ -224,23 +224,5 @@ mod tests {
         let out = avcc_to_annex_b(&avcc, 4, &params);
         assert_eq!(out, vec![0, 0, 0, 1, 0x67, 0x42, 0, 0, 0, 1, 0x65, 0xAA, 0xBB]);
     }
-
-    #[test]
-    fn opens_dataset_mp4_if_present() {
-        // The fixture beside the repositories (`neuro-kitchen/datasets/`), as kitchen-views' tests
-        let p = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../datasets/videos/media.0-45s.mp4");
-        if !p.exists() {
-            eprintln!("skipped: no datasets/videos/media.0-45s.mp4");
-            return;
-        }
-        let mut src = Mp4AnnexBSource::open("cam0", &p, false).unwrap();
-        let meta = src.meta().clone();
-        assert!(meta.width > 0 && meta.height > 0);
-        assert!(meta.frame_count > 100);
-        assert!(meta.fps > 30.0);
-        let f0 = src.next_frame().unwrap().unwrap();
-        assert_eq!(f0.index, 0);
-        assert!(f0.keyframe);
-        assert!(!f0.bytes.is_empty());
-    }
+    // The real fixture, against ffmpeg: tests/media.rs
 }

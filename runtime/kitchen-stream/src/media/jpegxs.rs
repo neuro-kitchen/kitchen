@@ -1,8 +1,10 @@
 //! JPEG XS (ISO/IEC 21122): a line-based wavelet codec where every frame stands alone (no
 //! group of pictures), so a lost frame costs only itself. Through `oxideav-jpegxs` (pure Rust,
-//! scalar: measured 82 ms encode / 64 ms decode for a 400×450 frame on the reference laptop,
-//! 2026-12-10, so for archive and tests, not yet for live cameras; a SIMD or hardware codec
-//! would be needed for that).
+//! scalar). Measured 2026-12-10 on the reference laptop (`validate` profile, mean of 3, a synthetic
+//! 400×450 RGB frame, quantization 2; two runs): 42 ms to encode, 24–27 ms to decode, 2.15:1,
+//! 42.6 dB PSNR.
+//! A 119 fps camera leaves 8.4 ms a frame, so this is for archive and tests, not yet for live
+//! cameras; that needs a SIMD or hardware codec.
 //!
 //! Feature `jpegxs`. Moved from dsp-kitchen `dspk-stream` (device/jpegxs.rs).
 
@@ -153,6 +155,7 @@ mod tests {
     fn jpegxs_roundtrip_camera_frame() {
         let codec = JpegXsCodec::new(JpegXsProfile { width: 400, height: 450, quantization: 2 });
         let report = codec.benchmark(3).unwrap();
+        eprintln!("JPEG XS {report:?}");
         assert!(report.compression_ratio > 1.5, "expected compression >1.5x, got {:.2}x", report.compression_ratio);
         assert!(report.psnr_db > 30.0, "expected PSNR >30 dB, got {:.2} dB", report.psnr_db);
     }
