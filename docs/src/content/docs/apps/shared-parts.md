@@ -91,9 +91,35 @@ Figures of every kind (for papers) are lienzo's.
 Scripts, the Console and Python steps run in the first of:
 
 1. the environment attached to the project (Settings › Python tools › **This project**; kept in
-   `project.json`, any folder: a venv shared by several projects, a conda env);
+   `project.<app>.json`, any folder: a venv shared by several projects, a conda env);
 2. the project's own `.venv`;
 3. the one activated in the shell the app started from (`$VIRTUAL_ENV`);
 4. the one chosen for **Every project** in the same section.
 
 The app says which project is open with `kitchen_shell::python_env::set_project(Some(folder))`.
+
+## The project folder: `kitchen_services::project`
+
+A project is the folder its data is in. `ProjectLayout::of_data(recording, "dspk")` names its
+places; the app never builds these paths itself:
+
+| Place | What |
+|---|---|
+| `project.<app>.json` (`project.dspk.json`, `project.lucem.json`) | beside the data: the data files and every result the work made, paths relative to it; opening it loads everything listed |
+| `results/` | what the work makes, unless the user picks another folder (`results_dir`) |
+| `.<app>/session.json` | the app's session |
+| `.<app>/cache/` | what can be made again (indexes, pyramids, video proxies), git-ignored |
+
+`ProjectFile` reads and writes the project file: `record_data`, `record_result` (a `ResultFile`:
+path, kind, the files it came from, the app that made it, when), `forget_result`, `results_of(kind)`.
+The app's own keys share the file and are kept. Raw data is never written: derived data goes
+beside it.
+
+## Keys shown while Ctrl is held: `kitchen_ui::widgets::key_hint`
+
+A control with a key shows it as a chip while the command modifier is held (Ctrl; ⌘ on macOS)
+and the window has focus, and hides it when it is let go: `key_hint(key, window, cx)` keeps the
+chip's space, so nothing moves. `set_show_keys(ShowKeys::Always, cx)` keeps chips shown. The
+shell frame redraws on the modifier for every app on it and shows each workspace button's key
+over its corner while Ctrl is down; a view outside the frame wraps its root in
+`redraw_on_modifiers`.

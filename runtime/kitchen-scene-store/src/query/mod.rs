@@ -95,6 +95,19 @@ impl Store {
         }
     }
 
+    /// The series at `path`: its shape (channels, samples, rate, unit) and the reference time it
+    /// covers. Opens it (and starts its pyramid) when not yet open.
+    pub fn series_shape(
+        &self,
+        path: &kitchen_scene::EntityPath,
+    ) -> StoreResult<(crate::source::DenseShape, Option<kitchen_time::TimeRange>)> {
+        let entity = self.scene.entity(path).ok_or_else(|| StoreError::NoEntity(format!("no entity at {path}")))?;
+        if entity.archetype != Archetype::Series {
+            return Err(StoreError::InvalidConfig(format!("{path} is not a series")));
+        }
+        Ok(self.series(entity)?.shape())
+    }
+
     /// The opened series of `entity` (opened on first use).
     fn series(&self, entity: &EntityEntry) -> StoreResult<Arc<Series>> {
         if let Some(s) = lock(&self.series).get(&entity.id) {

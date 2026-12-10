@@ -1,7 +1,10 @@
-//! A key shown as a chip beside a control's name (Merge `G`), so the key is learnt while the
-//! button is used.
+//! A key shown as a chip beside a control's name (Merge `Ctrl+G`), so the key is learnt while the
+//! button is used. Chips show while the command modifier is held (Ctrl; ⌘ on macOS) and the
+//! window has focus, and hide when it is let go: [`key_hint`] keeps the chip's space, so nothing
+//! moves. [`ShowKeys::Always`] (a setting) keeps them shown. A window's root redraws on the
+//! modifier with [`redraw_on_modifiers`] (kitchen-shell's frame does it for every app on it).
 
-use gpui_kit::{Div, ParentElement as _, SharedString, Styled as _, div, px};
+use gpui_kit::{App, Div, Global, InteractiveElement, ParentElement as _, SharedString, Styled as _, Window, div, px};
 
 use crate::theme::{self, color, fonts};
 
@@ -20,6 +23,46 @@ pub fn key_chip(key: &str) -> Div {
         .text_xs()
         .font_family(fonts::MONO)
         .child(SharedString::from(key_label(key)))
+}
+
+/// When key chips show.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ShowKeys {
+    /// While Ctrl (⌘) is held and the window has focus.
+    #[default]
+    WhileHeld,
+    /// Always shown.
+    Always,
+}
+
+struct KeysSetting(ShowKeys);
+
+impl Global for KeysSetting {}
+
+/// Sets when key chips show (Settings → Keyboard).
+pub fn set_show_keys(mode: ShowKeys, cx: &mut App) {
+    cx.set_global(KeysSetting(mode));
+}
+
+/// When key chips show.
+pub fn show_keys(cx: &App) -> ShowKeys {
+    cx.try_global::<KeysSetting>().map_or_else(ShowKeys::default, |s| s.0)
+}
+
+/// Whether key chips show now in `window`.
+pub fn keys_shown(window: &Window, cx: &App) -> bool {
+    show_keys(cx) == ShowKeys::Always || (window.is_window_active() && window.modifiers().secondary(cx))
+}
+
+/// The chip for `key`, shown only while keys are ([`keys_shown`]); hidden, its space is kept.
+pub fn key_hint(key: &str, window: &Window, cx: &App) -> Div {
+    let chip = key_chip(key);
+    if keys_shown(window, cx) { chip } else { chip.opacity(0.) }
+}
+
+/// `root` redrawn whenever a modifier is pressed or let go, so [`key_hint`]s follow Ctrl.
+pub fn redraw_on_modifiers<E: InteractiveElement>(root: E) -> E {
+    root.on_modifiers_changed(|_, window, _| window.refresh())
 }
 
 /// `alt-g` → `Alt+G`, `secondary-s` → `Ctrl+S` (`⌘S` on macOS), `shift-space` → `Shift+Space`.

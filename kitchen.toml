@@ -7,6 +7,9 @@ license = "MIT OR Apache-2.0"
 
 [build]
 profile = "validate"
+# kitchen-views' StoreTraces and its tandem example (a recording and its video on one clock), and
+# H.264 decoded in-process (OpenH264: MP4s and the video proxies)
+features = ["kitchen-views/store", "kitchen-views/h264"]
 
 # Compute and the shared math, below every layer here, are their own repositories
 # (neuro-kitchen/kitchen-compute, kitchen-math; decision 0018), from crates.io.
@@ -39,6 +42,11 @@ crates = [
 name = "interface"
 # interface/: reaches the runtime only through its client (from phase 2, step 4)
 crates = ["kitchen-ui", "kitchen-table", "kitchen-plot", "kitchen-views", "kitchen-shell", "kitchen-editor", "kitchen-pipeline", "kitchen-chat"]
+
+[[layers]]
+name = "playground"
+# playground/: lessons run by hand before a release; never published
+crates = ["kitchen-playground"]
 
 [[layers]]
 name = "tools"

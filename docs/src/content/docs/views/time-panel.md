@@ -14,7 +14,8 @@ across every lane, and the clock's visible window is what the lanes show. The wh
 | `Spectrogram` | a `SpectrogramSource` | power on the heat map, in dB |
 | `Events` | an `EventTrack` | intervals and events: double-click adds, drag moves an edge, Delete removes |
 
-Lanes read through traits, so the same panel draws the scene store's series, an app's own reader,
-or memory (`MemoryTraces`). Each lane is drawn off the UI thread for its window, size, theme and
+Lanes read through traits, so the same panel draws the scene store's series (`StoreTraces`,
+feature `store`: a series of a `kitchen_scene_store::Store` by its entity path), an app's own
+reader, or memory (`MemoryTraces`). Each lane is drawn off the UI thread for its window, size, theme and
 the selection, and only the latest frame asked for is kept; a lane whose data was not complete (a
 pyramid still building) is drawn again shortly.

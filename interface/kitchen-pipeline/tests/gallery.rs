@@ -216,3 +216,37 @@ mod history {
         assert_eq!(undos.get(), 0);
     }
 }
+
+/// A preset's long name ends in "…" inside its row: the dropdown never spills over its label or
+/// out of the inspector (the current preset here).
+#[gpui_kit::test]
+fn a_long_preset_name_stays_inside_its_row(cx: &mut TestAppContext) {
+    let (window, _, ws) = open(cx, 1280.);
+    let canvas = cx.update(|cx| ws.read(cx).canvas().clone());
+    cx.update(|cx| canvas.update(cx, |c, cx| c.select([ItemId::Node("bandpass".into())], cx)));
+    let doc = cx.update(|cx| ws.read(cx).doc().clone());
+    // The long preset's values: it is the one the menu shows
+    cx.update(|cx| {
+        doc.update(cx, |d, cx| {
+            d.edit(cx, |g, _| {
+                g.set_param("bandpass", "low", Some(ParamValue::Number(250.0)));
+                g.set_param("bandpass", "high", Some(ParamValue::Number(7500.0)));
+                Ok(())
+            })
+        })
+    });
+    frame(cx, window);
+    frame(cx, window);
+    cx.update_window(window, |_, window, _| {
+        let preset = window.find("pipeline-preset").bounds();
+        let docs = window.find("pipeline-op-link-0").bounds();
+        let width = window.viewport_size().width;
+        assert!(preset.right() <= width, "inside the window: {preset:?}");
+        // The inspector's content starts where its Docs link does; the label column comes first
+        assert!(preset.left() > docs.left(), "the dropdown leaves its label alone: {preset:?} vs {docs:?}");
+        // Narrower than its text: cut to "…", its arrow inside the inspector
+        let inspector = window.viewport_size().width - docs.left();
+        assert!(preset.size.width < inspector, "the dropdown fits the inspector: {preset:?}");
+    })
+    .unwrap();
+}

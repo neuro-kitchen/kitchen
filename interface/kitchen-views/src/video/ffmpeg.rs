@@ -1,20 +1,26 @@
-//! Any video `ffmpeg` reads (AVI with MJPEG, MKV, HEVC in MP4, Norpix `.seq`…), through the
-//! system's `ffprobe` and `ffmpeg` run as separate processes: their licence (LGPL or GPL) stays
-//! with them, outside this crate, as kitchen's isolated-licence rule asks.
+//! Any video `ffmpeg` reads (MPEG-4 Part 2, AVI with MJPEG, MKV, HEVC in MP4, Norpix `.seq`…),
+//! through the system's `ffprobe` and `ffmpeg` run as separate processes: their licence (LGPL or
+//! GPL) stays with them, outside this crate, as kitchen's isolated-licence rule asks.
 //!
-//! - The timestamps come from the packets' presentation times (`ffprobe`), sorted: every frame
-//!   at the time it was stamped, variable rates and gaps kept.
-//! - Frames are decoded by an `ffmpeg` reading from a time and writing raw RGBA to a pipe. While
-//!   frames are asked for in order (playback), the same process goes on; a jump starts another
-//!   at the new time (input seeking: from the nearest keyframe, decoded up to the frame, exact
-//!   to the frame).
+//! - The frames and their times come from the packet index ([`VideoIndex`]): every frame at the
+//!   time it was stamped, variable rates and gaps kept, keyframes known.
+//! - Frames are decoded by an `ffmpeg` reading from a time and writing raw RGBA to a pipe. Going
+//!   forward, the same process goes on while that decodes no more frames than starting again
+//!   would (from the keyframe before the target, plus a process's start); otherwise another
+//!   starts at the target (input seeking: from the keyframe before, decoded up to the frame,
+//!   exact to the frame). `-fps_mode passthrough`: one output frame per input frame.
 
 use std::io::Read as _;
 use std::path::Path;
 use std::process::{Child, ChildStdout, Command, Stdio};
 use std::sync::{Arc, OnceLock};
 
+use crate::video::index::VideoIndex;
 use crate::video::{Frame, FrameTimes, VideoError, VideoInfo, VideoResult, VideoSource};
+
+/// Frames a new `ffmpeg` costs before its first frame (its start and the seek), in decoded
+/// frames: going on is preferred up to this many frames more than a restart decodes.
+const RESTART_FRAMES: usize = 8;
 
 /// Whether `ffmpeg` and `ffprobe` are on the `PATH` (asked once).
 pub fn available() -> bool {
@@ -35,6 +41,7 @@ pub fn available() -> bool {
 /// A video decoded by `ffmpeg`.
 pub struct Ffmpeg {
     info: VideoInfo,
+    index: VideoIndex,
     /// The first frame's presentation time (seeking is from the file's start).
     start: f64,
     reader: Option<Reader>,
@@ -55,31 +62,36 @@ impl Drop for Reader {
 }
 
 impl Ffmpeg {
+    /// Opens `path`, its index built now.
     pub fn open(path: &Path) -> VideoResult<Self> {
-        let stream = probe(
-            path,
-            &["-show_entries", "stream=width,height,codec_long_name,avg_frame_rate,nb_frames", "-of", "default=nw=1"],
-        )?;
-        let field = |name: &str| stream.lines().find_map(|l| l.strip_prefix(&format!("{name}=")).map(str::to_string));
-        let width: u32 =
-            field("width").and_then(|v| v.parse().ok()).ok_or_else(|| unsupported(path, "no video stream"))?;
-        let height: u32 =
-            field("height").and_then(|v| v.parse().ok()).ok_or_else(|| unsupported(path, "no video stream"))?;
-        let packets = probe(path, &["-show_entries", "packet=pts_time", "-of", "csv=p=0"])?;
-        let mut stamps: Vec<f64> =
-            packets.lines().filter_map(|l| l.trim().trim_end_matches(',').parse().ok()).collect();
-        if stamps.is_empty() {
-            // No packet times (some raw streams): the stream's rate and count
-            let rate = field("avg_frame_rate").and_then(|r| parse_rate(&r)).unwrap_or(30.0);
-            let n: usize = field("nb_frames").and_then(|v| v.parse().ok()).unwrap_or(0);
-            stamps = (0..n).map(|i| i as f64 / rate).collect();
-        }
-        let times = FrameTimes::from_times(stamps);
+        Self::open_cached(path, None)
+    }
+
+    /// Opens `path`, its index kept in `cache` (an app's cache folder) between openings.
+    pub fn open_cached(path: &Path, cache: Option<&Path>) -> VideoResult<Self> {
+        let index = VideoIndex::load_or_build(path, cache)?;
+        let times = FrameTimes::from_times(index.times());
         let start = times.time(0).unwrap_or(0.0);
-        let codec = field("codec_long_name").unwrap_or_else(|| "video".into());
         let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_uppercase();
-        let format = format!("{codec} in {ext} (ffmpeg)");
-        Ok(Self { info: VideoInfo { path: path.to_path_buf(), width, height, times, format }, start, reader: None })
+        let format = format!("{} in {ext} (ffmpeg)", codec_name(&index.codec));
+        let info = VideoInfo { path: path.to_path_buf(), width: index.width, height: index.height, times, format };
+        Ok(Self { info, index, start, reader: None })
+    }
+
+    /// The packet index (keyframes, byte ranges).
+    pub fn index(&self) -> &VideoIndex {
+        &self.index
+    }
+
+    /// Whether the running reader should go on to `index` rather than a new one start.
+    fn goes_on(&self, index: usize) -> bool {
+        let Some(r) = &self.reader else { return false };
+        if r.next > index {
+            return false;
+        }
+        let forward = index - r.next;
+        let restart = index - self.index.key_before(index).unwrap_or(index);
+        forward <= restart + RESTART_FRAMES
     }
 
     /// An `ffmpeg` writing raw RGBA frames from frame `index` on.
@@ -92,7 +104,7 @@ impl Ffmpeg {
         let mut child = Command::new("ffmpeg")
             .args(["-v", "error", "-ss", &format!("{seek:.6}"), "-i"])
             .arg(path)
-            .args(["-map", "0:v:0", "-vsync", "0", "-f", "rawvideo", "-pix_fmt", "rgba", "-"])
+            .args(["-map", "0:v:0", "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "rgba", "-"])
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -112,9 +124,7 @@ impl VideoSource for Ffmpeg {
         if index >= self.info.frames() {
             return Err(VideoError::NoFrame { index, frames: self.info.frames() });
         }
-        // Going on in order; a jump back, or far ahead, starts another reader
-        let reuse = self.reader.as_ref().is_some_and(|r| r.next <= index && index - r.next < 30);
-        if !reuse {
+        if !self.goes_on(index) {
             self.reader = Some(self.start_at(index)?);
         }
         let (w, h) = (self.info.width, self.info.height);
@@ -131,31 +141,18 @@ impl VideoSource for Ffmpeg {
     }
 }
 
-fn probe(path: &Path, entries: &[&str]) -> VideoResult<String> {
-    let out = Command::new("ffprobe")
-        .args(["-v", "error", "-select_streams", "v:0"])
-        .args(entries)
-        .arg(path)
-        .output()
-        .map_err(|e| VideoError::io(path, format!("ffprobe: {e}")))?;
-    if !out.status.success() {
-        return Err(unsupported(
-            path,
-            &format!("ffprobe cannot read it: {}", String::from_utf8_lossy(&out.stderr).trim()),
-        ));
+/// The codec as people say it.
+fn codec_name(codec: &str) -> String {
+    match codec {
+        "h264" => "H.264".into(),
+        "hevc" => "HEVC".into(),
+        "mpeg4" => "MPEG-4 Part 2".into(),
+        "av1" => "AV1".into(),
+        "vp9" => "VP9".into(),
+        "mjpeg" => "Motion JPEG".into(),
+        "ffv1" => "FFV1".into(),
+        other => other.to_uppercase(),
     }
-    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
-}
-
-fn unsupported(path: &Path, hint: &str) -> VideoError {
-    VideoError::Unsupported { path: path.to_path_buf(), hint: hint.to_string() }
-}
-
-/// `30000/1001` as 29.97.
-fn parse_rate(text: &str) -> Option<f64> {
-    let (n, d) = text.split_once('/').unwrap_or((text, "1"));
-    let (n, d): (f64, f64) = (n.trim().parse().ok()?, d.trim().parse().ok()?);
-    (d != 0.0 && n > 0.0).then(|| n / d)
 }
 
 #[cfg(test)]
@@ -163,9 +160,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn rates_read_as_ffprobe_writes_them() {
-        assert!((parse_rate("30000/1001").unwrap() - 29.97).abs() < 1e-3);
-        assert_eq!(parse_rate("25"), Some(25.0));
-        assert_eq!(parse_rate("0/0"), None);
+    fn codecs_are_named_as_people_say_them() {
+        assert_eq!(codec_name("mpeg4"), "MPEG-4 Part 2");
+        assert_eq!(codec_name("prores"), "PRORES");
     }
 }

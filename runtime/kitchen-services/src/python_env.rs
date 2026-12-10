@@ -1,6 +1,6 @@
 //! Which Python environment runs a project's scripts, the same in every app:
 //!
-//! 1. the venv attached to the project (`project.json`'s `python`, any folder: one shared by
+//! 1. the venv attached to the project (`project.<app>.json`'s `python`, any folder: one shared by
 //!    several projects, a conda env);
 //! 2. the project's own `.venv`;
 //! 3. the one activated in the shell the app started from (`$VIRTUAL_ENV`);

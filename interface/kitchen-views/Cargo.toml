@@ -16,6 +16,8 @@ default = []
 # MP4 with H.264 decoded in Rust (the mp4 crate and Cisco's OpenH264, BSD); without it, MP4 is
 # read through the system's ffmpeg like every other video
 h264 = ["dep:mp4", "dep:openh264"]
+# Trace lanes reading kitchen-scene-store's series (`StoreTraces`)
+store = ["dep:kitchen-scene-store"]
 
 [dependencies]
 # The clock's ticks (std::time::Instant has no clock in a browser page)
@@ -28,12 +30,15 @@ kitchen-time.workspace = true
 kitchen-plot = { workspace = true, features = ["gpui"] }
 # Ids, the selection, envelopes
 kitchen-scene.workspace = true
+kitchen-scene-store = { workspace = true, optional = true }
 serde.workspace = true
 # Blueprints as JSON
 serde_json.workspace = true
 # Image-sequence frames
 image.workspace = true
 smallvec.workspace = true
+# A decoded frame handed from the decoder's thread to the view
+futures-channel.workspace = true
 mp4 = { workspace = true, optional = true }
 openh264 = { workspace = true, optional = true }
 

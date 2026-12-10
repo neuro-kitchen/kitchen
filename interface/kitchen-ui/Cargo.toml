@@ -33,7 +33,8 @@ gpui-kit = { workspace = true, features = ["tree-sitter-rust", "tree-sitter-pyth
 [dev-dependencies]
 # Headless UI tests (`#[gpui_kit::test]`)
 gpui-kit = { workspace = true, features = ["test-support"] }
-kitchen-table.workspace = true
+# Path only: left out of the published package, so the two never wait on each other there
+kitchen-table = { path = "../kitchen-table" }
 
 [[example]]
 name = "gallery"

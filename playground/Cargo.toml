@@ -1,0 +1,22 @@
+[package]
+name = "kitchen-playground"
+description = "kitchen's playground: lessons run by hand before a release"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[[bin]]
+# A recording and its video on one clock, from a project folder
+name = "tandem"
+path = "01_video_tandem/main.rs"
+
+[dependencies]
+gpui-kit.workspace = true
+kitchen-ui.workspace = true
+kitchen-views = { workspace = true, features = ["store", "h264"] }
+kitchen-scene.workspace = true
+kitchen-scene-store.workspace = true
+kitchen-contract.workspace = true
+kitchen-services.workspace = true
+kitchen-time.workspace = true
