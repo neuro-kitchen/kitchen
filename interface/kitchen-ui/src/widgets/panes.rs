@@ -60,6 +60,9 @@ pub fn pane_corners() -> impl IntoElement {
     .inset_0()
 }
 
+/// What a rail icon does when clicked.
+pub type OnRailClick = Box<dyn Fn(&mut Window, &mut App)>;
+
 /// One icon of a rail: the pane it shows, and whether that pane shows now.
 pub struct RailItem {
     /// Its element id.
@@ -71,7 +74,7 @@ pub struct RailItem {
     /// Its pane shows.
     pub selected: bool,
     /// A click.
-    pub on_click: Box<dyn Fn(&mut Window, &mut App)>,
+    pub on_click: OnRailClick,
     /// Its context menu (Move to Left / Right / Bottom), when it has one.
     pub menu: Option<RailMenu>,
 }
