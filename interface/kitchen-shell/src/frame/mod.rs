@@ -77,6 +77,7 @@ pub struct Shell {
     /// The People section, when the app records who works.
     people: Option<Entity<crate::people_view::PeopleSettings>>,
     status_items: Option<StatusItems>,
+    title_centre: Option<StatusItems>,
     overlay: Option<AnyView>,
     current: usize,
     search: Option<(Entity<Search>, Subscription)>,
@@ -198,6 +199,7 @@ impl Shell {
             remote: spec.remote,
             people,
             status_items: spec.status_items,
+            title_centre: spec.title_centre,
             overlay: None,
             current: 0,
             search: None,
