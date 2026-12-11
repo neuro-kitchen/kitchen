@@ -166,7 +166,7 @@ impl LiveVideoView {
 
 /// `frame` ready to draw, with what the view keeps of it.
 fn draw(frame: Frame) -> Option<Shown> {
-    let image = render_image(&frame).ok()?;
+    let image = render_image(&frame, &super::display::VideoDisplay::default()).ok()?;
     Some((frame.index, frame.time, (frame.width, frame.height), image))
 }
 

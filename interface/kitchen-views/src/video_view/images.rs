@@ -10,6 +10,7 @@ use futures_channel::oneshot;
 use gpui_kit::RenderImage;
 use smallvec::SmallVec;
 
+use super::display::VideoDisplay;
 use crate::video::{Frame, VideoError, VideoSource};
 
 /// What a shown picture is, worst to best.
@@ -54,6 +55,12 @@ impl Images {
         Some(image)
     }
 
+    /// Forgets every frame (they are made again: the display changed).
+    pub(super) fn clear(&mut self) {
+        self.kept.clear();
+        self.used = 0;
+    }
+
     pub(super) fn contains(&self, index: usize) -> bool {
         self.kept.iter().any(|(i, ..)| *i == index)
     }
@@ -82,10 +89,15 @@ type Job = Box<dyn FnOnce(&mut dyn VideoSource) + Send>;
 /// decoder keeps its state (an ffmpeg going on, OpenH264's buffers) between frames.
 pub(super) struct Decoder {
     jobs: mpsc::Sender<Job>,
+    /// How frames are shown (turns, flips, levels are applied as they are made ready).
+    look: Look,
 }
 
+/// The display a decoder's frames are made for, shared with the view.
+pub(super) type Look = Arc<Mutex<VideoDisplay>>;
+
 impl Decoder {
-    pub(super) fn new(mut source: Box<dyn VideoSource>, name: &str) -> Self {
+    pub(super) fn new(mut source: Box<dyn VideoSource>, name: &str, look: Look) -> Self {
         let (jobs, queue) = mpsc::channel::<Job>();
         let spawned = std::thread::Builder::new().name(format!("video {name}")).spawn(move || {
             while let Ok(job) = queue.recv() {
@@ -95,14 +107,15 @@ impl Decoder {
         if let Err(e) = spawned {
             eprintln!("video {name}: no decoder thread: {e}");
         }
-        Self { jobs }
+        Self { jobs, look }
     }
 
     /// Frame `index`, decoded and made ready to draw on the decoder's thread.
     pub(super) fn decode(&self, index: usize) -> impl Future<Output = Ready> + use<> {
         let (tx, rx) = oneshot::channel();
+        let look = self.look.clone();
         let sent = self.jobs.send(Box::new(move |source: &mut dyn VideoSource| {
-            let _ = tx.send(ready(source, index));
+            let _ = tx.send(ready(source, index, &look));
         }));
         async move {
             match sent {
@@ -114,6 +127,8 @@ impl Decoder {
 
     /// `todo` decoded into `cache` after the jobs already queued; skipped once `stop` is set
     /// (queued frames return at once when another frame is wanted). `ahead` is cleared at the end.
+    /// Frames are decoded in order; only those in `todo` are made ready to draw (playing faster
+    /// than the screen shows, the frames between are read past, never converted or kept).
     pub(super) fn ahead(
         &self,
         todo: Vec<usize>,
@@ -122,12 +137,12 @@ impl Decoder {
         ahead: Arc<AtomicBool>,
     ) {
         for i in todo {
-            let (cache, stop) = (cache.clone(), stop.clone());
+            let (cache, stop, look) = (cache.clone(), stop.clone(), self.look.clone());
             let _ = self.jobs.send(Box::new(move |source: &mut dyn VideoSource| {
                 if stop.load(Ordering::Relaxed) || cache.lock().unwrap_or_else(|e| e.into_inner()).contains(i) {
                     return;
                 }
-                if let Ok((image, bytes)) = ready(source, i) {
+                if let Ok((image, bytes)) = ready(source, i, &look) {
                     cache.lock().unwrap_or_else(|e| e.into_inner()).put(i, image, bytes);
                 }
             }));
@@ -139,21 +154,22 @@ impl Decoder {
     }
 }
 
-/// Frame `index` of `source`, decoded and made ready to draw.
-fn ready(source: &mut dyn VideoSource, index: usize) -> Ready {
+/// Frame `index` of `source`, decoded and made ready to draw as `look` shows it.
+fn ready(source: &mut dyn VideoSource, index: usize, look: &Look) -> Ready {
     let frame = source.frame(index)?;
     let bytes = frame.bytes();
-    Ok((render_image(&frame)?, bytes))
+    let display = *look.lock().unwrap_or_else(|e| e.into_inner());
+    Ok((render_image(&frame, &display)?, bytes))
 }
 
-/// `frame` as an image GPUI draws (BGRA).
-pub(super) fn render_image(frame: &Frame) -> Result<Arc<RenderImage>, VideoError> {
+/// `frame` as an image GPUI draws (BGRA), as `display` shows it.
+pub(super) fn render_image(frame: &Frame, display: &VideoDisplay) -> Result<Arc<RenderImage>, VideoError> {
     let mut bgra = frame.rgba.as_ref().clone();
     for px in bgra.as_chunks_mut::<4>().0 {
         px.swap(0, 2);
     }
-    bgra_image(frame.width, frame.height, bgra)
-        .ok_or_else(|| VideoError::Decode(format!("frame {}: wrong size", frame.index)))
+    let (w, h, bgra) = display.apply(frame.width, frame.height, bgra);
+    bgra_image(w, h, bgra).ok_or_else(|| VideoError::Decode(format!("frame {}: wrong size", frame.index)))
 }
 
 /// BGRA bytes as an image GPUI draws.
