@@ -85,8 +85,11 @@ pub fn fit(bounds: Bounds<Pixels>, width: u32, height: u32) -> (Point<Pixels>, f
 const CACHE_BYTES: usize = 512 << 20;
 /// The proxy's frames kept (bytes).
 const PROXY_BYTES: usize = 256 << 20;
-/// The original's frames decoded ahead of the shown one while the clock plays.
+/// The original's frames decoded ahead of the shown one while the clock plays (at least; more
+/// for a fast video or a fast rate: [`PREFETCH_SEC`] of playback).
 pub const PREFETCH: usize = 12;
+/// How much playback the frames decoded ahead cover, in seconds.
+pub const PREFETCH_SEC: f64 = 0.25;
 /// The proxy's frames decoded on each side of the shown one.
 pub const AROUND: usize = 24;
 /// How long the cursor rests before the original's frame is decoded (while it moves, the
@@ -156,8 +159,16 @@ impl VideoView {
     ) -> Self {
         let info = source.info().clone();
         let sub = cx.subscribe(&clock, |this, _, e: &ClockEvent, cx| {
-            if let ClockEvent::Moved(t) = e {
-                this.show_time(*t, cx);
+            match e {
+                ClockEvent::Moved(t) => this.show_time(*t, cx),
+                // Paused: the exact frame at the cursor (playing showed the newest one decoded)
+                ClockEvent::Playing(false) => {
+                    if let Some(index) = this.target.filter(|i| this.shown_frame() != Some(*i)) {
+                        this.target = None;
+                        this.show(index, cx);
+                    }
+                }
+                _ => {}
             }
         });
         // The clock steps by this video's frames, and runs over it
@@ -314,6 +325,26 @@ impl VideoView {
             self.decode_ahead(index, cx);
             return;
         }
+        // Playing: the frames decoded ahead are the way. A frame asked for alone comes back after
+        // the clock moved on (a 119 fps video moves 2 frames a screen refresh) and is thrown
+        // away; so the newest decoded frame just before stands in, and decoding ahead goes on
+        // from here
+        if self.clock.read(cx).is_playing() {
+            let n = self.prefetch(cx);
+            let behind = {
+                let mut images = self.images.lock().unwrap_or_else(|e| e.into_inner());
+                (index.saturating_sub(n)..index).rev().find_map(|i| images.get(i).map(|im| (i, im)))
+            };
+            match behind {
+                Some((i, image)) => {
+                    self.shown = Some((i, image, Quality::Exact));
+                    cx.notify();
+                }
+                None => self.show_thumbnail(index, cx),
+            }
+            self.decode_ahead(index, cx);
+            return;
+        }
         // Frames decoded ahead are not what is wanted now
         self.exact.stop.store(true, Ordering::Relaxed);
         let proxied = self.proxied.lock().unwrap_or_else(|e| e.into_inner()).get(index);
@@ -442,16 +473,27 @@ impl VideoView {
         if !clock.is_playing() || clock.rate() == 0.0 || self.exact.ahead.load(Ordering::Relaxed) {
             return;
         }
+        let forward = clock.rate() > 0.0;
+        let n = self.prefetch(cx);
         let todo: Vec<usize> = {
             let have = self.images.lock().unwrap_or_else(|e| e.into_inner());
-            let next: Vec<usize> = if clock.rate() > 0.0 {
-                (index + 1..(index + 1 + PREFETCH).min(self.info.frames())).collect()
+            // From the shown frame on (it too, when it is not decoded yet)
+            let next: Vec<usize> = if forward {
+                (index..(index + 1 + n).min(self.info.frames())).collect()
             } else {
-                (index.saturating_sub(PREFETCH)..index).rev().collect()
+                (index.saturating_sub(n)..=index).rev().collect()
             };
             next.into_iter().filter(|i| !have.contains(*i)).collect()
         };
         run_ahead(&self.exact, &self.source, self.images.clone(), todo);
+    }
+
+    /// Frames to decode ahead while playing: [`PREFETCH_SEC`] at this video's rate and the
+    /// clock's speed, [`PREFETCH`] at least.
+    fn prefetch(&self, cx: &App) -> usize {
+        let fps = self.info.times.rate().unwrap_or(30.0);
+        let speed = self.clock.read(cx).rate().abs().max(1.0);
+        ((PREFETCH_SEC * fps * speed).ceil() as usize).max(PREFETCH)
     }
 
     fn status(&self, cx: &App) -> String {
