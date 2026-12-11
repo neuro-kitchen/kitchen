@@ -28,6 +28,8 @@ pub enum LiveState {
     Recording,
     /// Failed; it needs attention (the app says why).
     Faulted,
+    /// Stopped, its files still being finished (nothing starts until they are).
+    Finishing,
 }
 
 impl LiveState {
@@ -39,6 +41,7 @@ impl LiveState {
             LiveState::Preview => "Preview",
             LiveState::Recording => "Recording",
             LiveState::Faulted => "Faulted",
+            LiveState::Finishing => "Finishing",
         }
     }
 
@@ -51,7 +54,7 @@ impl LiveState {
         match self {
             LiveState::Recording => color::danger(),
             LiveState::Preview => color::success(),
-            LiveState::Faulted => color::warning(),
+            LiveState::Faulted | LiveState::Finishing => color::warning(),
             LiveState::Idle | LiveState::Unknown => color::text_muted(),
         }
     }
@@ -182,7 +185,14 @@ mod tests {
 
     #[test]
     fn states_name_themselves_and_say_when_they_run() {
-        let all = [LiveState::Unknown, LiveState::Idle, LiveState::Preview, LiveState::Recording, LiveState::Faulted];
+        let all = [
+            LiveState::Unknown,
+            LiveState::Idle,
+            LiveState::Preview,
+            LiveState::Recording,
+            LiveState::Faulted,
+            LiveState::Finishing,
+        ];
         let running: Vec<_> = all.iter().filter(|s| s.running()).collect();
         assert_eq!(running, [&LiveState::Preview, &LiveState::Recording]);
         let labels: std::collections::BTreeSet<_> = all.iter().map(|s| s.label()).collect();
