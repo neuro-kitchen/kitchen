@@ -153,6 +153,33 @@ fn a_run_marks_the_running_node_and_the_toolbar_docks(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn the_hosts_action_note_log_and_a_refused_step_show(cx: &mut TestAppContext) {
+    let (window, _, ws) = open(cx, 1280.);
+    let doc = cx.update(|cx| ws.read(cx).doc().clone());
+    // A step the devices refuse, and one running live
+    cx.update(|cx| {
+        doc.update(cx, |d, cx| {
+            d.set_state("notch", NodeState::Refused("CMR needs every channel".into()), cx);
+            d.set_state("bandpass", NodeState::Live("0.9 ms per block".into()), cx);
+            d.host_changed(cx);
+        })
+    });
+    frame(cx, window);
+    assert_eq!(NodeState::Live("0.9 ms per block".into()).word(), "0.9 ms per block");
+    assert_eq!(NodeState::Refused("x".into()).word(), "refused");
+    // The host's button in the tool bar reaches the host with the pipeline
+    cx.update_window(window, |_, window, cx| window.click("pipeline-tool-host-send", cx)).unwrap();
+    frame(cx, window);
+    assert_eq!(gallery::SENT.load(std::sync::atomic::Ordering::SeqCst), 1, "Send to devices reached the host");
+    let (note, log) = cx.update(|cx| {
+        let host = doc.read(cx).host().clone();
+        (host.note(cx), host.log(cx))
+    });
+    assert_eq!(note, Some(("1 change not sent".into(), true)));
+    assert_eq!(log.len(), 2);
+}
+
+#[gpui_kit::test]
 fn a_narrow_window_floats_the_panes(cx: &mut TestAppContext) {
     let (window, _, ws) = open(cx, 700.);
     frame(cx, window);
