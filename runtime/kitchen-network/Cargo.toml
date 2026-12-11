@@ -36,6 +36,8 @@ rustls.workspace = true
 getrandom.workspace = true
 # `time`: a pairing connection has a time limit
 tokio = { workspace = true, features = ["time"] }
+# Servers announce themselves on the local network and apps find them (`discovery`)
+mdns-sd.workspace = true
 
 # In a browser SPAKE2's randomness (rand_core 0.6 → getrandom 0.2) comes from the page's
 # `crypto.getRandomValues`

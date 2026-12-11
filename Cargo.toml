@@ -163,6 +163,8 @@ quinn = { version = "0.11.12", default-features = false, features = ["log", "run
 rustls = { version = "0.23.48", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std"] }
 rcgen = { version = "0.14.12", default-features = false, features = ["crypto", "pem", "aws_lc_rs"] }
 spake2 = "0.4.0"
+# Finding servers on the local network (mDNS / DNS-SD), no async runtime of its own
+mdns-sd = { version = "0.22.1", default-features = false }
 hmac = "0.13.0"
 getrandom = "0.4.4"
 kitchen-network = { path = "runtime/kitchen-network", version = "0.0.17" }
