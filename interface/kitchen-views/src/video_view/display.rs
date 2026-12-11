@@ -1,15 +1,19 @@
 //! How a video is shown: its fit in the view (fit, fill, the original's pixels) and zoom, its
 //! turn and flips, its brightness, contrast and gamma, and what is written over and under it.
-//! [`VideoDisplay`] is plain data an app keeps with its session (serde); [`display_settings`] is
-//! the inspector section that changes it.
+//! [`VideoDisplay`] is plain data an app keeps with its session (serde); [`display_settings`] are
+//! the Inspector sections that change it.
 //!
 //! Turns, flips and the levels are applied to a frame's pixels where it is made ready to draw
 //! (the decoder's thread), so a turned video costs nothing more to draw; changing them redraws
 //! the frames kept.
 
-use gpui_kit::component::v_flex;
-use gpui_kit::{Bounds, Entity, IntoElement, ParentElement as _, Pixels, Point, Styled as _, point, px};
-use kitchen_ui::widgets::{Chip, kind_chips, setting, slider};
+use std::rc::Rc;
+
+use gpui_kit::component::Sizable as _;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::switch::Switch;
+use gpui_kit::{AnyElement, App, Bounds, Entity, IntoElement, ParentElement as _, Pixels, Point, point, px};
+use kitchen_ui::widgets::{Chip, Section, kind_chips, row, stepper};
 use serde::{Deserialize, Serialize};
 
 use super::VideoView;
@@ -194,163 +198,137 @@ impl VideoDisplay {
     }
 }
 
-/// The inspector section of `view`'s display: fit, zoom, turn and flips, levels, what is written.
-pub fn display_settings(view: &Entity<VideoView>, cx: &gpui_kit::App) -> impl IntoElement {
+/// `view`'s display as Inspector sections (a panel's caps titles, `label  control` rows), the
+/// picture's levels first: PICTURE (brightness, contrast, gamma), SIZE (fit, zoom), ORIENTATION
+/// (turn, mirror), SHOWN (frame stamp, status line).
+pub fn display_settings(view: &Entity<VideoView>, cx: &App) -> Vec<AnyElement> {
     let d = *view.read(cx).display();
     let set = {
         let view = view.clone();
-        move |f: &dyn Fn(&mut VideoDisplay), cx: &mut gpui_kit::App| {
+        Rc::new(move |f: &dyn Fn(&mut VideoDisplay), cx: &mut App| {
             view.update(cx, |v, cx| {
                 let mut d = *v.display();
                 f(&mut d);
                 v.set_display(d, cx);
             })
-        }
+        })
     };
-    let fit = {
+    // `− value +`, each step `apply(display, ±1)`
+    let step = |id: &'static str, value: String, apply: fn(&mut VideoDisplay, f32)| {
         let set = set.clone();
-        kind_chips(
-            "video-fit",
-            vec![Chip::new("fit", "Fit"), Chip::new("fill", "Fill"), Chip::new("original", "Original pixels")],
-            Some(
-                match d.fit {
-                    VideoFit::Fit => "fit",
-                    VideoFit::Fill => "fill",
-                    VideoFit::Original => "original",
-                }
-                .into(),
-            ),
-            move |id, _, cx| {
-                let fit = match id.as_ref() {
+        stepper(id, value, move |dir, _, cx| set(&|d| apply(d, dir), cx))
+    };
+    let switch = |id: &'static str, label: &'static str, on: bool, apply: fn(&mut VideoDisplay, bool)| {
+        let set = set.clone();
+        Switch::new(id).checked(on).label(label).on_click(move |on, _, cx| {
+            let on = *on;
+            set(&|d| apply(d, on), cx)
+        })
+    };
+    let chips =
+        |id: &'static str, items: &[(&'static str, &'static str)], picked: &str, apply: fn(&mut VideoDisplay, &str)| {
+            let set = set.clone();
+            kind_chips(
+                id,
+                items.iter().map(|(k, l)| Chip::new(*k, *l)).collect(),
+                Some(picked.to_string().into()),
+                move |id, _, cx| {
+                    let id = id.to_string();
+                    set(&|d| apply(d, &id), cx)
+                },
+            )
+        };
+    let reset_picture = {
+        let set = set.clone();
+        Button::new("video-levels-reset")
+            .ghost()
+            .xsmall()
+            .label("Reset")
+            .on_click(move |_, _, cx| set(&|d| d.levels = Levels::default(), cx))
+    };
+    let l = d.levels;
+    let fit = match d.fit {
+        VideoFit::Fit => "fit",
+        VideoFit::Fill => "fill",
+        VideoFit::Original => "original",
+    };
+    let flips = match (d.orientation.flip_h, d.orientation.flip_v) {
+        (true, true) => "both",
+        (true, false) => "h",
+        (false, true) => "v",
+        _ => "none",
+    };
+    vec![
+        Section::new("Picture")
+            .extra(reset_picture)
+            .child(row(
+                "Brightness",
+                step("video-brightness", format!("{:+.2}", l.brightness), |d, s| {
+                    d.levels.brightness = (d.levels.brightness + 0.05 * s).clamp(-1.0, 1.0)
+                }),
+            ))
+            .child(row(
+                "Contrast",
+                step("video-contrast", format!("{:.2}", l.contrast), |d, s| {
+                    d.levels.contrast = (d.levels.contrast + 0.1 * s).clamp(0.0, 3.0)
+                }),
+            ))
+            .child(row(
+                "Gamma",
+                step("video-gamma", format!("{:.2}", l.gamma), |d, s| {
+                    d.levels.gamma = (d.levels.gamma + 0.1 * s).clamp(0.2, 3.0)
+                }),
+            ))
+            .into_any_element(),
+        Section::new("Size")
+            .child(chips("video-fit", &[("fit", "Fit"), ("fill", "Fill"), ("original", "Original")], fit, |d, id| {
+                d.fit = match id {
                     "fill" => VideoFit::Fill,
                     "original" => VideoFit::Original,
                     _ => VideoFit::Fit,
-                };
-                set(&|d| d.fit = fit, cx);
-            },
-        )
-    };
-    let zoom = {
-        let set = set.clone();
-        slider(
-            "video-zoom",
-            d.zoom.log2(),
-            (-2.0, 3.0),
-            |v| format!("{:.2}×", 2f32.powf(v)),
-            move |v, _, _, cx| set(&|d| d.zoom = 2f32.powf(v), cx),
-        )
-    };
-    let turn = {
-        let set = set.clone();
-        kind_chips(
-            "video-turn",
-            vec![Chip::new("0", "0°"), Chip::new("1", "90°"), Chip::new("2", "180°"), Chip::new("3", "270°")],
-            Some(d.orientation.quarter_turns.to_string().into()),
-            move |id, _, cx| {
-                let q: u8 = id.parse().unwrap_or(0);
-                set(&|d| d.orientation.quarter_turns = q, cx);
-            },
-        )
-    };
-    let flips = {
-        let set = set.clone();
-        let picked = match (d.orientation.flip_h, d.orientation.flip_v) {
-            (true, true) => "both",
-            (true, false) => "h",
-            (false, true) => "v",
-            _ => "none",
-        };
-        kind_chips(
-            "video-flip",
-            vec![
-                Chip::new("none", "None"),
-                Chip::new("h", "Left–right"),
-                Chip::new("v", "Top–bottom"),
-                Chip::new("both", "Both"),
-            ],
-            Some(picked.into()),
-            move |id, _, cx| {
-                let (h, v) = match id.as_ref() {
-                    "h" => (true, false),
-                    "v" => (false, true),
-                    "both" => (true, true),
-                    _ => (false, false),
-                };
-                set(
-                    &|d| {
-                        d.orientation.flip_h = h;
-                        d.orientation.flip_v = v;
-                    },
-                    cx,
-                );
-            },
-        )
-    };
-    let level = |id: &'static str, value: f32, range: (f32, f32), apply: fn(&mut VideoDisplay, f32)| {
-        let set = set.clone();
-        // Applied when the drag ends (every kept frame is made again)
-        slider(
-            id,
-            value,
-            range,
-            |v| format!("{v:.2}"),
-            move |v, done, _, cx| {
-                if done {
-                    set(&|d| apply(d, v), cx);
                 }
-            },
-        )
-    };
-    let shown = |id: &'static str, on: bool, apply: fn(&mut VideoDisplay, bool)| {
-        let set = set.clone();
-        kind_chips(
-            id,
-            vec![Chip::new("on", "On"), Chip::new("off", "Off")],
-            Some(if on { "on" } else { "off" }.into()),
-            move |id, _, cx| {
-                let on = id.as_ref() == "on";
-                set(&|d| apply(d, on), cx);
-            },
-        )
-    };
-    let reset = {
-        let set = set.clone();
-        kind_chips("video-reset", vec![Chip::new("reset", "Reset all")], None, move |_, _, cx| {
-            set(&|d| *d = VideoDisplay::default(), cx)
-        })
-    };
-    v_flex()
-        .w_full()
-        .child(setting("Size", "How the picture sits in the view", fit))
-        .child(setting("Zoom", "Times the size above", zoom))
-        .child(setting("Turn", "Clockwise", turn))
-        .child(setting("Mirror", "Before the turn", flips))
-        .child(setting(
-            "Brightness",
-            "",
-            level("video-brightness", d.levels.brightness, (-1.0, 1.0), |d, v| d.levels.brightness = v),
-        ))
-        .child(setting(
-            "Contrast",
-            "",
-            level("video-contrast", d.levels.contrast, (0.0, 3.0), |d, v| d.levels.contrast = v),
-        ))
-        .child(setting(
-            "Gamma",
-            "Above 1 lightens the shadows",
-            level("video-gamma", d.levels.gamma, (0.2, 3.0), |d, v| d.levels.gamma = v),
-        ))
-        .child(setting(
-            "Frame and time",
-            "Written over the picture",
-            shown("video-overlay", d.frame_overlay, |d, on| d.frame_overlay = on),
-        ))
-        .child(setting(
-            "Status line",
-            "Under the picture",
-            shown("video-status", d.status_line, |d, on| d.status_line = on),
-        ))
-        .child(setting("", "", reset))
+            }))
+            .child(row(
+                "Zoom",
+                step("video-zoom", format!("{:.2}×", d.zoom), |d, s| {
+                    d.zoom = (d.zoom * 2f32.powf(0.25 * s)).clamp(0.25, 8.0)
+                }),
+            ))
+            .into_any_element(),
+        Section::new("Orientation")
+            .child(row(
+                "Turn",
+                chips(
+                    "video-turn",
+                    &[("0", "0°"), ("1", "90°"), ("2", "180°"), ("3", "270°")],
+                    &d.orientation.quarter_turns.to_string(),
+                    |d, id| d.orientation.quarter_turns = id.parse().unwrap_or(0),
+                ),
+            ))
+            .child(row(
+                "Mirror",
+                chips(
+                    "video-flip",
+                    &[("none", "None"), ("h", "↔"), ("v", "↕"), ("both", "Both")],
+                    flips,
+                    |d, id| {
+                        (d.orientation.flip_h, d.orientation.flip_v) = match id {
+                            "h" => (true, false),
+                            "v" => (false, true),
+                            "both" => (true, true),
+                            _ => (false, false),
+                        }
+                    },
+                ),
+            ))
+            .into_any_element(),
+        Section::new("Shown")
+            .child(switch("video-overlay", "Frame and time over the picture", d.frame_overlay, |d, on| {
+                d.frame_overlay = on
+            }))
+            .child(switch("video-status", "Status line", d.status_line, |d, on| d.status_line = on))
+            .into_any_element(),
+    ]
 }
 
 #[cfg(test)]
