@@ -5751,9 +5751,9 @@ dependencies = [
 
 [[package]]
 name = "kitchen-compute"
-version = "0.0.2"
+version = "0.0.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "80a0f84a026590296c221cf187454f90d1b63ad4d92f0326f31f7ec896cfc2bf"
+checksum = "1eedd275c16b9e0f7e1c8759bba2f8007522af90067c38948c26debfe55c249f"
 dependencies = [
  "serde",
  "thiserror 2.0.21",
@@ -5834,9 +5834,9 @@ dependencies = [
 
 [[package]]
 name = "kitchen-math"
-version = "0.0.2"
+version = "0.0.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7aab300f26cf0afdb4b318b2bd94c84d2de769d217c716aabdb51a3eddeb2355"
+checksum = "252079794405beee0e87d3c50ab342beab2bccb7dbfaa92c2d342ac781a5be6c"
 dependencies = [
  "kitchen-compute",
  "serde",
