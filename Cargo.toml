@@ -86,7 +86,7 @@ publish = false
 [workspace.dependencies]
 web-time = "1.1.0"
 # The shared math (descriptive statistics without a GPU: kitchen-plot's densities, quantiles, bins)
-kitchen-math = { version = "0.0.2", default-features = false }
+kitchen-math = { version = "0.0.4", default-features = false }
 # UI: GPUI through gpui-kit (re-exports gpui, gpui-base, gpui-component, the icon assets)
 gpui-kit = "0.13.0"
 # Line diffs (DiffView)
