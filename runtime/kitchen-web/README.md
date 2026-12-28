@@ -21,8 +21,8 @@ The runtime API from a browser page ([standard §6](../../standard/spec/06-runti
 - `worker`: the engine's side, plain Rust (tested natively too).
 - `web/isolate-sw.js`: cross-origin isolation where a host cannot send the headers (GitHub Pages).
   A `kitchen-server` web root sends them itself.
-- `web/start/`: the start page every app shares: the app's mark and name, then Drawing, Threads,
-  Compute and the app's download with its progress (Skip stops waiting on a check that hangs).
+- `web/start/`: the start page every app shares: the app's mark and name over one progress bar
+  for the app's download, or a message saying why the app cannot run in this browser.
   - The app gives only `app.json`: `name`, `title`, `mark.paths` (SVG paths on an 80×80 box),
     `font` (`family`, `file`, `weight`), `colors.dark` / `colors.light` (`bg`, `fg`, `muted`,
     `accent`, `accent-2`, `glow`, `track`), `global` (the object the app reads at start:
