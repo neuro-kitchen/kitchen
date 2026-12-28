@@ -44,8 +44,8 @@ impl ProjectLayout {
         if let Some(root) = parent.parent().and_then(Path::parent).filter(|_| in_cache) {
             return Self::new(root.to_path_buf(), app);
         }
-        let in_results = parent.file_name().is_some_and(|n| n == RESULTS)
-            && !Self::new(parent.clone(), app).project_file().exists();
+        let in_results =
+            parent.file_name().is_some_and(|n| n == RESULTS) && !Self::new(parent.clone(), app).project_file().exists();
         match parent.parent().filter(|_| in_results) {
             Some(root) => Self::new(root.to_path_buf(), app),
             None => Self::new(parent, app),
