@@ -86,14 +86,23 @@ impl ServerTrust {
     }
 }
 
+/// The cryptography of every connection (aws-lc-rs), whatever the process installed as its default.
+fn provider() -> Arc<rustls::crypto::CryptoProvider> {
+    Arc::new(rustls::crypto::aws_lc_rs::default_provider())
+}
+
 /// The QUIC server configuration for `identity`, without client certificates (anyone who
 /// reaches the server may connect): tests and trusted networks only. A served deployment uses
 /// [`server_config_with_clients`].
 pub fn server_config(identity: &ServerIdentity) -> NetResult<ServerTls> {
     let (chain, key) = identity_chain(identity)?;
     let certificate = chain[0].to_vec();
-    let crypto =
-        rustls::ServerConfig::builder().with_no_client_auth().with_single_cert(chain, key).map_err(tls_error)?;
+    let crypto = rustls::ServerConfig::builder_with_provider(provider())
+        .with_safe_default_protocol_versions()
+        .map_err(tls_error)?
+        .with_no_client_auth()
+        .with_single_cert(chain, key)
+        .map_err(tls_error)?;
     finish_server(crypto, certificate)
 }
 
@@ -154,12 +163,14 @@ pub fn server_config_for_protocols(
     };
     let mut roots = rustls::RootCertStore::empty();
     roots.add(CertificateDer::from(authority.ca_certificate().to_vec())).map_err(tls_error)?;
-    let mut verifier = rustls::server::WebPkiClientVerifier::builder(Arc::new(roots));
+    let mut verifier = rustls::server::WebPkiClientVerifier::builder_with_provider(Arc::new(roots), provider());
     if unauthenticated {
         verifier = verifier.allow_unauthenticated();
     }
     let verifier = verifier.build().map_err(tls_error)?;
-    let crypto = rustls::ServerConfig::builder()
+    let crypto = rustls::ServerConfig::builder_with_provider(provider())
+        .with_safe_default_protocol_versions()
+        .map_err(tls_error)?
         .with_client_cert_verifier(verifier)
         .with_single_cert(chain, key)
         .map_err(tls_error)?;
@@ -227,16 +238,19 @@ pub fn client_config_for_protocol(
     identity: Option<&ClientIdentity>,
     protocol: &[u8],
 ) -> NetResult<quinn::ClientConfig> {
+    let builder = rustls::ClientConfig::builder_with_provider(provider())
+        .with_safe_default_protocol_versions()
+        .map_err(tls_error)?;
     let builder = match trust {
         ServerTrust::Certificates(certificates) => {
             let mut roots = rustls::RootCertStore::empty();
             for der in certificates {
                 roots.add(CertificateDer::from(der.clone())).map_err(tls_error)?;
             }
-            rustls::ClientConfig::builder().with_root_certificates(roots)
+            builder.with_root_certificates(roots)
         }
         ServerTrust::DangerAcceptAnyCertificate => {
-            rustls::ClientConfig::builder().dangerous().with_custom_certificate_verifier(Arc::new(AcceptAnyCertificate))
+            builder.dangerous().with_custom_certificate_verifier(Arc::new(AcceptAnyCertificate))
         }
     };
     let mut crypto = match identity {
@@ -278,12 +292,7 @@ impl rustls::client::danger::ServerCertVerifier for AcceptAnyCertificate {
         cert: &CertificateDer<'_>,
         dss: &rustls::DigitallySignedStruct,
     ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
-        rustls::crypto::verify_tls12_signature(
-            message,
-            cert,
-            dss,
-            &rustls::crypto::aws_lc_rs::default_provider().signature_verification_algorithms,
-        )
+        rustls::crypto::verify_tls12_signature(message, cert, dss, &provider().signature_verification_algorithms)
     }
 
     fn verify_tls13_signature(
@@ -292,15 +301,10 @@ impl rustls::client::danger::ServerCertVerifier for AcceptAnyCertificate {
         cert: &CertificateDer<'_>,
         dss: &rustls::DigitallySignedStruct,
     ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
-        rustls::crypto::verify_tls13_signature(
-            message,
-            cert,
-            dss,
-            &rustls::crypto::aws_lc_rs::default_provider().signature_verification_algorithms,
-        )
+        rustls::crypto::verify_tls13_signature(message, cert, dss, &provider().signature_verification_algorithms)
     }
 
     fn supported_verify_schemes(&self) -> Vec<rustls::SignatureScheme> {
-        rustls::crypto::aws_lc_rs::default_provider().signature_verification_algorithms.supported_schemes()
+        provider().signature_verification_algorithms.supported_schemes()
     }
 }

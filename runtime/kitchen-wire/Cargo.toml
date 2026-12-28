@@ -17,7 +17,7 @@ prost = "0.14.6"
 serde.workspace = true
 serde_json.workspace = true
 # Chunk compression in pure Rust (it builds for the browser too)
-lz4_flex = "0.14.2"
+lz4_flex = "1.0.1"
 ruzstd = "0.9.1"
 
 [build-dependencies]

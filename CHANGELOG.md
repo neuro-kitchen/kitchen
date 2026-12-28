@@ -51,6 +51,14 @@ All notable changes to kitchen are written here. The format follows
   to that project, so its results go beside it, not in `results/results/`. A data folder named
   `results` with its own project file stays its own project.
 
+### Changed
+
+- **The web apps' start page is one progress bar** under the app's mark and name: the rows of
+  checks, the megabytes and Skip are gone. A graphics check that hangs is given 3 s when WebGL2 can
+  draw. Messages show only when the app cannot run. `app.json`'s `engine_label` is no longer read.
+- **GPUI 0.3.0 from its own repository** (zed-industries/gpui), through gpui-kit 1.2.0, instead of
+  the gpui-pre snapshots; every other dependency at its latest stable version.
+
 ## [0.0.17] - 2026-12-10
 
 ### Added
