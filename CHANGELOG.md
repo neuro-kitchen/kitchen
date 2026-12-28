@@ -6,6 +6,8 @@ All notable changes to kitchen are written here. The format follows
 
 ## [Unreleased]
 
+## [0.0.18] - 2026-12-28
+
 ### Added
 
 - **kitchen-stream: clock drift.** `ClockSample.at_ns`; `ClockEstimate::fit()` → `ClockFit`
