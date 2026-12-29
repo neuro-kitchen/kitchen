@@ -3,11 +3,14 @@
 use std::future::Future;
 use std::sync::Arc;
 
-use kitchen_client::{Answer, Caller, Request, Runtime, RuntimeError};
+use kitchen_client::{
+    Answer, Caller, Cancel, EVENTS_WAITING, EventSender, Events, Reply, Request, Runtime, RuntimeError, Watched,
+};
 use kitchen_network::auth::ClientIdentity;
 use kitchen_network::pair::{ClientPairing, PairReply, PairedToken, WebHello, WebWelcome};
 use prost::Message;
 
+use crate::calls::unwanted_code;
 use crate::{ServerError, ServerResult, frames};
 
 /// Where a server is.
@@ -26,8 +29,15 @@ pub struct RemoteOptions {
 pub struct Remote {
     rt: Option<tokio::runtime::Runtime>,
     connection: Arc<wtransport::Connection>,
+    /// Kept to say goodbye with, when the session is dropped.
+    endpoint: Option<ClientEndpoint>,
     welcome: WebWelcome,
 }
+
+type ClientEndpoint = wtransport::Endpoint<wtransport::endpoint::endpoint_side::Client>;
+
+/// How long a dropped session's threads stay to tell the server that it ended.
+const GOODBYE: std::time::Duration = std::time::Duration::from_secs(2);
 
 impl Remote {
     /// Connects with a token from an earlier pairing.
@@ -141,10 +151,11 @@ impl Remote {
                 connection.open_bi().await.map_err(ServerError::protocol)?.await.map_err(ServerError::protocol)?;
             let paired = hello(&mut send, &mut recv).await?;
             let welcome: WebWelcome = frames::next_json(&mut recv).await.map_err(refused)?;
-            Ok::<_, ServerError>((connection, welcome, paired))
+            Ok::<_, ServerError>((endpoint, connection, welcome, paired))
         })?;
-        let (connection, welcome, paired) = opened?;
-        Ok((Self { rt: Some(rt), connection: Arc::new(connection), welcome }, paired))
+        let (endpoint, connection, welcome, paired) = opened?;
+        let connection = Arc::new(connection);
+        Ok((Self { rt: Some(rt), connection, endpoint: Some(endpoint), welcome }, paired))
     }
 }
 
@@ -196,39 +207,133 @@ where
     rx.recv().map_err(|_| ServerError::Protocol("the session's threads stopped".into()))
 }
 
-async fn call(
-    connection: Arc<wtransport::Connection>,
-    caller: Caller,
-    request: Request,
-) -> Result<Answer, RuntimeError> {
-    let io = |e: ServerError| RuntimeError::Io(e.to_string());
-    let (mut send, mut recv) = connection
+fn io(e: ServerError) -> RuntimeError {
+    RuntimeError::Io(e.to_string())
+}
+
+/// Sends `request` on a stream of its own; what it answers comes on the second.
+async fn ask(
+    connection: &wtransport::Connection,
+    caller: &Caller,
+    request: &Request,
+) -> Reply<(wtransport::SendStream, wtransport::RecvStream)> {
+    let (mut send, recv) = connection
         .open_bi()
         .await
         .map_err(|e| io(ServerError::protocol(e)))?
         .await
         .map_err(|e| io(ServerError::protocol(e)))?;
-    let message = kitchen_wire::encode_request(&caller, &request);
+    let message = kitchen_wire::encode_request(caller, request);
     frames::write(&mut send, &message.encode_to_vec()).await.map_err(io)?;
     let _ = send.finish().await;
-    let bytes = frames::read(&mut recv, kitchen_wire::MAX_FRAME).await.map_err(io)?;
+    Ok((send, recv))
+}
+
+/// The next answer on a stream.
+async fn read(recv: &mut wtransport::RecvStream) -> Reply<Answer> {
+    let bytes = frames::read(recv, kitchen_wire::MAX_FRAME).await.map_err(io)?;
     kitchen_wire::parse_answer(&bytes).map_err(|e| RuntimeError::Io(format!("not an answer: {e}")))?
 }
 
-impl Runtime for Remote {
-    fn call(&self, caller: &Caller, request: Request) -> Result<Answer, RuntimeError> {
+/// One call: its answer, or none once `cancel` says so, which stops the stream and so the server's
+/// work.
+async fn call(
+    connection: Arc<wtransport::Connection>,
+    caller: Caller,
+    request: Request,
+    cancel: Cancel,
+) -> Reply<Answer> {
+    let cancelled = || RuntimeError::Io("the call was cancelled".into());
+    if cancel.is_cancelled() {
+        return Err(cancelled());
+    }
+    let (_send, mut recv) = ask(&connection, &caller, &request).await?;
+    let answer = tokio::select! {
+        answer = read(&mut recv) => Some(answer),
+        () = cancel.cancelled() => None,
+    };
+    answer.unwrap_or_else(|| {
+        recv.stop(unwanted_code());
+        Err(cancelled())
+    })
+}
+
+/// Hands a subscription's events on as they come, until either side ends it.
+async fn follow(first: Option<Answer>, mut recv: wtransport::RecvStream, events: EventSender) {
+    let mut answer = first;
+    loop {
+        if let Some(answer) = answer.take() {
+            let Answer::Event { event } = answer else { break };
+            if !events.send(event.change) {
+                break;
+            }
+        }
+        answer = tokio::select! {
+            next = read(&mut recv) => match next {
+                Ok(next) => Some(next),
+                Err(_) => break,
+            },
+            () = events.unwatched() => break,
+        };
+    }
+    recv.stop(unwanted_code());
+}
+
+impl Remote {
+    /// Runs `future` on the session's threads and waits for it.
+    fn finished<T, F>(&self, future: F) -> Reply<T>
+    where
+        T: Send + 'static,
+        F: Future<Output = Reply<T>> + Send + 'static,
+    {
         let rt = self.rt.as_ref().expect("the session's threads live as long as the session");
-        block(rt, call(self.connection.clone(), caller.clone(), request))
-            .map_err(|e| RuntimeError::Io(e.to_string()))?
+        block(rt, future).map_err(io)?
+    }
+}
+
+impl Runtime for Remote {
+    fn call(&self, caller: &Caller, request: Request) -> Reply<Answer> {
+        self.call_cancellable(caller, request, &Cancel::default())
+    }
+
+    fn call_cancellable(&self, caller: &Caller, request: Request, cancel: &Cancel) -> Reply<Answer> {
+        if matches!(request, Request::Subscribe { .. }) {
+            return Err(RuntimeError::Unsupported("a subscription has many answers: Runtime::subscribe".into()));
+        }
+        self.finished(call(self.connection.clone(), caller.clone(), request, cancel.clone()))
+    }
+
+    /// The events come on a stream of their own, read by the session's threads. A caller too slow
+    /// for them is told what was left out, here as on the server.
+    fn subscribe(&self, caller: &Caller, watch: Watched) -> Reply<Events> {
+        // What is named is told at once, or refused; watching every document may begin with
+        // silence, so whether the server tells of changes at all is asked first
+        let named = !(watch.docs.is_empty() && watch.runs.is_empty());
+        if !named && watch.all_docs && !self.capabilities(caller)?.iter().any(|c| c == "events") {
+            return Err(RuntimeError::Unsupported("this server does not tell of changes".into()));
+        }
+        let (connection, caller) = (self.connection.clone(), caller.clone());
+        let at_once = named || !watch.all_docs;
+        self.finished(async move {
+            let (_send, mut recv) = ask(&connection, &caller, &Request::Subscribe { watch }).await?;
+            let first = if at_once { Some(read(&mut recv).await?) } else { None };
+            let (sender, events) = Events::channel(EVENTS_WAITING);
+            tokio::spawn(follow(first, recv, sender));
+            Ok(events)
+        })
     }
 }
 
 impl Drop for Remote {
     fn drop(&mut self) {
         self.connection.close(wtransport::VarInt::from_u32(0), b"done");
-        // Not a blocking shutdown: a session may be dropped on an async thread
-        if let Some(rt) = self.rt.take() {
+        let (Some(rt), Some(endpoint)) = (self.rt.take(), self.endpoint.take()) else { return };
+        // The session's own threads send the close: stopped now, the server would hear of it only
+        // when the session times out, and go on with its calls until then. Waited for on another
+        // thread: a session may be dropped on an async one, or on a screen's
+        std::thread::spawn(move || {
+            let _ = rt.block_on(async { tokio::time::timeout(GOODBYE, endpoint.wait_idle()).await });
             rt.shutdown_background();
-        }
+        });
     }
 }

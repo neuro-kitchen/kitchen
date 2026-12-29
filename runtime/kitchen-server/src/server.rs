@@ -4,12 +4,11 @@
 use std::net::SocketAddr;
 use std::sync::Arc;
 
-use kitchen_client::{Caller, Request, Runtime, RuntimeError};
+use kitchen_client::Runtime;
 use kitchen_network::auth::{Authority, Peer};
 use kitchen_network::pair::{PairKey, PairReply, PairToken, ServeInfo, WebHello, WebWelcome};
-use prost::Message;
 
-use crate::{HELLO_TIMEOUT, MAX_REQUEST, ServerError, ServerResult, frames};
+use crate::{HELLO_TIMEOUT, ServerError, ServerResult, frames};
 
 /// Where and as what a server serves.
 #[derive(Clone, Debug)]
@@ -57,7 +56,7 @@ impl ServerOptions {
 
 pub(crate) struct State {
     pub(crate) authority: Arc<Authority>,
-    runtime: Arc<dyn Runtime>,
+    pub(crate) runtime: Arc<dyn Runtime>,
     pub(crate) names: Vec<String>,
     server_name: String,
     path: String,
@@ -334,21 +333,12 @@ async fn session(incoming: wtransport::endpoint::IncomingSession, state: Arc<Sta
     let _ = send.finish().await;
     tracing::info!("runtime server: {} connected ({})", peer.name, peer.permission);
     let peer = Arc::new(peer);
-    // One stream per call, answered concurrently
+    // One stream per call, answered concurrently. A call ends with its stream, so with the session
     loop {
         let Ok((mut send, mut recv)) = connection.accept_bi().await else { break };
         let (state, peer) = (state.clone(), peer.clone());
         tokio::spawn(async move {
-            let answer = match frames::read(&mut recv, MAX_REQUEST).await {
-                Ok(bytes) => {
-                    send.set_priority(priority(&bytes));
-                    answer(&state, &peer, &bytes).await
-                }
-                Err(e) => kitchen_wire::encode_answer(&Err(RuntimeError::Invalid(format!("not a request: {e}")))),
-            };
-            if frames::write(&mut send, &answer.encode_to_vec()).await.is_ok() {
-                let _ = send.finish().await;
-            }
+            crate::calls::serve(&state, &peer, &mut send, &mut recv).await;
         });
     }
     Ok(())
@@ -427,61 +417,9 @@ async fn identify(
     }
 }
 
-/// A call's answer stream's priority: answers that steer (a run's state, a cancel, the lists) go
-/// before bulk (a result's bytes, a region), so a page stays responsive while tiles stream.
-fn priority(bytes: &[u8]) -> i32 {
-    use kitchen_wire::pb::request::Call;
-    match kitchen_wire::pb::Request::decode(bytes).ok().and_then(|r| r.call) {
-        Some(
-            Call::ResultRead(_)
-            | Call::ResultRange(_)
-            | Call::ResultExport(_)
-            | Call::SourceRange(_)
-            | Call::Preview(_),
-        ) => 0,
-        _ => 10,
-    }
-}
-
-/// Whether `peer` may make `request`: running, cancelling, exporting and an app's own calls (they
-/// may change its state) need control.
-fn allowed(peer: &Peer, request: &Request) -> Result<(), RuntimeError> {
-    let changes = matches!(
-        request,
-        Request::Run { .. } | Request::RunCancel { .. } | Request::ResultExport { .. } | Request::AppCall { .. }
-    );
-    if changes && !peer.can_control() {
-        return Err(RuntimeError::Forbidden(format!(
-            "{} may read only: running, cancelling, exporting and the app's own calls need control",
-            peer.name
-        )));
-    }
-    Ok(())
-}
-
-/// One call's answer, made on the blocking pool.
-pub(crate) async fn answer(state: &Arc<State>, peer: &Arc<Peer>, bytes: &[u8]) -> kitchen_wire::pb::Answer {
-    let (caller, request) = match kitchen_wire::parse_request(bytes) {
-        Ok(call) => call,
-        Err(e) => return kitchen_wire::encode_answer(&Err(RuntimeError::Invalid(format!("not a request: {e}")))),
-    };
-    if let Err(e) = allowed(peer, &request) {
-        return kitchen_wire::encode_answer(&Err(e));
-    }
-    // The person is the one let in; what they called through is theirs to say
-    let via = if caller.via.is_empty() { "remote".to_string() } else { caller.via };
-    let caller = Caller::new(peer.name.clone(), via);
-    let runtime = state.runtime.clone();
-    let result = tokio::task::spawn_blocking(move || runtime.call_from_client(&caller, request))
-        .await
-        .unwrap_or_else(|e| Err(RuntimeError::Io(format!("the call failed: {e}"))));
-    kitchen_wire::encode_answer(&result)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use kitchen_network::pair::Permission;
 
     #[test]
     fn only_the_pages_own_origin_or_a_program_connects() {
@@ -491,30 +429,5 @@ mod tests {
         assert!(!same_origin(Some("https://evil.example"), "127.0.0.1:4433"));
         assert!(!same_origin(Some("http://localhost:9999"), "127.0.0.1:4433"));
         assert!(!same_origin(Some("null"), "127.0.0.1:4433"));
-    }
-
-    #[test]
-    fn steering_answers_go_before_bulk() {
-        let encode = |r: Request| kitchen_wire::encode_request(&Caller::new("a", "b"), &r).encode_to_vec();
-        let id = kitchen_contract::ContentId::of_bytes(b"x");
-        let range = Request::ResultRange {
-            id: id.clone(),
-            array: "0".into(),
-            start: vec![0],
-            size: vec![1],
-            compression: String::new(),
-        };
-        assert!(priority(&encode(Request::RunWatch { run: "r".into() })) > priority(&encode(range)));
-        assert!(priority(&encode(Request::Types)) > priority(&encode(Request::ResultRead { id })));
-    }
-
-    #[test]
-    fn a_read_only_peer_reads_but_does_not_run() {
-        let reader = Peer { name: "ben".into(), permission: Permission::Read, pairing_only: false };
-        let cancel = Request::RunCancel { run: "r".into() };
-        assert!(matches!(allowed(&reader, &cancel), Err(RuntimeError::Forbidden(_))));
-        assert!(allowed(&reader, &Request::Types).is_ok());
-        let controller = Peer { permission: Permission::Control, ..reader };
-        assert!(allowed(&controller, &cancel).is_ok());
     }
 }

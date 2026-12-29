@@ -10,6 +10,10 @@ repository = "https://github.com/neuro-kitchen/kitchen"
 publish.workspace = true
 readme = "README.md"
 
+[features]
+# The rules of standard §6 as tests, for whoever carries the runtime API (`conformance`)
+conformance = []
+
 [dependencies]
 kitchen-contract.workspace = true
 serde.workspace = true
@@ -21,3 +25,7 @@ thiserror.workspace = true
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
 kitchen-store.workspace = true
 jiff.workspace = true
+
+[[test]]
+name = "conformance"
+required-features = ["conformance"]

@@ -32,6 +32,15 @@ stdio (tools, tests).*
 | `table.open` | a path in the folder, the app's steps (JSON) | the table's id, name, rows and columns (name, Arrow type, role, unit, label): the table stays with the runtime |
 | `table.range` | a table's id, columns, first row, how many, the screen's view (sort, filters) | those rows as one Arrow IPC batch, and how many rows the view keeps |
 | `table.close` | a table's id | done: the runtime may let it go |
+| `methods` | — | the app's own calls (`app.call`) and its kinds of document, each with the JSON Schemas of what it takes and gives, and whether it changes anything |
+| `doc.open` | a kind, a path in the folder | the document: its id, revision and body; the same one for everyone who opens it (§6.5) |
+| `docs` | — | the documents open now |
+| `doc.get` | a document's id | where it is and what it holds |
+| `doc.apply` | a document's id, edits, optionally the revision they were made for | where it is now, and what each edit made |
+| `doc.undo` | a document's id, undo or redo | the document |
+| `doc.save` / `doc.close` | a document's id | the document / done |
+| `subscribe` | documents (some or all), runs | an event for each change, until either side ends it (§6.6) |
+| `source.view` | a source, rows, a range of samples, a width in columns, optionally ops applied first | the samples when they are few, else the least and greatest per column |
 | `offers` / `pin` | a screen | what it offers; pin an op there as a command |
 
 Paths a caller gives (`sources`, `source.*`, a `preview`'s filling) are inside the runtime's
@@ -60,8 +69,9 @@ The calls are one protobuf service (`kitchen.runtime.v1`, decision 0017), carrie
 Documents travel as their canonical JSON inside protobuf fields; tables as Arrow IPC; arrays as a
 header and raw bytes. On disk, documents are JSON or TOML, in every app.
 
-Over Connect, gRPC and gRPC-Web the service is one unary method, `Call(Request) returns (Answer)`;
-over WebTransport the same pair travels one per stream. The caller says who it is once (a token, or
+Over Connect, gRPC and gRPC-Web the service is one unary method, `Call(Request) returns (Answer)`,
+and one that streams a subscription's events, `Watch(Request) returns (stream Answer)`; over
+WebTransport the same messages travel one call per stream. The caller says who it is once (a token, or
 a pairing code that becomes one), and the runtime records that person as `by`, whatever the call
 says.
 
@@ -72,6 +82,45 @@ agent). The runtime records both on every run. What each may do (run, delete; co
 the runtime's setting: on a laptop, the person can do everything, and so can their agents, `via`
 recorded; on a lab server, the orchestrator's roles apply.
 
-## 6.4 Open questions
+## 6.4 One definition
+
+`runtime.proto` is the only definition of the calls. Agents and script panels see the same messages
+as JSON (protobuf's own mapping); documents, edits and op descriptions are JSON inside them, each
+with a JSON Schema that `methods`, `ops` or `types` gives. From contract 0.1 the file only grows: a
+test holds it against the last released one.
+
+## 6.5 Documents
+
+A document is work a person does over time: a sorting's curation, a session. **The runtime keeps it,
+not a screen**: a screen may close, crash or be replaced, and the work is still there.
+
+- Opening a document that is open gives the same one. Two people, or a person and an agent, work on
+  one document and see each other's edits.
+- Edits go in one at a time, in the order they arrive. `doc.apply` applies all its edits or none. An
+  edit that no longer makes sense (its unit was merged away) is refused, and says why; one that
+  still does is applied, even if the document moved on. A caller that wants certainty names the
+  revision it saw, and is refused with `conflict` when it is not the current one.
+- What an edit makes (a new unit's number) is chosen by the document, never by the caller.
+- Undo takes back the last `doc.apply`, whoever made it. Every edit records who made it, through
+  what, and when.
+- A document closed by everyone is let go, unless it has unsaved edits.
+- Saving checks that the file is the one that was read; when something else wrote it, the save is
+  refused with `conflict` and nothing is lost.
+
+## 6.6 Events
+
+A subscription starts with one event per thing it watches, saying where it is now, so nothing is
+missed between reading and watching. Events carry the edits just applied and what each made; a
+subscriber that follows them needs no other read. One that is too slow is told how many events were left out and reads
+again: the runtime never waits for a subscriber.
+
+## 6.7 Views and cancelling
+
+`source.view` answers what a screen can show, never more. In process its values are handed over as
+they are; on the wire they are one chunk. A caller that no longer needs an answer resets the call's
+stream (in process: a flag), and the runtime stops working on it. Views have a lower priority than
+edits and events.
+
+## 6.8 Open questions
 
 - None left from the first draft (previews are each app's: decision 0016).

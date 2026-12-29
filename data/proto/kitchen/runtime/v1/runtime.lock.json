@@ -1,18 +1,38 @@
 {
   "kitchen.runtime.v1.Answer": {
+    "app_answer": "17 bytes optional oneof:answer",
+    "applied": "23 kitchen.runtime.v1.Applied optional oneof:answer",
     "array": "12 kitchen.runtime.v1.ArrayInfo optional oneof:answer",
     "bytes": "8 bytes optional oneof:answer",
     "checked": "4 kitchen.runtime.v1.Checked optional oneof:answer",
+    "described": "15 bytes optional oneof:answer",
+    "doc": "22 kitchen.runtime.v1.DocState optional oneof:answer",
+    "docs": "21 kitchen.runtime.v1.DocList optional oneof:answer",
     "done": "10 kitchen.runtime.v1.Done optional oneof:answer",
     "error": "11 kitchen.runtime.v1.Error optional oneof:answer",
+    "event": "24 kitchen.runtime.v1.Event optional oneof:answer",
     "lineage": "9 kitchen.runtime.v1.Documents optional oneof:answer",
+    "methods": "20 kitchen.runtime.v1.MethodList optional oneof:answer",
     "ops": "3 kitchen.runtime.v1.Documents optional oneof:answer",
+    "previewed": "16 kitchen.runtime.v1.Previewed optional oneof:answer",
     "region": "13 kitchen.runtime.v1.Chunk optional oneof:answer",
     "results": "7 kitchen.runtime.v1.Documents optional oneof:answer",
+    "rows": "19 kitchen.runtime.v1.Chunk optional oneof:answer",
     "run": "6 kitchen.runtime.v1.RunState optional oneof:answer",
+    "sources": "14 kitchen.runtime.v1.Documents optional oneof:answer",
     "started": "5 kitchen.runtime.v1.Started optional oneof:answer",
+    "table": "18 bytes optional oneof:answer",
     "types": "2 kitchen.runtime.v1.Documents optional oneof:answer",
+    "viewed": "25 kitchen.runtime.v1.Viewed optional oneof:answer",
     "welcome": "1 kitchen.runtime.v1.Welcome optional oneof:answer"
+  },
+  "kitchen.runtime.v1.AppCall": {
+    "body": "2 bytes optional",
+    "method": "1 string optional"
+  },
+  "kitchen.runtime.v1.Applied": {
+    "info": "1 kitchen.runtime.v1.DocInfo optional",
+    "made": "2 bytes repeated"
   },
   "kitchen.runtime.v1.ArrayInfo": {
     "chunks": "3 uint64 repeated",
@@ -40,6 +60,58 @@
     "shape": "6 uint64 repeated",
     "stream": "1 string optional"
   },
+  "kitchen.runtime.v1.DocApply": {
+    "doc": "1 string optional",
+    "edits": "2 bytes repeated",
+    "if_revision": "3 uint64 optional oneof:_if_revision"
+  },
+  "kitchen.runtime.v1.DocChanged": {
+    "by": "2 kitchen.runtime.v1.Caller optional",
+    "closed": "4 bool optional",
+    "edits": "3 bytes repeated",
+    "info": "1 kitchen.runtime.v1.DocInfo optional",
+    "made": "5 bytes repeated"
+  },
+  "kitchen.runtime.v1.DocClose": {
+    "doc": "1 string optional"
+  },
+  "kitchen.runtime.v1.DocGet": {
+    "doc": "1 string optional"
+  },
+  "kitchen.runtime.v1.DocInfo": {
+    "can_redo": "7 bool optional",
+    "can_undo": "6 bool optional",
+    "doc": "1 string optional",
+    "kind": "2 string optional",
+    "path": "3 string optional",
+    "revision": "4 uint64 optional",
+    "unsaved": "5 bool optional"
+  },
+  "kitchen.runtime.v1.DocKind": {
+    "body": "4 bytes optional",
+    "edit": "3 bytes optional",
+    "kind": "1 string optional",
+    "summary": "2 string optional"
+  },
+  "kitchen.runtime.v1.DocList": {
+    "docs": "1 kitchen.runtime.v1.DocInfo repeated"
+  },
+  "kitchen.runtime.v1.DocOpen": {
+    "kind": "1 string optional",
+    "path": "2 string optional"
+  },
+  "kitchen.runtime.v1.DocSave": {
+    "doc": "1 string optional"
+  },
+  "kitchen.runtime.v1.DocState": {
+    "body": "2 bytes optional",
+    "info": "1 kitchen.runtime.v1.DocInfo optional"
+  },
+  "kitchen.runtime.v1.DocUndo": {
+    "doc": "1 string optional",
+    "redo": "2 bool optional"
+  },
+  "kitchen.runtime.v1.Docs": {},
   "kitchen.runtime.v1.Documents": {
     "items": "1 bytes repeated"
   },
@@ -47,6 +119,12 @@
   "kitchen.runtime.v1.Error": {
     "kind": "1 string optional",
     "message": "2 string optional"
+  },
+  "kitchen.runtime.v1.Event": {
+    "doc": "2 kitchen.runtime.v1.DocChanged optional oneof:event",
+    "missed": "4 kitchen.runtime.v1.Missed optional oneof:event",
+    "run": "3 kitchen.runtime.v1.RunChanged optional oneof:event",
+    "sequence": "1 uint64 optional"
   },
   "kitchen.runtime.v1.Filling": {
     "sources": "1 kitchen.runtime.v1.Filling.SourcesEntry repeated"
@@ -61,6 +139,21 @@
   },
   "kitchen.runtime.v1.Lineage": {
     "id": "1 string optional"
+  },
+  "kitchen.runtime.v1.Method": {
+    "changes": "3 bool optional",
+    "gives": "5 bytes optional",
+    "name": "1 string optional",
+    "summary": "2 string optional",
+    "takes": "4 bytes optional"
+  },
+  "kitchen.runtime.v1.MethodList": {
+    "kinds": "2 kitchen.runtime.v1.DocKind repeated",
+    "methods": "1 kitchen.runtime.v1.Method repeated"
+  },
+  "kitchen.runtime.v1.Methods": {},
+  "kitchen.runtime.v1.Missed": {
+    "events": "1 uint64 optional"
   },
   "kitchen.runtime.v1.OpsFilter": {
     "by_offers": "3 bool optional",
@@ -77,17 +170,40 @@
   "kitchen.runtime.v1.PipelineCheck": {
     "pipeline": "1 bytes optional"
   },
+  "kitchen.runtime.v1.Preview": {
+    "filling": "2 kitchen.runtime.v1.Filling optional",
+    "options": "4 bytes optional",
+    "region": "3 kitchen.runtime.v1.Region optional",
+    "target": "1 bytes optional"
+  },
+  "kitchen.runtime.v1.Previewed": {
+    "outputs": "1 kitchen.runtime.v1.Chunk repeated"
+  },
+  "kitchen.runtime.v1.Processing": {
+    "nodes": "2 bytes repeated",
+    "rows": "1 uint32 repeated"
+  },
   "kitchen.runtime.v1.Queued": {},
   "kitchen.runtime.v1.Region": {
     "size": "2 uint64 repeated",
     "start": "1 uint64 repeated"
   },
   "kitchen.runtime.v1.Request": {
+    "app_call": "19 kitchen.runtime.v1.AppCall optional oneof:call",
     "caller": "1 kitchen.runtime.v1.Caller optional",
+    "doc_apply": "27 kitchen.runtime.v1.DocApply optional oneof:call",
+    "doc_close": "30 kitchen.runtime.v1.DocClose optional oneof:call",
+    "doc_get": "26 kitchen.runtime.v1.DocGet optional oneof:call",
+    "doc_open": "24 kitchen.runtime.v1.DocOpen optional oneof:call",
+    "doc_save": "29 kitchen.runtime.v1.DocSave optional oneof:call",
+    "doc_undo": "28 kitchen.runtime.v1.DocUndo optional oneof:call",
+    "docs": "25 kitchen.runtime.v1.Docs optional oneof:call",
     "hello": "2 kitchen.runtime.v1.Hello optional oneof:call",
     "lineage": "12 kitchen.runtime.v1.Lineage optional oneof:call",
+    "methods": "23 kitchen.runtime.v1.Methods optional oneof:call",
     "ops": "4 kitchen.runtime.v1.OpsFilter optional oneof:call",
     "pipeline_check": "5 kitchen.runtime.v1.PipelineCheck optional oneof:call",
+    "preview": "18 kitchen.runtime.v1.Preview optional oneof:call",
     "result_array": "13 kitchen.runtime.v1.ResultArray optional oneof:call",
     "result_export": "11 kitchen.runtime.v1.ResultExport optional oneof:call",
     "result_range": "14 kitchen.runtime.v1.ResultRange optional oneof:call",
@@ -96,6 +212,14 @@
     "run": "6 kitchen.runtime.v1.Run optional oneof:call",
     "run_cancel": "8 kitchen.runtime.v1.RunCancel optional oneof:call",
     "run_watch": "7 kitchen.runtime.v1.RunWatch optional oneof:call",
+    "source_describe": "16 kitchen.runtime.v1.SourceDescribe optional oneof:call",
+    "source_range": "17 kitchen.runtime.v1.SourceRange optional oneof:call",
+    "source_view": "32 kitchen.runtime.v1.SourceView optional oneof:call",
+    "sources": "15 kitchen.runtime.v1.Sources optional oneof:call",
+    "subscribe": "31 kitchen.runtime.v1.Subscribe optional oneof:call",
+    "table_close": "22 kitchen.runtime.v1.TableClose optional oneof:call",
+    "table_open": "20 kitchen.runtime.v1.TableOpen optional oneof:call",
+    "table_range": "21 kitchen.runtime.v1.TableRange optional oneof:call",
     "types": "3 kitchen.runtime.v1.Types optional oneof:call"
   },
   "kitchen.runtime.v1.ResultArray": {
@@ -129,6 +253,10 @@
   "kitchen.runtime.v1.RunCancel": {
     "run": "1 string optional"
   },
+  "kitchen.runtime.v1.RunChanged": {
+    "run": "1 string optional",
+    "state": "2 kitchen.runtime.v1.RunState optional"
+  },
   "kitchen.runtime.v1.RunState": {
     "ended": "3 bytes optional oneof:state",
     "queued": "1 kitchen.runtime.v1.Queued optional oneof:state",
@@ -145,11 +273,56 @@
     "path": "2 kitchen.runtime.v1.PathSource optional oneof:by",
     "result": "1 string optional oneof:by"
   },
+  "kitchen.runtime.v1.SourceDescribe": {
+    "path": "1 string optional"
+  },
+  "kitchen.runtime.v1.SourceRange": {
+    "array": "2 string optional",
+    "compression": "4 string optional",
+    "path": "1 string optional",
+    "region": "3 kitchen.runtime.v1.Region optional"
+  },
+  "kitchen.runtime.v1.SourceView": {
+    "compression": "8 string optional",
+    "end": "5 uint64 optional",
+    "path": "1 string optional",
+    "processing": "7 kitchen.runtime.v1.Processing optional",
+    "rows": "3 uint32 repeated",
+    "source": "2 string optional",
+    "start": "4 uint64 optional",
+    "width": "6 uint32 optional"
+  },
+  "kitchen.runtime.v1.Sources": {},
   "kitchen.runtime.v1.Started": {
     "batch": "1 string optional",
     "runs": "2 string repeated"
   },
+  "kitchen.runtime.v1.Subscribe": {
+    "all_docs": "2 bool optional",
+    "docs": "1 string repeated",
+    "runs": "3 string repeated"
+  },
+  "kitchen.runtime.v1.TableClose": {
+    "table": "1 string optional"
+  },
+  "kitchen.runtime.v1.TableOpen": {
+    "path": "1 string optional",
+    "steps": "2 bytes optional"
+  },
+  "kitchen.runtime.v1.TableRange": {
+    "columns": "2 string repeated",
+    "compression": "6 string optional",
+    "len": "4 uint64 optional",
+    "start": "3 uint64 optional",
+    "table": "1 string optional",
+    "view": "5 bytes optional"
+  },
   "kitchen.runtime.v1.Types": {},
+  "kitchen.runtime.v1.Viewed": {
+    "complete": "2 bool optional",
+    "reduced": "1 bool optional",
+    "values": "3 kitchen.runtime.v1.Chunk optional"
+  },
   "kitchen.runtime.v1.Welcome": {
     "apps": "3 string repeated",
     "capabilities": "2 string repeated",

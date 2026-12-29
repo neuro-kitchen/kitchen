@@ -8,12 +8,14 @@
 //! crate stays their one definition and content ids stay hashes of canonical JSON.
 
 pub mod chunk;
+mod documents;
 
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
 
 use kitchen_client::{
-    Answer, Caller, OpsFilter, PreviewOutput, Request, ResultsFilter, RunState, RuntimeError, Source, Target,
+    Answer, Caller, DocState, OpsFilter, PreviewOutput, Request, ResultsFilter, RunState, RuntimeError, Source, Target,
+    Watched,
 };
 use kitchen_contract::{ContentId, Format, Type};
 use prost::Message;
@@ -160,6 +162,24 @@ pub fn encode_request(caller: &Caller, request: &Request) -> pb::Request {
             compression: compression.clone(),
         }),
         Request::TableClose { table } => Call::TableClose(pb::TableClose { table: table.clone() }),
+        Request::Methods => Call::Methods(pb::Methods {}),
+        Request::DocOpen { kind, path } => Call::DocOpen(pb::DocOpen { kind: kind.clone(), path: path.clone() }),
+        Request::Docs => Call::Docs(pb::Docs {}),
+        Request::DocGet { doc } => Call::DocGet(pb::DocGet { doc: doc.clone() }),
+        Request::DocApply { doc, edits, if_revision } => Call::DocApply(pb::DocApply {
+            doc: doc.clone(),
+            edits: edits.iter().map(json).collect(),
+            if_revision: *if_revision,
+        }),
+        Request::DocUndo { doc, redo } => Call::DocUndo(pb::DocUndo { doc: doc.clone(), redo: *redo }),
+        Request::DocSave { doc } => Call::DocSave(pb::DocSave { doc: doc.clone() }),
+        Request::DocClose { doc } => Call::DocClose(pb::DocClose { doc: doc.clone() }),
+        Request::Subscribe { watch } => Call::Subscribe(pb::Subscribe {
+            docs: watch.docs.clone(),
+            all_docs: watch.all_docs,
+            runs: watch.runs.clone(),
+        }),
+        Request::SourceView { view } => Call::SourceView(documents::encode_view(view)),
     };
     pb::Request { caller: Some(pb::Caller { by: caller.by.clone(), via: caller.via.clone() }), call: Some(call) }
 }
@@ -267,6 +287,22 @@ pub fn decode_request(message: pb::Request) -> Result<(Caller, Request), WireErr
             compression: t.compression,
         },
         Call::TableClose(t) => Request::TableClose { table: t.table },
+        Call::Methods(_) => Request::Methods,
+        Call::DocOpen(d) => Request::DocOpen { kind: d.kind, path: d.path },
+        Call::Docs(_) => Request::Docs,
+        Call::DocGet(d) => Request::DocGet { doc: d.doc },
+        Call::DocApply(d) => Request::DocApply {
+            doc: d.doc,
+            edits: d.edits.iter().map(|e| from_json(e)).collect::<Result<_, _>>()?,
+            if_revision: d.if_revision,
+        },
+        Call::DocUndo(d) => Request::DocUndo { doc: d.doc, redo: d.redo },
+        Call::DocSave(d) => Request::DocSave { doc: d.doc },
+        Call::DocClose(d) => Request::DocClose { doc: d.doc },
+        Call::Subscribe(s) => {
+            Request::Subscribe { watch: Watched { docs: s.docs, all_docs: s.all_docs, runs: s.runs } }
+        }
+        Call::SourceView(v) => Request::SourceView { view: documents::decode_view(v)? },
     };
     Ok((caller, request))
 }
@@ -288,6 +324,28 @@ fn filling(f: pb::Filling) -> Result<BTreeMap<String, Source>, WireError> {
     Ok(filling)
 }
 
+fn encode_state(state: &RunState) -> pb::RunState {
+    use pb::run_state::State;
+    pb::RunState {
+        state: Some(match state {
+            RunState::Queued => State::Queued(pb::Queued {}),
+            RunState::Running { done, pieces } => {
+                State::Running(pb::Running { done: *done as u64, pieces: *pieces as u64 })
+            }
+            RunState::Ended { record } => State::Ended(json(record)),
+        }),
+    }
+}
+
+fn decode_state(state: pb::RunState) -> Result<RunState, WireError> {
+    use pb::run_state::State;
+    Ok(match state.state.ok_or_else(|| err("an empty run state"))? {
+        State::Queued(_) => RunState::Queued,
+        State::Running(x) => RunState::Running { done: x.done as usize, pieces: x.pieces as usize },
+        State::Ended(b) => RunState::Ended { record: Box::new(from_json(&b)?) },
+    })
+}
+
 fn docs<T: serde::Serialize>(items: &[T]) -> pb::Documents {
     pb::Documents { items: items.iter().map(json).collect() }
 }
@@ -306,6 +364,7 @@ pub fn encode_answer(answer: &Result<Answer, RuntimeError>) -> pb::Answer {
                 RuntimeError::Invalid(m) => ("invalid", m),
                 RuntimeError::Unsupported(m) => ("unsupported", m),
                 RuntimeError::Forbidden(m) => ("forbidden", m),
+                RuntimeError::Conflict(m) => ("conflict", m),
                 RuntimeError::Io(m) => ("io", m),
             };
             A::Error(pb::Error { kind: kind.into(), message: message.clone() })
@@ -321,15 +380,7 @@ pub fn encode_answer(answer: &Result<Answer, RuntimeError>) -> pb::Answer {
             A::Checked(pb::Checked { order: order.clone(), margin: json(margin), problems: problems.clone() })
         }
         Ok(Answer::Started { batch, runs }) => A::Started(pb::Started { batch: batch.clone(), runs: runs.clone() }),
-        Ok(Answer::Run { state }) => A::Run(pb::RunState {
-            state: Some(match state {
-                RunState::Queued => pb::run_state::State::Queued(pb::Queued {}),
-                RunState::Running { done, pieces } => {
-                    pb::run_state::State::Running(pb::Running { done: *done as u64, pieces: *pieces as u64 })
-                }
-                RunState::Ended { record } => pb::run_state::State::Ended(json(record)),
-            }),
-        }),
+        Ok(Answer::Run { state }) => A::Run(encode_state(state)),
         Ok(Answer::Results { results }) => A::Results(docs(results)),
         Ok(Answer::Bytes { bytes }) => A::Bytes(bytes.clone()),
         Ok(Answer::Lineage { runs }) => A::Lineage(docs(runs)),
@@ -364,6 +415,24 @@ pub fn encode_answer(answer: &Result<Answer, RuntimeError>) -> pb::Answer {
             c.region = Some(pb::Region { start: vec![rows.start], size: vec![rows.total] });
             A::Rows(c)
         }
+        Ok(Answer::Methods { methods, kinds }) => A::Methods(documents::encode_methods(methods, kinds)),
+        Ok(Answer::Docs { docs }) => A::Docs(pb::DocList { docs: docs.iter().map(documents::encode_info).collect() }),
+        Ok(Answer::Doc { state }) => {
+            A::Doc(pb::DocState { info: Some(documents::encode_info(&state.info)), body: json(&state.body) })
+        }
+        Ok(Answer::Applied { info, made }) => {
+            A::Applied(pb::Applied { info: Some(documents::encode_info(info)), made: made.iter().map(json).collect() })
+        }
+        Ok(Answer::Event { event }) => A::Event(documents::encode_event(event)),
+        Ok(Answer::Viewed { reduced, complete, shape, values, compression }) => {
+            let compression = chunk::Compression::parse(compression).unwrap_or(chunk::Compression::None);
+            let mut data = Vec::with_capacity(4 * values.len());
+            for value in values {
+                data.extend_from_slice(&value.to_le_bytes());
+            }
+            let values = chunk::array("view", 0, "f32", shape, None, 0, &data, compression, true);
+            A::Viewed(pb::Viewed { reduced: *reduced, complete: *complete, values: Some(values) })
+        }
     };
     pb::Answer { answer: Some(a) }
 }
@@ -378,6 +447,7 @@ pub fn decode_answer(message: pb::Answer) -> Result<Result<Answer, RuntimeError>
                 "invalid" => RuntimeError::Invalid(e.message),
                 "unsupported" => RuntimeError::Unsupported(e.message),
                 "forbidden" => RuntimeError::Forbidden(e.message),
+                "conflict" => RuntimeError::Conflict(e.message),
                 _ => RuntimeError::Io(e.message),
             }));
         }
@@ -386,15 +456,7 @@ pub fn decode_answer(message: pb::Answer) -> Result<Result<Answer, RuntimeError>
         A::Ops(d) => Answer::Ops { ops: undocs(d)? },
         A::Checked(c) => Answer::Checked { order: c.order, margin: from_json(&c.margin)?, problems: c.problems },
         A::Started(s) => Answer::Started { batch: s.batch, runs: s.runs },
-        A::Run(r) => Answer::Run {
-            state: match r.state.ok_or_else(|| err("an empty run state"))? {
-                pb::run_state::State::Queued(_) => RunState::Queued,
-                pb::run_state::State::Running(x) => {
-                    RunState::Running { done: x.done as usize, pieces: x.pieces as usize }
-                }
-                pb::run_state::State::Ended(b) => RunState::Ended { record: Box::new(from_json(&b)?) },
-            },
-        },
+        A::Run(r) => Answer::Run { state: decode_state(r)? },
         A::Results(d) => Answer::Results { results: undocs(d)? },
         A::Bytes(b) => Answer::Bytes { bytes: b },
         A::Lineage(d) => Answer::Lineage { runs: undocs(d)? },
@@ -432,6 +494,34 @@ pub fn decode_answer(message: pb::Answer) -> Result<Result<Answer, RuntimeError>
                     ipc,
                     compression: c.compression,
                 },
+            }
+        }
+        A::Methods(m) => {
+            let (methods, kinds) = documents::decode_methods(m)?;
+            Answer::Methods { methods, kinds }
+        }
+        A::Docs(d) => Answer::Docs { docs: d.docs.into_iter().map(documents::decode_info).collect() },
+        A::Doc(d) => {
+            Answer::Doc { state: DocState { info: documents::required_info(d.info)?, body: from_json(&d.body)? } }
+        }
+        A::Applied(a) => Answer::Applied {
+            info: documents::required_info(a.info)?,
+            made: a.made.iter().map(|m| from_json(m)).collect::<Result<_, _>>()?,
+        },
+        A::Event(e) => Answer::Event { event: documents::decode_event(e)? },
+        A::Viewed(v) => {
+            let c = v.values.ok_or_else(|| err("a view without values"))?;
+            if c.dtype != "f32" {
+                return Err(err(format!("a view's values are f32, not {}", c.dtype)));
+            }
+            let data = chunk::bytes(&c)?;
+            let values = data.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).collect();
+            Answer::Viewed {
+                reduced: v.reduced,
+                complete: v.complete,
+                shape: c.shape,
+                values,
+                compression: c.compression,
             }
         }
     }))

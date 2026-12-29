@@ -6,22 +6,44 @@
 //! A view-model, the Python package, a generated page and an agent all reach the runtime through a
 //! [`Runtime`]: in the app it is [`Local`]; across the network it is a connection to a server
 //! (WebTransport, or Connect as the fallback: step 4c and 4d), which carries the same messages.
+//!
+//! The work people do is kept as [`Documents`] of the app's [`Kind`]s, and whoever watches is told
+//! of changes through [`Events`]; a call no longer wanted is stopped with a [`Cancel`].
 
 pub mod calls;
+pub mod cancel;
 #[cfg(not(target_family = "wasm"))]
 mod clients;
+#[cfg(all(feature = "conformance", not(target_family = "wasm")))]
+pub mod conformance;
+pub mod documents;
+pub mod events;
+mod feed;
+pub mod host;
 #[cfg(not(target_family = "wasm"))]
 pub mod local;
 pub mod runtime;
 pub mod tables;
 
+use std::sync::{Mutex, MutexGuard};
+
 pub use calls::{
-    Answer, Caller, OpsFilter, PreviewOutput, Request, ResultsFilter, RunState, RuntimeError, Source, SourceEntry,
-    Target,
+    Answer, Caller, OpsFilter, PreviewOutput, Processing, Request, ResultsFilter, RunState, RuntimeError, Source,
+    SourceEntry, SourceView, Target, Viewed, Watched,
 };
+pub use cancel::{Cancel, Cancelled};
 #[cfg(not(target_family = "wasm"))]
 pub use clients::{for_clients, inside, new_for_clients};
+pub use documents::{Change, DocInfo, DocKind, DocState, Document, Event, Kind, Method};
+pub use events::{EVENTS_WAITING, EventSender, Events};
+pub use feed::Reach;
+pub use host::Documents;
 #[cfg(not(target_family = "wasm"))]
-pub use local::{Cancel, Job, Local, MAX_REGION_BYTES, Produced, Runner};
+pub use local::{Job, Local, MAX_REGION_BYTES, Produced, Runner};
 pub use runtime::{Reply, Runtime};
 pub use tables::{TableColumn, TableInfo, TableRows};
+
+/// Locks `mutex`, also after a thread that held it panicked.
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|e| e.into_inner())
+}

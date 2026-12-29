@@ -4,7 +4,7 @@
 
 use std::path::{Component, Path, PathBuf};
 
-use crate::calls::{Request, RuntimeError, Source};
+use crate::calls::{Request, RuntimeError, Source, SourceView};
 use crate::runtime::Reply;
 
 fn refused(path: &Path, why: &str) -> RuntimeError {
@@ -26,7 +26,7 @@ pub fn inside(folder: &Path, path: &Path) -> Result<PathBuf, RuntimeError> {
 
 /// `path` with its links followed: the part of it that is there, then the rest as it is. `None`
 /// for a link that leads nowhere (a write would follow it).
-fn resolve(path: &Path) -> Option<PathBuf> {
+pub(crate) fn resolve(path: &Path) -> Option<PathBuf> {
     let mut rest = Vec::new();
     let mut at = path;
     loop {
@@ -63,8 +63,14 @@ pub fn new_for_clients(folder: &Path, app: &str, path: &Path) -> Result<PathBuf,
     Ok(full)
 }
 
-/// A client's `request` with its files where they may be, or why it is refused.
-pub(crate) fn confined(folder: &Path, app: &str, mut request: Request) -> Reply<Request> {
+/// A client's `request` with its files where they may be, or why it is refused; `doc` refuses a
+/// document the client may not name.
+pub(crate) fn confined(
+    folder: &Path,
+    app: &str,
+    doc: &dyn Fn(&str) -> Reply<()>,
+    mut request: Request,
+) -> Reply<Request> {
     let source = |s: &mut Source| -> Reply<()> {
         if let Source::Path { path, .. } = s {
             *path = for_clients(folder, app, path)?;
@@ -76,14 +82,41 @@ pub(crate) fn confined(folder: &Path, app: &str, mut request: Request) -> Reply<
         Request::Preview { filling, .. } => filling.values_mut().try_for_each(source)?,
         Request::ResultExport { path, .. } => *path = new_for_clients(folder, app, path)?,
         // The path checked is the one read: a link changed in between leads nowhere else
-        Request::SourceDescribe { path } | Request::SourceRange { path, .. } => {
+        Request::SourceDescribe { path }
+        | Request::SourceRange { path, .. }
+        | Request::DocOpen { path, .. }
+        | Request::SourceView { view: SourceView { path, .. } } => {
             *path = for_clients(folder, app, Path::new(path))?.to_string_lossy().into_owned();
         }
         // May be a name of the app's (an example), so it goes on as it is; the app checks it again
         Request::TableOpen { path, .. } => {
             for_clients(folder, app, Path::new(path))?;
         }
-        _ => {}
+        Request::DocGet { doc: id }
+        | Request::DocApply { doc: id, .. }
+        | Request::DocUndo { doc: id, .. }
+        | Request::DocSave { doc: id }
+        | Request::DocClose { doc: id } => doc(id)?,
+        Request::Subscribe { watch } => watch.docs.iter().try_for_each(|id| doc(id))?,
+        // These name no file: ids the store or the app gave, and the app's own calls, whose paths
+        // the app checks. `Docs` is answered with the documents a client may name
+        Request::Hello { .. }
+        | Request::Types
+        | Request::Ops { .. }
+        | Request::PipelineCheck { .. }
+        | Request::RunWatch { .. }
+        | Request::RunCancel { .. }
+        | Request::Results { .. }
+        | Request::ResultRead { .. }
+        | Request::ResultArray { .. }
+        | Request::ResultRange { .. }
+        | Request::Lineage { .. }
+        | Request::Sources
+        | Request::AppCall { .. }
+        | Request::TableRange { .. }
+        | Request::TableClose { .. }
+        | Request::Methods
+        | Request::Docs => {}
     }
     Ok(request)
 }
@@ -127,6 +160,10 @@ mod tests {
     #[test]
     fn a_clients_runs_and_exports_stay_in_the_folder() {
         let dir = folder("requests");
+        let doc = |id: &str| {
+            if id == "doc-1" { Ok(()) } else { Err(RuntimeError::NotFound(id.into())) }
+        };
+        let confined = |folder: &Path, app: &str, request: Request| super::confined(folder, app, &doc, request);
         let run = |path: &str| {
             let source = Source::Path { path: path.into(), ty: Type::new("table"), format: Format("csv".into()) };
             let target = Target::Pipeline { pipeline: Pipeline::new("lucem") };
@@ -143,6 +180,15 @@ mod tests {
         let export =
             |p: &str| confined(&dir, "lucem", Request::ResultExport { id: ContentId::of_bytes(b"x"), path: p.into() });
         assert!(export("b.csv").is_ok());
+        let open = |p: &str| confined(&dir, "lucem", Request::DocOpen { kind: "list".into(), path: p.into() });
+        assert!(open("a.csv").is_ok() && open("/etc/passwd").is_err() && open(".lucem/authority").is_err());
+        let view = |p: &str| {
+            let view = SourceView { path: p.into(), ..Default::default() };
+            confined(&dir, "lucem", Request::SourceView { view })
+        };
+        assert!(view("a.csv").is_ok() && view("../a.csv").is_err());
+        let get = |id: &str| confined(&dir, "lucem", Request::DocGet { doc: id.into() });
+        assert!(get("doc-1").is_ok() && get("doc-2").is_err());
         assert!(export("a.csv").is_err() && export("/tmp/b.csv").is_err() && export(".lucem/ops/x.py").is_err());
         let _ = std::fs::remove_dir_all(&dir);
     }

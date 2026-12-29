@@ -1,12 +1,16 @@
 //! The fallback on TCP (decision 0017): the same calls over Connect, gRPC and gRPC-Web, from the
 //! same `.proto`, for networks that block UDP and for clients that speak only gRPC (a Python
-//! notebook, another language's generated stub). One unary method,
-//! `POST /kitchen.runtime.v1.Runtime/Call`, answered by hand on hyper: each protocol is a few
-//! bytes of framing around the same `Request` and `Answer`.
+//! notebook, another language's generated stub). Two methods, answered by hand on hyper: each
+//! protocol is a few bytes of framing around the same `Request` and `Answer`.
+//!
+//! - `POST /kitchen.runtime.v1.Runtime/Call`: unary, every call but `Subscribe`.
+//! - `POST /kitchen.runtime.v1.Runtime/Watch`: server streaming, a `Subscribe` answered with an
+//!   `Answer` per event until either side ends it.
 //!
 //! | Content type | Protocol | Body |
 //! |---|---|---|
 //! | `application/proto`, `application/json` | Connect (unary) | the message (JSON: protobuf's own mapping) |
+//! | `application/connect+proto`, `application/connect+json` | Connect (`Watch`) | a 5-byte prefix, the message; the end as a last JSON frame |
 //! | `application/grpc[+proto]` | gRPC (HTTP/2) | a 5-byte prefix, the message; `grpc-status` in trailers |
 //! | `application/grpc-web[+proto]` | gRPC-Web | as gRPC, the trailers as a last frame of the body |
 //!
@@ -29,14 +33,19 @@ use hyper::{Method, Request, Response, StatusCode};
 use prost::Message;
 use prost_reflect::{DescriptorPool, DynamicMessage, MessageDescriptor};
 
+use kitchen_client::{Events, RuntimeError};
 use kitchen_network::auth::Peer;
 use kitchen_network::pair::{PairHello, PairReply, PairToken};
 
-use crate::server::{State, answer, same_origin};
+use crate::calls::{answer, event_answer, is_subscribe, subscribe};
+use crate::server::{State, same_origin};
 use crate::{HELLO_TIMEOUT, MAX_HELLO, MAX_REQUEST};
 
-/// The one method's path.
+/// The path of a call with one answer.
 pub const CALL_PATH: &str = "/kitchen.runtime.v1.Runtime/Call";
+
+/// The path of a subscription, answered with a stream of events.
+pub const WATCH_PATH: &str = "/kitchen.runtime.v1.Runtime/Watch";
 
 /// Pairing over HTTP, first step: a [`PairHello`] (JSON) → `{"pairing": id, "reply": PairReply}`.
 pub const PAIR_START_PATH: &str = "/kitchen.runtime.v1.Pairing/Start";
@@ -53,6 +62,8 @@ pub const WELCOME_PATH: &str = "/kitchen.runtime.v1.Session/Welcome";
 enum Protocol {
     ConnectProto,
     ConnectJson,
+    ConnectStreamProto,
+    ConnectStreamJson,
     Grpc,
     GrpcWeb,
 }
@@ -63,6 +74,8 @@ impl Protocol {
         match base.as_str() {
             "application/proto" => Some(Self::ConnectProto),
             "application/json" => Some(Self::ConnectJson),
+            "application/connect+proto" => Some(Self::ConnectStreamProto),
+            "application/connect+json" => Some(Self::ConnectStreamJson),
             "application/grpc" | "application/grpc+proto" => Some(Self::Grpc),
             "application/grpc-web" | "application/grpc-web+proto" => Some(Self::GrpcWeb),
             _ => None,
@@ -73,13 +86,37 @@ impl Protocol {
         match self {
             Self::ConnectProto => "application/proto",
             Self::ConnectJson => "application/json",
+            Self::ConnectStreamProto => "application/connect+proto",
+            Self::ConnectStreamJson => "application/connect+json",
             Self::Grpc => "application/grpc+proto",
             Self::GrpcWeb => "application/grpc-web+proto",
         }
     }
 
     fn framed(self) -> bool {
-        matches!(self, Self::Grpc | Self::GrpcWeb)
+        !matches!(self, Self::ConnectProto | Self::ConnectJson)
+    }
+
+    fn json(self) -> bool {
+        matches!(self, Self::ConnectJson | Self::ConnectStreamJson)
+    }
+
+    /// Whether it carries the method at `path`: Connect has other content types for a stream.
+    fn carries(self, path: &str) -> bool {
+        match self {
+            Self::Grpc | Self::GrpcWeb => true,
+            Self::ConnectProto | Self::ConnectJson => path == CALL_PATH,
+            Self::ConnectStreamProto | Self::ConnectStreamJson => path == WATCH_PATH,
+        }
+    }
+
+    /// What ends a stream that went well: a last frame, or trailers.
+    fn end(self) -> (Option<Bytes>, Option<HeaderMap>) {
+        match self {
+            Self::Grpc => (None, Some(grpc_trailers(0, ""))),
+            Self::GrpcWeb => (Some(trailer_frame(&grpc_trailers(0, ""))), None),
+            _ => (Some(frame(CONNECT_END, b"{}")), None),
+        }
     }
 }
 
@@ -116,31 +153,49 @@ impl Code {
     }
 }
 
-/// A body of at most one data frame and then, for gRPC, the trailers.
+/// The flag of the frame that ends a Connect stream.
+const CONNECT_END: u8 = 2;
+
+/// A body of at most one data frame, then a subscription's events, if it is one, and then, for
+/// gRPC, the trailers. Dropped with its connection, which ends the subscription.
 pub(crate) struct Reply {
     data: Option<Bytes>,
     trailers: Option<HeaderMap>,
+    events: Option<(Protocol, Events)>,
 }
 
 impl http_body::Body for Reply {
     type Data = Bytes;
     type Error = Infallible;
 
-    fn poll_frame(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Option<Result<Frame<Bytes>, Infallible>>> {
+    fn poll_frame(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Result<Frame<Bytes>, Infallible>>> {
         let this = self.get_mut();
         if let Some(data) = this.data.take() {
             return Poll::Ready(Some(Ok(Frame::data(data))));
+        }
+        if let Some((protocol, events)) = &mut this.events {
+            let protocol = *protocol;
+            let Poll::Ready(event) = events.poll_next(cx) else { return Poll::Pending };
+            if let Some(message) = event.and_then(|e| written(protocol, event_answer(e).encode_to_vec()).ok()) {
+                return Poll::Ready(Some(Ok(Frame::data(frame(0, &message)))));
+            }
+            this.events = None;
+            let (last, trailers) = protocol.end();
+            this.trailers = trailers;
+            if let Some(last) = last {
+                return Poll::Ready(Some(Ok(Frame::data(last))));
+            }
         }
         Poll::Ready(this.trailers.take().map(|t| Ok(Frame::trailers(t))))
     }
 
     fn is_end_stream(&self) -> bool {
-        self.data.is_none() && self.trailers.is_none()
+        self.data.is_none() && self.trailers.is_none() && self.events.is_none()
     }
 }
 
 fn plain(status: StatusCode, text: &str) -> Response<Reply> {
-    let mut response = Response::new(Reply { data: Some(Bytes::from(text.to_string())), trailers: None });
+    let mut response = Response::new(Reply { data: Some(Bytes::from(text.to_string())), trailers: None, events: None });
     *response.status_mut() = status;
     response.headers_mut().insert(CONTENT_TYPE, HeaderValue::from_static("text/plain; charset=utf-8"));
     response
@@ -157,7 +212,7 @@ fn descriptors() -> &'static (MessageDescriptor, MessageDescriptor) {
     })
 }
 
-/// A 5-byte gRPC prefix (not compressed) and the message.
+/// A 5-byte prefix (gRPC's and Connect's: flags, the length) and the message.
 fn frame(flag: u8, message: &[u8]) -> Bytes {
     let mut out = Vec::with_capacity(5 + message.len());
     out.push(flag);
@@ -166,7 +221,7 @@ fn frame(flag: u8, message: &[u8]) -> Bytes {
     Bytes::from(out)
 }
 
-/// The one message of a gRPC body.
+/// The one message of a framed body.
 fn unframe(body: &[u8]) -> Result<&[u8], (Code, String)> {
     if body.len() < 5 {
         return Err((Code::InvalidArgument, "no message".into()));
@@ -196,15 +251,31 @@ fn grpc_trailers(code: u8, message: &str) -> HeaderMap {
     trailers
 }
 
+/// The trailers as gRPC-Web's last frame.
+fn trailer_frame(trailers: &HeaderMap) -> Bytes {
+    let text: String = trailers.iter().map(|(k, v)| format!("{k}: {}\r\n", v.to_str().unwrap_or(""))).collect();
+    frame(0x80, text.as_bytes())
+}
+
+/// An encoded answer as `protocol` writes it: itself, or protobuf's JSON of it.
+fn written(protocol: Protocol, answer: Vec<u8>) -> Result<Bytes, (Code, String)> {
+    if !protocol.json() {
+        return Ok(Bytes::from(answer));
+    }
+    let dynamic = DynamicMessage::decode(descriptors().1.clone(), answer.as_slice())
+        .map_err(|e| (Code::InvalidArgument, e.to_string()))?;
+    Ok(Bytes::from(serde_json::to_vec(&dynamic).map_err(|e| (Code::InvalidArgument, e.to_string()))?))
+}
+
 /// A message, or a failure, in `protocol`'s terms.
 fn respond(protocol: Protocol, outcome: Result<Bytes, (Code, String)>) -> Response<Reply> {
     let mut response = match (protocol, outcome) {
         (Protocol::Grpc, Ok(message)) => {
-            Response::new(Reply { data: Some(frame(0, &message)), trailers: Some(grpc_trailers(0, "")) })
+            Response::new(Reply { data: Some(frame(0, &message)), trailers: Some(grpc_trailers(0, "")), events: None })
         }
         (Protocol::Grpc, Err((code, why))) => {
             // Trailers only: the status in the headers, no body
-            let mut response = Response::new(Reply { data: None, trailers: None });
+            let mut response = Response::new(Reply { data: None, trailers: None, events: None });
             response.headers_mut().extend(grpc_trailers(code.grpc(), &why));
             response
         }
@@ -214,15 +285,25 @@ fn respond(protocol: Protocol, outcome: Result<Bytes, (Code, String)>) -> Respon
                 Err((code, why)) => (None, grpc_trailers(code.grpc(), &why)),
             };
             let mut body = data.map(|m| frame(0, &m).to_vec()).unwrap_or_default();
-            let text: String = trailers.iter().map(|(k, v)| format!("{k}: {}\r\n", v.to_str().unwrap_or(""))).collect();
-            body.extend_from_slice(&frame(0x80, text.as_bytes()));
-            Response::new(Reply { data: Some(Bytes::from(body)), trailers: None })
+            body.extend_from_slice(&trailer_frame(&trailers));
+            Response::new(Reply { data: Some(Bytes::from(body)), trailers: None, events: None })
         }
-        (_, Ok(message)) => Response::new(Reply { data: Some(message), trailers: None }),
+        (Protocol::ConnectStreamProto | Protocol::ConnectStreamJson, outcome) => {
+            // A stream says how it went in its last frame, whatever the HTTP status
+            let body = match outcome {
+                Ok(message) => [frame(0, &message), frame(CONNECT_END, b"{}")].concat(),
+                Err((code, why)) => {
+                    let error = serde_json::json!({ "error": { "code": code.connect().0, "message": why } });
+                    frame(CONNECT_END, error.to_string().as_bytes()).to_vec()
+                }
+            };
+            Response::new(Reply { data: Some(Bytes::from(body)), trailers: None, events: None })
+        }
+        (_, Ok(message)) => Response::new(Reply { data: Some(message), trailers: None, events: None }),
         (_, Err((code, why))) => {
             let (name, status) = code.connect();
             let body = serde_json::json!({ "code": name, "message": why }).to_string();
-            let mut response = Response::new(Reply { data: Some(Bytes::from(body)), trailers: None });
+            let mut response = Response::new(Reply { data: Some(Bytes::from(body)), trailers: None, events: None });
             *response.status_mut() = status;
             response.headers_mut().insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
             return response;
@@ -260,20 +341,44 @@ pub(crate) async fn handle(
             None => plain(StatusCode::UNAUTHORIZED, "a token the server knows, or a client certificate it issued"),
         });
     }
-    if request.uri().path() != CALL_PATH {
-        return Ok(plain(StatusCode::NOT_FOUND, "the runtime API is POST /kitchen.runtime.v1.Runtime/Call"));
+    let path = request.uri().path().to_string();
+    if path != CALL_PATH && path != WATCH_PATH {
+        return Ok(plain(
+            StatusCode::NOT_FOUND,
+            "the runtime API is POST /kitchen.runtime.v1.Runtime/Call (and /Watch, for events)",
+        ));
     }
     if request.method() != Method::POST {
         return Ok(plain(StatusCode::METHOD_NOT_ALLOWED, "POST only"));
     }
     let content_type = request.headers().get(CONTENT_TYPE).and_then(|v| v.to_str().ok()).unwrap_or("");
-    let Some(protocol) = Protocol::of(content_type) else {
+    let Some(protocol) = Protocol::of(content_type).filter(|p| p.carries(&path)) else {
         return Ok(plain(
             StatusCode::UNSUPPORTED_MEDIA_TYPE,
-            "application/proto or application/json (Connect), application/grpc, application/grpc-web",
+            "application/proto or application/json (Connect; application/connect+proto or +json for Watch), \
+             application/grpc, application/grpc-web",
         ));
     };
-    Ok(respond(protocol, call(request, &state, protocol, certified).await))
+    let (peer, message) = match received(request, &state, protocol, certified).await {
+        Ok(call) => call,
+        Err(failure) => return Ok(respond(protocol, Err(failure))),
+    };
+    if path == CALL_PATH {
+        let answer = answer(&state, &peer, &message).await.encode_to_vec();
+        return Ok(respond(protocol, written(protocol, answer)));
+    }
+    if !is_subscribe(&message) {
+        let why = "Watch takes a Subscribe; every other call is Call".to_string();
+        return Ok(respond(protocol, Err((Code::InvalidArgument, why))));
+    }
+    Ok(match subscribe(&state, &peer, &message).await {
+        Ok(events) => {
+            let mut response = Response::new(Reply { data: None, trailers: None, events: Some((protocol, events)) });
+            response.headers_mut().insert(CONTENT_TYPE, HeaderValue::from_static(protocol.content_type()));
+            response
+        }
+        Err(refused) => respond(protocol, refusal(protocol, refused)),
+    })
 }
 
 /// What a page needs before it connects, and the pages themselves.
@@ -310,7 +415,7 @@ fn page(path: &str, state: &State) -> Response<Reply> {
         "png" => "image/png",
         _ => "application/octet-stream",
     };
-    let mut response = Response::new(Reply { data: Some(Bytes::from(bytes)), trailers: None });
+    let mut response = Response::new(Reply { data: Some(Bytes::from(bytes)), trailers: None, events: None });
     let headers = response.headers_mut();
     headers.insert(CONTENT_TYPE, HeaderValue::from_static(kind));
     // Cross-origin isolated: shared memory (a build with threads) is allowed
@@ -326,8 +431,11 @@ fn page(path: &str, state: &State) -> Response<Reply> {
 }
 
 fn json_reply(status: StatusCode, value: &impl serde::Serialize) -> Response<Reply> {
-    let mut response =
-        Response::new(Reply { data: Some(Bytes::from(serde_json::to_vec(value).unwrap_or_default())), trailers: None });
+    let mut response = Response::new(Reply {
+        data: Some(Bytes::from(serde_json::to_vec(value).unwrap_or_default())),
+        trailers: None,
+        events: None,
+    });
     *response.status_mut() = status;
     response.headers_mut().insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
     response
@@ -395,12 +503,18 @@ async fn pair(request: Request<Incoming>, state: &Arc<State>) -> Response<Reply>
     json_reply(status, &reply)
 }
 
-async fn call(
+/// Why the runtime refused, in the one answer there is.
+fn refusal(protocol: Protocol, refused: RuntimeError) -> Result<Bytes, (Code, String)> {
+    written(protocol, kitchen_wire::encode_answer(&Err(refused)).encode_to_vec())
+}
+
+/// Who makes a call, and its encoded request.
+async fn received(
     request: Request<Incoming>,
     state: &Arc<State>,
     protocol: Protocol,
     certified: Option<Arc<Peer>>,
-) -> Result<Bytes, (Code, String)> {
+) -> Result<(Arc<Peer>, Vec<u8>), (Code, String)> {
     let headers = request.headers();
     let header = |name: &str| headers.get(name).and_then(|v| v.to_str().ok());
     let host = header("host")
@@ -418,6 +532,7 @@ async fn call(
     };
     if header("grpc-encoding").is_some_and(|e| e != "identity")
         || header("content-encoding").is_some_and(|e| e != "identity")
+        || header("connect-content-encoding").is_some_and(|e| e != "identity")
     {
         return Err((Code::Unimplemented, "compressed messages are not accepted".into()));
     }
@@ -426,26 +541,16 @@ async fn call(
         .await
         .map_err(|e| (Code::ResourceExhausted, format!("the request: {e}")))?
         .to_bytes();
-    let message: Vec<u8> = match protocol {
-        _ if protocol.framed() => unframe(&body)?.to_vec(),
-        Protocol::ConnectJson => {
-            let mut json = serde_json::Deserializer::from_slice(&body);
-            let dynamic = DynamicMessage::deserialize(descriptors().0.clone(), &mut json)
-                .map_err(|e| (Code::InvalidArgument, format!("not a Request: {e}")))?;
-            dynamic.encode_to_vec()
-        }
-        _ => body.to_vec(),
+    let message = if protocol.framed() { unframe(&body)? } else { &body[..] };
+    let message = if protocol.json() {
+        let mut json = serde_json::Deserializer::from_slice(message);
+        DynamicMessage::deserialize(descriptors().0.clone(), &mut json)
+            .map_err(|e| (Code::InvalidArgument, format!("not a Request: {e}")))?
+            .encode_to_vec()
+    } else {
+        message.to_vec()
     };
-    let peer = Arc::new(peer);
-    let answer = answer(state, &peer, &message).await.encode_to_vec();
-    Ok(match protocol {
-        Protocol::ConnectJson => {
-            let dynamic = DynamicMessage::decode(descriptors().1.clone(), answer.as_slice())
-                .map_err(|e| (Code::InvalidArgument, e.to_string()))?;
-            Bytes::from(serde_json::to_vec(&dynamic).map_err(|e| (Code::InvalidArgument, e.to_string()))?)
-        }
-        _ => Bytes::from(answer),
-    })
+    Ok((Arc::new(peer), message))
 }
 
 #[cfg(test)]
@@ -458,6 +563,9 @@ mod tests {
         assert_eq!(Protocol::of("application/grpc-web+proto"), Some(Protocol::GrpcWeb));
         assert_eq!(Protocol::of("application/json; charset=utf-8"), Some(Protocol::ConnectJson));
         assert_eq!(Protocol::of("text/html"), None);
+        let stream = Protocol::of("application/connect+json").unwrap();
+        assert!(stream.carries(WATCH_PATH) && !stream.carries(CALL_PATH) && stream.framed() && stream.json());
+        assert!(!Protocol::ConnectJson.carries(WATCH_PATH) && Protocol::Grpc.carries(WATCH_PATH));
     }
 
     #[test]

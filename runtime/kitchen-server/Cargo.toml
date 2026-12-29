@@ -38,6 +38,8 @@ prost-reflect = { workspace = true, features = ["serde"] }
 getrandom.workspace = true
 
 [dev-dependencies]
+# The rules of standard §6, run over WebTransport
+kitchen-client = { workspace = true, features = ["conformance"] }
 hyper-util.workspace = true
 zarrs.workspace = true
 hyper = { workspace = true, features = ["client"] }

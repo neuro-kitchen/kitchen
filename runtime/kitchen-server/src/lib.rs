@@ -12,7 +12,10 @@
 //!   ([`kitchen_wire`]'s protobuf, a 4-byte big-endian length before each). Calls are answered
 //!   concurrently, on a blocking pool, never on the async threads; a stream the caller closes is
 //!   a call it no longer wants. A call's `by` is the peer the server let in, whatever it says;
-//!   running and exporting need a peer that may control.
+//!   what changes something (running, exporting, editing a document) needs a peer that may
+//!   control.
+//! - **Events:** a subscription's stream stays open and carries one answer per event, until the
+//!   caller stops it, the runtime ends it, or the session closes.
 //!
 //! The same calls are served on TCP too ([`http`]: Connect, gRPC and gRPC-Web), for networks
 //! that block UDP and for clients that speak gRPC.
@@ -21,13 +24,14 @@
 //! session, so a desktop app, a test or a notebook calls a server as it calls its own runtime.
 
 pub mod admin;
+mod calls;
 mod frames;
 pub mod http;
 mod remote;
 pub mod remotes;
 mod server;
 
-pub use http::{CALL_PATH, PAIR_FINISH_PATH, PAIR_START_PATH, WELCOME_PATH};
+pub use http::{CALL_PATH, PAIR_FINISH_PATH, PAIR_START_PATH, WATCH_PATH, WELCOME_PATH};
 pub use kitchen_network::pair::{ServeInfo, WebHello, WebWelcome};
 pub use remote::{Remote, RemoteOptions};
 pub use server::{Http, Server, ServerOptions};

@@ -293,6 +293,164 @@ pub enum Request {
         /// The table's id.
         table: String,
     },
+    /// The app's own methods and kinds of document, each with its JSON Schemas.
+    Methods,
+    /// Opens the document of `kind` at `path`: the same one for everyone who opens it.
+    DocOpen {
+        /// Its kind (`curation`).
+        kind: String,
+        /// Its file or folder, relative to the runtime's folder.
+        path: String,
+    },
+    /// The documents open now.
+    Docs,
+    /// Where a document is, and what it holds.
+    DocGet {
+        /// Its id.
+        doc: String,
+    },
+    /// Edits applied together, or not at all.
+    DocApply {
+        /// The document's id.
+        doc: String,
+        /// The edits, in order, as the kind's schema says.
+        edits: Vec<serde_json::Value>,
+        /// Refused unless the document is at this revision.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        if_revision: Option<u64>,
+    },
+    /// Takes the last apply back (whoever made it), or puts it again.
+    DocUndo {
+        /// The document's id.
+        doc: String,
+        /// Puts back what was undone.
+        #[serde(default)]
+        redo: bool,
+    },
+    /// Writes a document where it is kept.
+    DocSave {
+        /// The document's id.
+        doc: String,
+    },
+    /// The caller is done with a document; one with unsaved edits is kept.
+    DocClose {
+        /// The document's id.
+        doc: String,
+    },
+    /// Tells of changes as they happen ([`crate::Runtime::subscribe`]).
+    Subscribe {
+        /// What is watched.
+        #[serde(flatten)]
+        watch: Watched,
+    },
+    /// Rows of a source as a screen of `width` columns needs them ([`Answer::Viewed`]).
+    SourceView {
+        /// The view.
+        #[serde(flatten)]
+        view: SourceView,
+    },
+}
+
+impl Request {
+    /// Whether it may change something: a caller that may only read is refused it. An app's own
+    /// call counts as a change here; the runtime says which do not ([`crate::Method::changes`]).
+    pub fn changes(&self) -> bool {
+        match self {
+            Self::Run { .. }
+            | Self::RunCancel { .. }
+            | Self::ResultExport { .. }
+            | Self::AppCall { .. }
+            | Self::DocApply { .. }
+            | Self::DocUndo { .. }
+            | Self::DocSave { .. } => true,
+            Self::Hello { .. }
+            | Self::Types
+            | Self::Ops { .. }
+            | Self::PipelineCheck { .. }
+            | Self::RunWatch { .. }
+            | Self::Results { .. }
+            | Self::ResultRead { .. }
+            | Self::ResultArray { .. }
+            | Self::ResultRange { .. }
+            | Self::Lineage { .. }
+            | Self::Sources
+            | Self::SourceDescribe { .. }
+            | Self::SourceRange { .. }
+            | Self::Preview { .. }
+            | Self::TableOpen { .. }
+            | Self::TableRange { .. }
+            | Self::TableClose { .. }
+            | Self::Methods
+            | Self::DocOpen { .. }
+            | Self::Docs
+            | Self::DocGet { .. }
+            | Self::DocClose { .. }
+            | Self::Subscribe { .. }
+            | Self::SourceView { .. } => false,
+        }
+    }
+}
+
+/// What a subscription watches.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Watched {
+    /// These documents.
+    #[serde(default)]
+    pub docs: Vec<String>,
+    /// Every document, also those opened later.
+    #[serde(default)]
+    pub all_docs: bool,
+    /// These runs.
+    #[serde(default)]
+    pub runs: Vec<String>,
+}
+
+/// A view of a source: some rows (a recording's channels) over a range of samples.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct SourceView {
+    /// The source, relative to the runtime's folder.
+    pub path: String,
+    /// Which of the file's signals; empty: its default.
+    #[serde(default)]
+    pub source: String,
+    /// The rows, in the order wanted.
+    pub rows: Vec<u32>,
+    /// The first sample.
+    pub start: u64,
+    /// Past the last sample.
+    pub end: u64,
+    /// The columns of the screen.
+    pub width: u32,
+    /// Ops applied first (`None`: as stored).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub processing: Option<Processing>,
+    /// How the values travel on the wire (`""` or `none`, `lz4`, `zstd`); in process, unused.
+    #[serde(default)]
+    pub compression: String,
+}
+
+/// What a [`SourceView`] shows, as [`Answer::Viewed`] carries it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Viewed {
+    /// Whether `values` are the least and greatest per column (`[rows, width, 2]`) or samples
+    /// (`[rows, samples]`).
+    pub reduced: bool,
+    /// False while parts wait for an overview being built (NaN there): ask again.
+    pub complete: bool,
+    /// The values' shape.
+    pub shape: Vec<u64>,
+    /// The values, in C order.
+    pub values: Vec<f32>,
+}
+
+/// Ops applied before a view is drawn, in order.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Processing {
+    /// The rows they read together, in order (none: all).
+    #[serde(default)]
+    pub rows: Vec<u32>,
+    /// Each a pipeline node, as the app's catalog has its ops.
+    pub nodes: Vec<serde_json::Value>,
 }
 
 /// A source the runtime's folder holds.
@@ -435,7 +593,51 @@ pub enum Answer {
         /// The rows.
         rows: crate::TableRows,
     },
-    /// Done, nothing to say (`run.cancel`, `result.export`, `table.close`).
+    /// To `methods`.
+    Methods {
+        /// The app's own calls.
+        methods: Vec<crate::Method>,
+        /// Its kinds of document.
+        kinds: Vec<crate::DocKind>,
+    },
+    /// To `docs`.
+    Docs {
+        /// The documents open now.
+        docs: Vec<crate::DocInfo>,
+    },
+    /// To `doc.open`, `doc.get`, `doc.undo` and `doc.save`.
+    Doc {
+        /// The document.
+        state: crate::DocState,
+    },
+    /// To `doc.apply`.
+    Applied {
+        /// Where the document is now.
+        info: crate::DocInfo,
+        /// Per edit, what it made (a merge: the new unit's id); null for nothing.
+        made: Vec<serde_json::Value>,
+    },
+    /// One of a subscription's events.
+    Event {
+        /// The event.
+        event: crate::Event,
+    },
+    /// To `source.view`.
+    Viewed {
+        /// Whether `values` are the least and greatest per column (`[rows, width, 2]`) or samples
+        /// (`[rows, samples]`).
+        reduced: bool,
+        /// False while parts wait for an overview being built (NaN there): ask again.
+        complete: bool,
+        /// The values' shape.
+        shape: Vec<u64>,
+        /// The values, in C order.
+        values: Vec<f32>,
+        /// How they travel on the wire (as asked).
+        #[serde(default)]
+        compression: String,
+    },
+    /// Done, nothing to say (`run.cancel`, `result.export`, `table.close`, `doc.close`).
     Done,
 }
 
@@ -455,6 +657,9 @@ pub enum RuntimeError {
     /// The caller may not do this (a read-only peer asking to run or export).
     #[error("{0}")]
     Forbidden(String),
+    /// The document moved on since the revision the caller named: read it again.
+    #[error("{0}")]
+    Conflict(String),
     /// Reading or writing failed.
     #[error("{0}")]
     Io(String),

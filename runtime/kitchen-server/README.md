@@ -16,6 +16,8 @@ The runtime API served ([standard §6](../../standard/spec/06-runtime-api.md), d
   as `authorization: Bearer`, or a client certificate. Pairing with a code works here too
   (`POST /kitchen.runtime.v1.Pairing/Start`, then `/Finish`). Plain HTTP on loopback only, otherwise TLS from the server's
   authority.
+- Events: a subscription's stream carries an answer per event (on TCP: `/kitchen.runtime.v1.Runtime/Watch`),
+  and a call whose stream is reset, or whose session closes, is cancelled.
 - `Remote`: the same calls from a program (a desktop app, a test, a notebook's bindings), as a
   `Runtime`: pair once with a code, then connect with the token.
 

@@ -3,7 +3,10 @@
 
 use std::collections::BTreeMap;
 
-use kitchen_client::{Answer, Caller, OpsFilter, Request, ResultsFilter, RunState, RuntimeError, Source, Target};
+use kitchen_client::{
+    Answer, Caller, Change, DocInfo, DocKind, DocState, Event, Method, OpsFilter, Processing, Request, ResultsFilter,
+    RunState, RuntimeError, Source, SourceView, Target, Watched,
+};
 use kitchen_contract::{
     CONTRACT_VERSION, ContentId, Format, Margin, OpRef, OpSpec, ParamValue, Pipeline, PortSpec, ResultRecord, RunKey,
     RunRecord, RunStatus, Type, types,
@@ -147,6 +150,40 @@ fn every_call_round_trips() {
             compression: String::new(),
         },
         Request::TableClose { table: "t1".into() },
+        Request::Methods,
+        Request::DocOpen { kind: "curation".into(), path: "sorting/curation.json".into() },
+        Request::Docs,
+        Request::DocGet { doc: "doc-1".into() },
+        Request::DocApply {
+            doc: "doc-1".into(),
+            edits: vec![serde_json::json!({ "merge": [3, 4] }), serde_json::Value::Null],
+            if_revision: Some(0),
+        },
+        Request::DocApply { doc: "doc-1".into(), edits: vec![], if_revision: None },
+        Request::DocUndo { doc: "doc-1".into(), redo: false },
+        Request::DocUndo { doc: "doc-1".into(), redo: true },
+        Request::DocSave { doc: "doc-1".into() },
+        Request::DocClose { doc: "doc-1".into() },
+        Request::Subscribe {
+            watch: Watched { docs: vec!["doc-1".into()], all_docs: false, runs: vec!["run-1".into()] },
+        },
+        Request::Subscribe { watch: Watched { all_docs: true, ..Default::default() } },
+        Request::SourceView {
+            view: SourceView {
+                path: "rec.zarr".into(),
+                source: "lfp".into(),
+                rows: vec![3, 0, 7],
+                start: 30_000,
+                end: 60_000,
+                width: 1920,
+                processing: Some(Processing {
+                    rows: vec![0, 1, 2],
+                    nodes: vec![serde_json::json!({ "op": "highpass" })],
+                }),
+                compression: "lz4".into(),
+            },
+        },
+        Request::SourceView { view: SourceView { path: "rec.bin".into(), ..Default::default() } },
     ];
     for call in calls {
         let bytes = encode_request(&caller, &call).encode_to_vec();
@@ -255,6 +292,51 @@ fn every_answer_round_trips() {
                 },
             ],
         }),
+        Ok(Answer::Methods {
+            methods: vec![Method {
+                name: "hist.summary".into(),
+                summary: "What was found".into(),
+                changes: false,
+                takes: serde_json::json!({ "type": "object" }),
+                gives: serde_json::Value::Null,
+            }],
+            kinds: vec![DocKind {
+                kind: "curation".into(),
+                summary: "A sorting's curation".into(),
+                edit: serde_json::json!({ "oneOf": [] }),
+                body: serde_json::json!({ "type": "object" }),
+            }],
+        }),
+        Ok(Answer::Docs { docs: vec![] }),
+        Ok(Answer::Docs { docs: vec![info(), DocInfo::default()] }),
+        Ok(Answer::Doc { state: DocState { info: info(), body: serde_json::json!({ "units": [1, 2] }) } }),
+        Ok(Answer::Applied { info: info(), made: vec![serde_json::json!(12), serde_json::Value::Null] }),
+        event(Change::Doc {
+            info: info(),
+            by: Caller::new("ana", "agent"),
+            edits: vec![serde_json::json!({ "merge": [3, 4] }), serde_json::json!({ "remove": 5 })],
+            made: vec![serde_json::json!(12), serde_json::Value::Null],
+            closed: false,
+        }),
+        event(Change::Doc { info: info(), by: Caller::new("ana", "app"), edits: vec![], made: vec![], closed: true }),
+        event(Change::Run { run: "run-1".into(), state: RunState::Running { done: 1, pieces: 4 } }),
+        event(Change::Run { run: "run-1".into(), state: RunState::Ended { record: Box::new(record()) } }),
+        event(Change::Missed { events: 40 }),
+        Ok(Answer::Viewed {
+            reduced: false,
+            complete: true,
+            shape: vec![2, 3],
+            values: vec![0.0, -1.5, 2.0, f32::MAX, f32::MIN_POSITIVE, 3.25],
+            compression: "none".into(),
+        }),
+        Ok(Answer::Viewed {
+            reduced: true,
+            complete: false,
+            shape: vec![1, 64, 2],
+            values: vec![7.0; 128],
+            compression: "zstd".into(),
+        }),
+        Err(RuntimeError::Conflict("at revision 4, not 3".into())),
         Err(RuntimeError::NotFound("no run x".into())),
         Err(RuntimeError::Invalid("bin_ms is at least 10".into())),
         Err(RuntimeError::Unsupported("read by range".into())),
@@ -266,6 +348,40 @@ fn every_answer_round_trips() {
         assert_eq!(parse_answer(&bytes).unwrap(), answer);
         assert_eq!(decode_answer(pb::Answer::decode(bytes.as_slice()).unwrap()).unwrap(), answer);
     }
+}
+
+fn info() -> DocInfo {
+    DocInfo {
+        doc: "doc-1".into(),
+        kind: "curation".into(),
+        path: "sorting/curation.json".into(),
+        revision: 4,
+        unsaved: true,
+        can_undo: true,
+        can_redo: false,
+    }
+}
+
+fn event(change: Change) -> Result<Answer, RuntimeError> {
+    Ok(Answer::Event { event: Event { sequence: 9, change } })
+}
+
+#[test]
+fn a_views_missing_parts_stay_missing() {
+    let answer = Ok(Answer::Viewed {
+        reduced: true,
+        complete: false,
+        shape: vec![1, 1, 2],
+        values: vec![f32::NAN, 1.0],
+        compression: String::new(),
+    });
+    let bytes = encode_answer(&answer).encode_to_vec();
+    let Ok(Answer::Viewed { values, .. }) = parse_answer(&bytes).unwrap() else { panic!("not a view") };
+    assert!(values[0].is_nan() && values[1] == 1.0);
+    // Values of another type are refused, not read as numbers they are not
+    let values = chunk::array("view", 0, "i32", &[1], None, 0, &[0; 4], Compression::None, true);
+    let viewed = pb::Viewed { reduced: false, complete: true, values: Some(values) };
+    assert!(decode_answer(pb::Answer { answer: Some(pb::answer::Answer::Viewed(viewed)) }).is_err());
 }
 
 #[test]

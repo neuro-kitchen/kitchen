@@ -11,12 +11,23 @@ All notable changes to kitchen are written here. The format follows
 - **kitchen-shell: `closing`.** An app registers what is unsaved (`closing::register`); the close
   button, the system's close request and Quit then ask: Cancel, Close without saving, Save and close.
 - **kitchen-contract: `Pipeline::version_key`**: the hash of what decides a pipeline's numbers.
+- **The core API: documents, events, views, methods** (`runtime.proto`, standard §6.4 to §6.7;
+  additions only). An app registers its kinds of document (`Kind`, `Document`); the runtime keeps the
+  open ones, with revisions, undo and who made each edit, and everyone who opens one works on the same.
+  `subscribe` tells of changes to documents and runs as they happen; `source.view` answers what a
+  screen shows; `methods` describes an app's own calls with JSON Schemas. In process (`Local`), over
+  WebTransport (`Remote`), and over gRPC, gRPC-Web and Connect (`Watch`).
+- **kitchen-client: `conformance`** (feature): the standard's rules as tests, for any runtime.
+- A call no longer wanted is cancelled (`call_cancellable`, a reset stream, a lost session), and the
+  runtime stops working on it.
 
 ### Fixed
 
 - **kitchen-client: a pipeline's results were reused after a built-in or tool op changed.** The run
   key now holds the version of every op that leads to an output, and no longer changes when a node is
   moved or renamed.
+- **kitchen-server: a dropped `Remote` tells the server.** Its threads stopped before the close was
+  sent, so the server kept the session, and its calls, until it timed out.
 
 ## [0.0.18] - 2026-12-28
 

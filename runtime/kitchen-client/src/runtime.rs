@@ -5,9 +5,15 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use kitchen_contract::{ContentId, OpSpec, ResultRecord, RunRecord, TypeDescription};
+use kitchen_contract::{CONTRACT_VERSION, ContentId, OpSpec, ResultRecord, RunRecord, TypeDescription};
 
-use crate::calls::{Answer, Caller, OpsFilter, Request, ResultsFilter, RunState, RuntimeError, Source, Target};
+use crate::calls::{
+    Answer, Caller, OpsFilter, Request, ResultsFilter, RunState, RuntimeError, Source, SourceView, Target, Viewed,
+    Watched,
+};
+use crate::cancel::Cancel;
+use crate::documents::{DocInfo, DocKind, DocState, Method};
+use crate::events::Events;
 
 /// What a call gives.
 pub type Reply<T> = Result<T, RuntimeError>;
@@ -22,6 +28,43 @@ pub trait Runtime: Send + Sync {
     /// folder ([`crate::for_clients`]). A runtime that wraps another passes this on to it.
     fn call_from_client(&self, caller: &Caller, request: Request) -> Reply<Answer> {
         self.call(caller, request)
+    }
+
+    /// [`Self::call`], stopped early when `cancel` says so (a view scrolled past). A runtime that
+    /// cannot stop answers anyway.
+    fn call_cancellable(&self, caller: &Caller, request: Request, cancel: &Cancel) -> Reply<Answer> {
+        let _ = cancel;
+        self.call(caller, request)
+    }
+
+    /// Tells of changes to what `watch` names until the [`Events`] are dropped, starting with one
+    /// event per thing watched: where it is now.
+    fn subscribe(&self, caller: &Caller, watch: Watched) -> Reply<Events> {
+        let _ = (caller, watch);
+        Err(RuntimeError::Unsupported("this runtime does not tell of changes".into()))
+    }
+
+    /// [`Self::call_cancellable`] of a paired client, kept to the runtime's folder as
+    /// [`Self::call_from_client`] is.
+    fn call_from_client_cancellable(&self, caller: &Caller, request: Request, cancel: &Cancel) -> Reply<Answer> {
+        let _ = cancel;
+        self.call_from_client(caller, request)
+    }
+
+    /// [`Self::subscribe`] of a paired client: it is told only of documents it may name. A runtime
+    /// says itself which those are, so one that does not refuses.
+    fn subscribe_from_client(&self, caller: &Caller, watch: Watched) -> Reply<Events> {
+        let _ = (caller, watch);
+        Err(RuntimeError::Unsupported("this runtime does not tell clients of changes".into()))
+    }
+
+    /// What the runtime can do (`events`, `documents`, …), as it says to `hello`.
+    fn capabilities(&self, caller: &Caller) -> Reply<Vec<String>> {
+        let hello = Request::Hello { contract: CONTRACT_VERSION.into(), capabilities: Vec::new() };
+        match self.call(caller, hello)? {
+            Answer::Welcome { capabilities, .. } => Ok(capabilities),
+            other => Err(unexpected("hello", &other)),
+        }
     }
 
     /// Every type.
@@ -167,6 +210,90 @@ pub trait Runtime: Send + Sync {
         match self.call(caller, Request::Lineage { id: id.clone() })? {
             Answer::Lineage { runs } => Ok(runs),
             other => Err(unexpected("lineage", &other)),
+        }
+    }
+
+    /// The app's own calls and its kinds of document, each with its JSON Schemas.
+    fn methods(&self, caller: &Caller) -> Reply<(Vec<Method>, Vec<DocKind>)> {
+        match self.call(caller, Request::Methods)? {
+            Answer::Methods { methods, kinds } => Ok((methods, kinds)),
+            other => Err(unexpected("methods", &other)),
+        }
+    }
+
+    /// Opens the document of `kind` at `path`: the same one for everyone who opens it.
+    fn open_doc(&self, caller: &Caller, kind: &str, path: &str) -> Reply<DocState> {
+        match self.call(caller, Request::DocOpen { kind: kind.into(), path: path.into() })? {
+            Answer::Doc { state } => Ok(state),
+            other => Err(unexpected("doc.open", &other)),
+        }
+    }
+
+    /// The documents open now.
+    fn docs(&self, caller: &Caller) -> Reply<Vec<DocInfo>> {
+        match self.call(caller, Request::Docs)? {
+            Answer::Docs { docs } => Ok(docs),
+            other => Err(unexpected("docs", &other)),
+        }
+    }
+
+    /// Where document `doc` is, and what it holds.
+    fn get_doc(&self, caller: &Caller, doc: &str) -> Reply<DocState> {
+        match self.call(caller, Request::DocGet { doc: doc.into() })? {
+            Answer::Doc { state } => Ok(state),
+            other => Err(unexpected("doc.get", &other)),
+        }
+    }
+
+    /// Applies `edits` to document `doc` together or not at all; refused with `conflict` unless it
+    /// is at `if_revision`, when that is given. Where it is now, and what each edit made.
+    fn apply_edits(
+        &self,
+        caller: &Caller,
+        doc: &str,
+        edits: Vec<serde_json::Value>,
+        if_revision: Option<u64>,
+    ) -> Reply<(DocInfo, Vec<serde_json::Value>)> {
+        match self.call(caller, Request::DocApply { doc: doc.into(), edits, if_revision })? {
+            Answer::Applied { info, made } => Ok((info, made)),
+            other => Err(unexpected("doc.apply", &other)),
+        }
+    }
+
+    /// Takes the last apply on document `doc` back, whoever made it.
+    fn undo_doc(&self, caller: &Caller, doc: &str) -> Reply<DocState> {
+        match self.call(caller, Request::DocUndo { doc: doc.into(), redo: false })? {
+            Answer::Doc { state } => Ok(state),
+            other => Err(unexpected("doc.undo", &other)),
+        }
+    }
+
+    /// Puts back what was undone last on document `doc`.
+    fn redo_doc(&self, caller: &Caller, doc: &str) -> Reply<DocState> {
+        match self.call(caller, Request::DocUndo { doc: doc.into(), redo: true })? {
+            Answer::Doc { state } => Ok(state),
+            other => Err(unexpected("doc.undo", &other)),
+        }
+    }
+
+    /// Writes document `doc` where it is kept.
+    fn save_doc(&self, caller: &Caller, doc: &str) -> Reply<DocState> {
+        match self.call(caller, Request::DocSave { doc: doc.into() })? {
+            Answer::Doc { state } => Ok(state),
+            other => Err(unexpected("doc.save", &other)),
+        }
+    }
+
+    /// `caller` is done with document `doc`.
+    fn close_doc(&self, caller: &Caller, doc: &str) -> Reply<()> {
+        self.call(caller, Request::DocClose { doc: doc.into() }).map(|_| ())
+    }
+
+    /// What a screen shows of a source, stopped early when `cancel` says so.
+    fn view_source(&self, caller: &Caller, view: SourceView, cancel: &Cancel) -> Reply<Viewed> {
+        match self.call_cancellable(caller, Request::SourceView { view }, cancel)? {
+            Answer::Viewed { reduced, complete, shape, values, .. } => Ok(Viewed { reduced, complete, shape, values }),
+            other => Err(unexpected("source.view", &other)),
         }
     }
 }

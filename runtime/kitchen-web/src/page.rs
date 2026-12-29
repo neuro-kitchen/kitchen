@@ -150,7 +150,12 @@ impl PageLink {
         self.new_token.as_deref()
     }
 
-    fn send(&self, bytes: Vec<u8>, waiter: Waiter) -> Result<(), RuntimeError> {
+    fn send(&self, caller: &Caller, request: &Request, waiter: Waiter) -> Result<(), RuntimeError> {
+        if matches!(request, Request::Subscribe { .. }) {
+            // Its stream stays open: waiting for its one answer would never end
+            return Err(RuntimeError::Unsupported("a page cannot subscribe yet: ask again instead".into()));
+        }
+        let bytes = kitchen_wire::encode_request(caller, request).encode_to_vec();
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         lock(&self.pending).insert(id, waiter);
         self.out.unbounded_send((id, bytes)).map_err(|_| RuntimeError::Io(CLOSED.into()))
@@ -174,7 +179,7 @@ impl PageLink {
     /// Makes a call without waiting (on the page's main thread, or any task).
     pub async fn call_async(&self, caller: &Caller, request: Request) -> Reply<Answer> {
         let (tx, rx) = futures_channel::oneshot::channel();
-        self.send(kitchen_wire::encode_request(caller, &request).encode_to_vec(), Waiter::Task(tx))?;
+        self.send(caller, &request, Waiter::Task(tx))?;
         decode(rx.await.map_err(|_| RuntimeError::Io(CLOSED.into()))?)
     }
 
@@ -212,7 +217,7 @@ impl Runtime for PageLink {
             ));
         }
         let slot = Arc::new(Slot::default());
-        self.send(kitchen_wire::encode_request(caller, &request).encode_to_vec(), Waiter::Thread(slot.clone()))?;
+        self.send(caller, &request, Waiter::Thread(slot.clone()))?;
         let mut answer = slot.answer.lock().unwrap_or_else(|e| e.into_inner());
         loop {
             if let Some(arrived) = answer.take() {

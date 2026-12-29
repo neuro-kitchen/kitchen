@@ -10,10 +10,12 @@
 //!   (by reference), writes the run record, and recognizes an identical run by its run key and
 //!   reuses its outputs (never for an op with effects, or a cancelled run's).
 //! - **Results, lineage, export** are the store's ([`Workspace`]).
+//! - **Documents** are kept by [`Documents`], of the kinds given with [`Local::with_kind`];
+//!   changes to them and to the runs are told to subscribers ([`Runtime::subscribe`]).
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, RwLock};
 
@@ -25,25 +27,16 @@ use kitchen_store::Workspace;
 
 use crate::calls::{
     Answer, Caller, OpsFilter, PreviewOutput, Request, ResultsFilter, RunState, RuntimeError, Source, SourceEntry,
-    Target,
+    SourceView, Target, Viewed, Watched,
 };
-use crate::clients::inside;
+use crate::cancel::Cancel;
+use crate::clients::{confined, for_clients, inside, resolve};
+use crate::documents::{Change, Kind, Method};
+use crate::events::{EVENTS_WAITING, Events};
+use crate::feed::{Feed, Reach};
+use crate::host::Documents;
+use crate::lock;
 use crate::runtime::{Reply, Runtime};
-
-/// Stops a run from another thread, between pieces.
-#[derive(Clone, Debug, Default)]
-pub struct Cancel(Arc<AtomicBool>);
-
-impl Cancel {
-    /// Whether the run was asked to stop.
-    pub fn is_cancelled(&self) -> bool {
-        self.0.load(Ordering::Relaxed)
-    }
-
-    fn cancel(&self) {
-        self.0.store(true, Ordering::Relaxed);
-    }
-}
 
 /// One run, as the runtime hands it to the app's [`Runner`].
 #[derive(Clone, Debug)]
@@ -119,6 +112,40 @@ pub trait Runner: Send + Sync {
         Err(RuntimeError::Unsupported("this app does not preview".into()))
     }
 
+    /// [`Self::preview`], stopped early when `cancel` says so (the caller looks elsewhere). An app
+    /// that cannot stop answers anyway.
+    fn preview_cancellable(
+        &self,
+        target: &Target,
+        inputs: &BTreeMap<String, PathBuf>,
+        start: &[u64],
+        size: &[u64],
+        options: &BTreeMap<String, serde_json::Value>,
+        cancel: &Cancel,
+    ) -> Result<Vec<PreviewOutput>, RuntimeError> {
+        let _ = cancel;
+        self.preview(target, inputs, start, size, options)
+    }
+
+    /// Whether the app has [`Self::source_view`]: told as the capability `views`.
+    fn views(&self) -> bool {
+        false
+    }
+
+    /// What a screen `view.width` columns wide shows of the source at `path` (`source.view`): the
+    /// samples when they are few, else the least and greatest per column. Looks at `cancel`
+    /// between pieces: the caller may have scrolled past.
+    fn source_view(&self, path: &Path, view: &SourceView, cancel: &Cancel) -> Result<Viewed, RuntimeError> {
+        let _ = (path, view, cancel);
+        Err(RuntimeError::Unsupported("this app does not draw views of its sources".into()))
+    }
+
+    /// The app's own calls ([`Self::app_call`]), described (`methods`). A caller that may only read
+    /// makes those that say they change nothing, and none that is not here.
+    fn methods(&self) -> Vec<Method> {
+        Vec::new()
+    }
+
     /// Where the table named `path` in `table.open` is. Inside the folder, unless the app says
     /// otherwise (names that are not files; a desktop app opening any file its user chose).
     fn table_path(&self, folder: &Path, path: &str) -> Result<PathBuf, RuntimeError> {
@@ -155,7 +182,24 @@ pub trait Runner: Send + Sync {
         Ok(())
     }
 
-    /// One of the app's own calls (`app.call`).
+    /// [`Self::app_call`], knowing who asks: `reach` is [`Reach::Clients`] for a paired client. An
+    /// app whose calls take paths or documents' ids answers this one, and for a client refuses a
+    /// path [`crate::for_clients`] refuses and an id [`Documents::check`] refuses.
+    fn app_call_by(
+        &self,
+        caller: &Caller,
+        reach: Reach,
+        folder: &Path,
+        method: &str,
+        body: serde_json::Value,
+    ) -> Result<serde_json::Value, RuntimeError> {
+        let _ = (caller, reach);
+        self.app_call(folder, method, body)
+    }
+
+    /// One of the app's own calls (`app.call`). The runtime does not read `body`: paths in it, also
+    /// a paired client's, are not checked, so the app checks them with [`crate::for_clients`]
+    /// ([`Self::app_call_by`] says when it is a client that asks).
     fn app_call(
         &self,
         folder: &Path,
@@ -185,6 +229,9 @@ pub struct Local {
     runs: Arc<Mutex<HashMap<String, Entry>>>,
     work: Mutex<Sender<Work>>,
     next: AtomicU64,
+    documents: Arc<Documents>,
+    /// The changes to tell: the documents' and the runs'.
+    feed: Arc<Feed>,
 }
 
 /// The largest region a `result.range` answers: below the wire's frame limit, so one answer is
@@ -220,6 +267,8 @@ impl Local {
                 .map_err(|e| RuntimeError::Io(e.to_string()))?;
         }
         let folder = folder.canonicalize().map_err(|e| RuntimeError::Io(format!("{}: {e}", folder.display())))?;
+        let documents = Arc::new(Documents::default());
+        let feed = documents.feed();
         Ok(Self {
             app: app.into(),
             folder,
@@ -229,7 +278,28 @@ impl Local {
             runs: Arc::new(Mutex::new(HashMap::new())),
             work: Mutex::new(tx),
             next: AtomicU64::new(1),
+            documents,
+            feed,
         })
+    }
+
+    /// With `kind` among the documents it opens.
+    pub fn with_kind(self, kind: Arc<dyn Kind>) -> Self {
+        self.documents.add(kind);
+        self
+    }
+
+    /// With `documents`, which the app made and holds too (its runner finds one by its id), in place
+    /// of its own: kinds given with [`Self::with_kind`] before this are left behind.
+    pub fn with_documents(mut self, documents: Arc<Documents>) -> Self {
+        self.feed = documents.feed();
+        self.documents = documents;
+        self
+    }
+
+    /// The open documents, for what the runtime API does not say.
+    pub fn documents(&self) -> &Arc<Documents> {
+        &self.documents
     }
 
     /// Where result `id` is kept, a Zarr folder. Not re-identified (a range read is a tile, not a
@@ -421,7 +491,8 @@ impl Local {
             run_key,
         };
         let (runner, runs, store) = (self.runner.clone(), self.runs.clone(), self.store.clone());
-        let work: Work = Box::new(move || execute(job, record, cancel, runner, runs, store));
+        let feed = self.feed.clone();
+        let work: Work = Box::new(move || execute(job, record, cancel, runner, runs, store, feed));
         self.work
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -439,11 +510,15 @@ fn execute(
     runner: Arc<dyn Runner>,
     runs: Arc<Mutex<HashMap<String, Entry>>>,
     store: Workspace,
+    feed: Arc<Feed>,
 ) {
     let set = |state: RunState| {
-        if let Some(e) = runs.lock().unwrap_or_else(|e| e.into_inner()).get_mut(&job.run) {
-            e.state = state;
+        if let Some(e) = lock(&runs).get_mut(&job.run) {
+            e.state = state.clone();
+            // In line while the runs are locked, so in order
+            feed.change(Change::Run { run: job.run.clone(), state }, true);
         }
+        feed.tell();
     };
     record.started = jiff::Timestamp::now().to_string();
     let started = std::time::Instant::now();
@@ -476,13 +551,114 @@ fn execute(
     set(RunState::Ended { record: Box::new(record) });
 }
 
-impl Runtime for Local {
-    fn call_from_client(&self, caller: &Caller, request: Request) -> Reply<Answer> {
-        let request = crate::clients::confined(&self.folder, &self.app, request)?;
-        self.call(caller, request)
+impl Local {
+    /// A client's request, naming only files and documents it may.
+    fn confined(&self, request: Request) -> Reply<Request> {
+        let doc = |id: &str| self.documents.check(id, Reach::Clients);
+        confined(&self.folder, &self.app, &doc, request)
     }
 
+    /// Where run `run` is.
+    fn run_state(&self, run: &str) -> Reply<RunState> {
+        if let Some(e) = lock(&self.runs).get(run) {
+            return Ok(e.state.clone());
+        }
+        let record = self.store.run(run).map_err(|_| RuntimeError::NotFound(format!("no run {run}")))?;
+        Ok(RunState::Ended { record: Box::new(record) })
+    }
+
+    /// A document's file: a relative path is in the runtime's folder, an absolute one where the
+    /// app's user chose. As callers are told it, and whether a paired client may name it.
+    fn open_doc_at(&self, caller: &Caller, kind: &str, path: &str) -> Reply<Answer> {
+        let path = Path::new(path);
+        let path = if path.is_absolute() {
+            resolve(path).ok_or_else(|| RuntimeError::Invalid(format!("{} leads nowhere", path.display())))?
+        } else {
+            inside(&self.folder, path)?
+        };
+        let shown = path.strip_prefix(&self.folder).unwrap_or(&path).to_string_lossy();
+        let for_clients = for_clients(&self.folder, &self.app, &path).is_ok();
+        Ok(Answer::Doc { state: self.documents.open(caller, kind, &path, &shown, for_clients)? })
+    }
+
+    fn view(&self, view: SourceView, cancel: &Cancel) -> Reply<Answer> {
+        check_compression(&view.compression)?;
+        if view.rows.is_empty() || view.start >= view.end || view.width == 0 {
+            return Err(RuntimeError::Invalid("a view has rows, a range of samples and a width".into()));
+        }
+        // At most two values per column, or the samples when they are fewer
+        let columns = (view.end - view.start).min(2 * u64::from(view.width));
+        if columns.saturating_mul(4 * view.rows.len() as u64) > MAX_REGION_BYTES as u64 {
+            return Err(RuntimeError::Invalid(format!(
+                "a view of {} rows, {} columns wide: ask for a screen's",
+                view.rows.len(),
+                view.width
+            )));
+        }
+        let path = inside(&self.folder, Path::new(&view.path))?;
+        let Viewed { reduced, complete, shape, values } = self.runner.source_view(&path, &view, cancel)?;
+        if shape.iter().product::<u64>() != values.len() as u64 || values.len() * 4 > MAX_REGION_BYTES {
+            return Err(RuntimeError::Invalid(format!("the app's view: {} values as {shape:?}", values.len())));
+        }
+        Ok(Answer::Viewed { reduced, complete, shape, values, compression: view.compression })
+    }
+
+    fn watch_changes(&self, mut watch: Watched, reach: Reach) -> Reply<Events> {
+        if watch.docs.is_empty() && watch.runs.is_empty() && !watch.all_docs {
+            return Err(RuntimeError::Invalid("a subscription names documents or runs".into()));
+        }
+        let mut named = HashSet::new();
+        watch.runs.retain(|run| named.insert(run.clone()));
+        let runs = watch.runs.clone();
+        // Refused before anything begins when one of them is not there
+        let known: Vec<RunState> = runs.iter().map(|run| self.run_state(run)).collect::<Reply<_>>()?;
+        let (sender, events) = Events::channel(EVENTS_WAITING);
+        let watcher = self.documents.join(watch, reach, sender)?;
+        for (run, known) in runs.into_iter().zip(known) {
+            let entries = lock(&self.runs);
+            let state = entries.get(&run).map_or(known, |e| e.state.clone());
+            self.feed.first(&watcher, Change::Run { run, state });
+        }
+        self.feed.tell();
+        Ok(events)
+    }
+}
+
+fn check_compression(name: &str) -> Reply<()> {
+    if ["", "none", "lz4", "zstd"].contains(&name) {
+        return Ok(());
+    }
+    Err(RuntimeError::Invalid(format!("compression {name:?}: none, lz4 or zstd")))
+}
+
+impl Runtime for Local {
     fn call(&self, caller: &Caller, request: Request) -> Reply<Answer> {
+        self.answer(caller, request, Reach::Everything, &Cancel::default())
+    }
+
+    fn call_from_client(&self, caller: &Caller, request: Request) -> Reply<Answer> {
+        self.call_from_client_cancellable(caller, request, &Cancel::default())
+    }
+
+    fn call_cancellable(&self, caller: &Caller, request: Request, cancel: &Cancel) -> Reply<Answer> {
+        self.answer(caller, request, Reach::Everything, cancel)
+    }
+
+    fn call_from_client_cancellable(&self, caller: &Caller, request: Request, cancel: &Cancel) -> Reply<Answer> {
+        self.answer(caller, self.confined(request)?, Reach::Clients, cancel)
+    }
+
+    fn subscribe(&self, _: &Caller, watch: Watched) -> Reply<Events> {
+        self.watch_changes(watch, Reach::Everything)
+    }
+
+    fn subscribe_from_client(&self, _: &Caller, watch: Watched) -> Reply<Events> {
+        self.watch_changes(watch, Reach::Clients)
+    }
+}
+
+impl Local {
+    fn answer(&self, caller: &Caller, request: Request, reach: Reach, cancel: &Cancel) -> Reply<Answer> {
         let io = |e: kitchen_store::StoreError| RuntimeError::Io(e.to_string());
         match request {
             Request::Hello { contract, .. } => {
@@ -492,9 +668,16 @@ impl Runtime for Local {
                         "contract {contract}; this runtime speaks {CONTRACT_VERSION}"
                     )));
                 }
+                let mut capabilities = vec!["recipes", "batches", "lineage", "events"];
+                let has = [
+                    ("documents", !self.documents.kinds().is_empty()),
+                    ("methods", !self.runner.methods().is_empty()),
+                    ("views", self.runner.views()),
+                ];
+                capabilities.extend(has.into_iter().filter(|(_, has)| *has).map(|(name, _)| name));
                 Ok(Answer::Welcome {
                     contract: CONTRACT_VERSION.into(),
-                    capabilities: vec!["recipes".into(), "batches".into(), "lineage".into()],
+                    capabilities: capabilities.into_iter().map(String::from).collect(),
                     apps: vec![self.app.clone()],
                 })
             }
@@ -536,18 +719,7 @@ impl Runtime for Local {
                 let batch = if started.len() == 1 { started[0].clone() } else { format!("batch-{}", started[0]) };
                 Ok(Answer::Started { batch, runs: started })
             }
-            Request::RunWatch { run } => {
-                let runs = self.runs.lock().unwrap_or_else(|e| e.into_inner());
-                match runs.get(&run) {
-                    Some(e) => Ok(Answer::Run { state: e.state.clone() }),
-                    None => {
-                        drop(runs);
-                        let record =
-                            self.store.run(&run).map_err(|_| RuntimeError::NotFound(format!("no run {run}")))?;
-                        Ok(Answer::Run { state: RunState::Ended { record: Box::new(record) } })
-                    }
-                }
-            }
+            Request::RunWatch { run } => Ok(Answer::Run { state: self.run_state(&run)? }),
             Request::RunCancel { run } => {
                 let runs = self.runs.lock().unwrap_or_else(|e| e.into_inner());
                 let e = runs.get(&run).ok_or_else(|| RuntimeError::NotFound(format!("no run {run} in progress")))?;
@@ -571,9 +743,7 @@ impl Runtime for Local {
                 Ok(Answer::Array { dtype: info.dtype, shape: info.shape, chunks: info.chunks })
             }
             Request::ResultRange { id, array, start, size, compression } => {
-                if !["", "none", "lz4", "zstd"].contains(&compression.as_str()) {
-                    return Err(RuntimeError::Invalid(format!("compression {compression:?}: none, lz4 or zstd")));
-                }
+                check_compression(&compression)?;
                 let (dtype, data) =
                     kitchen_store::read_region(&self.folder_of(&id)?, &array, &start, &size, MAX_REGION_BYTES)
                         .map_err(|e| RuntimeError::Invalid(e.to_string()))?;
@@ -601,9 +771,7 @@ impl Runtime for Local {
                 Ok(Answer::Described { description: self.runner.describe(&path)? })
             }
             Request::SourceRange { path, array, start, size, compression } => {
-                if !["", "none", "lz4", "zstd"].contains(&compression.as_str()) {
-                    return Err(RuntimeError::Invalid(format!("compression {compression:?}: none, lz4 or zstd")));
-                }
+                check_compression(&compression)?;
                 if start.len() != size.len() {
                     return Err(RuntimeError::Invalid("a region's start and size have one value per dimension".into()));
                 }
@@ -626,10 +794,11 @@ impl Runtime for Local {
                     };
                     inputs.insert(name, p);
                 }
-                Ok(Answer::Previewed { outputs: self.runner.preview(&target, &inputs, &start, &size, &options)? })
+                let outputs = self.runner.preview_cancellable(&target, &inputs, &start, &size, &options, cancel)?;
+                Ok(Answer::Previewed { outputs })
             }
             Request::AppCall { method, body } => {
-                Ok(Answer::AppAnswer { body: self.runner.app_call(&self.folder, &method, body)? })
+                Ok(Answer::AppAnswer { body: self.runner.app_call_by(caller, reach, &self.folder, &method, body)? })
             }
             Request::TableOpen { path, steps } => {
                 let path = self.runner.table_path(&self.folder, &path)?;
@@ -640,6 +809,21 @@ impl Runtime for Local {
                 Ok(Answer::Rows { rows: crate::TableRows { start, total, ipc, compression } })
             }
             Request::TableClose { table } => self.runner.table_close(&table).map(|_| Answer::Done),
+            Request::Methods => Ok(Answer::Methods { methods: self.runner.methods(), kinds: self.documents.kinds() }),
+            Request::DocOpen { kind, path } => self.open_doc_at(caller, &kind, &path),
+            Request::Docs => Ok(Answer::Docs { docs: self.documents.docs(reach) }),
+            Request::DocGet { doc } => Ok(Answer::Doc { state: self.documents.get(&doc)? }),
+            Request::DocApply { doc, edits, if_revision } => {
+                let (info, made) = self.documents.apply(caller, &doc, edits, if_revision)?;
+                Ok(Answer::Applied { info, made })
+            }
+            Request::DocUndo { doc, redo } => Ok(Answer::Doc { state: self.documents.undo(caller, &doc, redo)? }),
+            Request::DocSave { doc } => Ok(Answer::Doc { state: self.documents.save(caller, &doc)? }),
+            Request::DocClose { doc } => self.documents.close(caller, &doc).map(|_| Answer::Done),
+            Request::Subscribe { .. } => Err(RuntimeError::Unsupported(
+                "a subscription is answered more than once: Runtime::subscribe, not call".into(),
+            )),
+            Request::SourceView { view } => self.view(view, cancel),
         }
     }
 }

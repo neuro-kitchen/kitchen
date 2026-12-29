@@ -21,8 +21,15 @@ package kitchen.runtime.v1;
 // The calls over Connect, gRPC and gRPC-Web (TCP): one unary method, POST
 // /kitchen.runtime.v1.Runtime/Call, the caller's token as `authorization: Bearer <token>`.
 // Over WebTransport the same Request and Answer travel one pair per stream.
+//
+// `Subscribe` is the one call answered more than once: each Answer carries an Event, until either
+// side ends the stream. Over WebTransport its stream stays open; here it is a method of its own.
+//
+// Cancelling: a caller that no longer wants an answer resets the call's stream; the runtime stops
+// working on it.
 service Runtime {
   rpc Call(Request) returns (Answer);
+  rpc Watch(Request) returns (stream Answer);
 }
 
 // Who calls (a person) through what (an app, a page, an agent).
@@ -176,6 +183,85 @@ message TableClose {
   string table = 1;
 }
 
+// ---- Documents: the work people do (a curation, a session), kept by the runtime ----
+
+// Everything the runtime can be asked: its app's own methods and its kinds of document, each with
+// the JSON Schema of what it takes and gives. What an agent's tools are made of.
+message Methods {}
+
+// Opens the document of `kind` at `path` (relative to the runtime's folder). Opening it again, by
+// anyone, gives the same document with the same id: everyone works on one.
+message DocOpen {
+  string kind = 1;
+  string path = 2;
+}
+
+// The documents open now.
+message Docs {}
+
+// Where a document is, and what it holds.
+message DocGet {
+  string doc = 1;
+}
+
+// Edits, in order, applied together or not at all to the document as it is now.
+message DocApply {
+  string doc = 1;
+  // Each an edit's JSON, as the kind's schema says.
+  repeated bytes edits = 2;
+  // Refused with `conflict` unless the document is at this revision. Absent: applied to whatever
+  // it is now, refused only when an edit no longer makes sense.
+  optional uint64 if_revision = 3;
+}
+
+// Takes the last apply back (whoever made it), or puts it again.
+message DocUndo {
+  string doc = 1;
+  bool redo = 2;
+}
+
+message DocSave {
+  string doc = 1;
+}
+
+// The caller is done with it. The runtime keeps a document with unsaved edits.
+message DocClose {
+  string doc = 1;
+}
+
+// Tells of changes as they happen, starting with one event per thing watched: where it is now.
+message Subscribe {
+  repeated string docs = 1;
+  // Every document, also those opened later.
+  bool all_docs = 2;
+  repeated string runs = 3;
+}
+
+// ---- Views of signals ----
+
+// Rows of a source (a recording's channels) from sample `start` to `end`, as a screen `width`
+// columns wide needs them: the samples when they are few, else the least and greatest per column.
+message SourceView {
+  string path = 1;
+  // Which of the file's signals; empty: its default.
+  string source = 2;
+  repeated uint32 rows = 3;
+  uint64 start = 4;
+  uint64 end = 5;
+  uint32 width = 6;
+  // Absent: as stored.
+  Processing processing = 7;
+  string compression = 8;
+}
+
+// Ops applied before a view is drawn, in order.
+message Processing {
+  // The rows they read together, in order (none: all).
+  repeated uint32 rows = 1;
+  // Each a pipeline node's JSON.
+  repeated bytes nodes = 2;
+}
+
 message Request {
   Caller caller = 1;
   oneof call {
@@ -200,6 +286,16 @@ message Request {
     TableOpen table_open = 20;
     TableRange table_range = 21;
     TableClose table_close = 22;
+    Methods methods = 23;
+    DocOpen doc_open = 24;
+    Docs docs = 25;
+    DocGet doc_get = 26;
+    DocApply doc_apply = 27;
+    DocUndo doc_undo = 28;
+    DocSave doc_save = 29;
+    DocClose doc_close = 30;
+    Subscribe subscribe = 31;
+    SourceView source_view = 32;
   }
 }
 
@@ -247,9 +343,98 @@ message Running {
 message Done {}
 
 message Error {
-  // not_found, invalid, unsupported, forbidden, io
+  // not_found, invalid, unsupported, forbidden, conflict, io
   string kind = 1;
   string message = 2;
+}
+
+message MethodList {
+  repeated Method methods = 1;
+  repeated DocKind kinds = 2;
+}
+
+// One of the app's own methods (`AppCall`).
+message Method {
+  string name = 1;
+  string summary = 2;
+  // Whether it changes anything: a caller that may only read is refused it.
+  bool changes = 3;
+  // JSON Schemas of its body and its answer.
+  bytes takes = 4;
+  bytes gives = 5;
+}
+
+message DocKind {
+  string kind = 1;
+  string summary = 2;
+  // JSON Schemas of one edit and of the body.
+  bytes edit = 3;
+  bytes body = 4;
+}
+
+message DocInfo {
+  string doc = 1;
+  string kind = 2;
+  string path = 3;
+  // One more with every change (an apply, an undo); a save does not change it.
+  uint64 revision = 4;
+  bool unsaved = 5;
+  bool can_undo = 6;
+  bool can_redo = 7;
+}
+
+message DocList {
+  repeated DocInfo docs = 1;
+}
+
+message DocState {
+  DocInfo info = 1;
+  // The kind's JSON: everything needed to draw it or go on with it.
+  bytes body = 2;
+}
+
+message Applied {
+  DocInfo info = 1;
+  // Per edit, what it made (a merge: the new unit's id), as JSON.
+  repeated bytes made = 2;
+}
+
+message Event {
+  // From 1, one more with each event of this subscription.
+  uint64 sequence = 1;
+  oneof event {
+    DocChanged doc = 2;
+    RunChanged run = 3;
+    Missed missed = 4;
+  }
+}
+
+message DocChanged {
+  DocInfo info = 1;
+  Caller by = 2;
+  // The edits just applied; none for an undo, a save, or the first event: read the document.
+  repeated bytes edits = 3;
+  bool closed = 4;
+  // Per edit, what it made, as in `Applied`; none when there are no edits.
+  repeated bytes made = 5;
+}
+
+message RunChanged {
+  string run = 1;
+  RunState state = 2;
+}
+
+// The subscriber was too slow: this many events were left out; read again what it watches.
+message Missed {
+  uint64 events = 1;
+}
+
+message Viewed {
+  // False: `values` are samples, [rows, samples]. True: least and greatest, [rows, width, 2].
+  bool reduced = 1;
+  // False while parts wait for an overview being built (NaN there): ask again.
+  bool complete = 2;
+  Chunk values = 3;
 }
 
 message Answer {
@@ -280,6 +465,13 @@ message Answer {
     bytes table = 18;
     // Rows of an open table: an Arrow IPC chunk (`encoding` "arrow-ipc"), `region` = [start, total].
     Chunk rows = 19;
+    MethodList methods = 20;
+    DocList docs = 21;
+    DocState doc = 22;
+    Applied applied = 23;
+    // One of a subscription's.
+    Event event = 24;
+    Viewed viewed = 25;
   }
 }
 
