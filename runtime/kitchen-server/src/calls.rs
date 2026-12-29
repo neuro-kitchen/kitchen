@@ -119,7 +119,7 @@ pub(crate) fn is_subscribe(bytes: &[u8]) -> bool {
 
 /// A call's answer stream's priority: answers that steer (a run's state, an edit, events, the
 /// lists) go before views, and views before bulk (a result's bytes, a region), so a page stays
-/// responsive while tiles stream.
+/// responsive while tiles stream. Among views the one asked last goes first (`SourceView.order`).
 fn priority(bytes: &[u8]) -> i32 {
     use pb::request::Call;
     match pb::Request::decode(bytes).ok().and_then(|r| r.call) {
@@ -130,9 +130,16 @@ fn priority(bytes: &[u8]) -> i32 {
             | Call::SourceRange(_)
             | Call::Preview(_),
         ) => 0,
-        Some(Call::SourceView(_)) => 5,
-        _ => 10,
+        Some(Call::SourceView(view)) => view_priority(view.order),
+        _ => i32::MAX,
     }
+}
+
+/// Between bulk (0) and what steers (`i32::MAX`), rising with `order`: milliseconds in steps of 8,
+/// which start again only every half year.
+fn view_priority(order: u64) -> i32 {
+    let steps = (order / 8) % (i32::MAX as u64 - 1);
+    1 + i32::try_from(steps).unwrap_or(0)
 }
 
 /// Whether `peer` may make `request`: what changes something needs control. An app's own call
@@ -234,6 +241,10 @@ mod tests {
         let view = priority(&encode(Request::SourceView { view: Default::default() }));
         let edit = Request::DocApply { doc: "doc-1".into(), edits: vec![], if_revision: None };
         assert!(view < priority(&encode(edit)) && view > priority(&encode(Request::ResultRead { id })));
+        // What is looked at now goes before what was scrolled past, and never before an edit
+        let now = 1_798_500_000_000;
+        assert!(view_priority(now + 16) > view_priority(now) && view_priority(now) > view_priority(0));
+        assert!(view_priority(0) > 0 && view_priority(u64::MAX) < i32::MAX);
         let subscribe = encode(Request::Subscribe { watch: Default::default() });
         assert!(view < priority(&subscribe) && is_subscribe(&subscribe));
         assert!(!is_subscribe(&encode(Request::Docs)));

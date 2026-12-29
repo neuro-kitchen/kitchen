@@ -4,6 +4,8 @@
 
 use std::path::{Component, Path, PathBuf};
 
+use kitchen_contract::ContentId;
+
 use crate::calls::{Request, RuntimeError, Source, SourceView};
 use crate::runtime::Reply;
 
@@ -63,34 +65,64 @@ pub fn new_for_clients(folder: &Path, app: &str, path: &Path) -> Result<PathBuf,
     Ok(full)
 }
 
-/// A client's `request` with its files where they may be, or why it is refused; `doc` refuses a
-/// document the client may not name.
-pub(crate) fn confined(
-    folder: &Path,
-    app: &str,
-    doc: &dyn Fn(&str) -> Reply<()>,
-    mut request: Request,
-) -> Reply<Request> {
+/// What a runtime's clients may name.
+pub(crate) struct Confines<'a> {
+    pub(crate) folder: &'a Path,
+    pub(crate) app: &'a str,
+    /// Whether a file of the folder is shared with them ([`crate::Limit`]).
+    pub(crate) file: &'a dyn Fn(&Path) -> bool,
+    /// Refuse the id of a document, a run and a result they may not name.
+    pub(crate) doc: &'a dyn Fn(&str) -> Reply<()>,
+    pub(crate) run: &'a dyn Fn(&str) -> Reply<()>,
+    pub(crate) result: &'a dyn Fn(&ContentId) -> Reply<()>,
+}
+
+impl Confines<'_> {
+    fn shared(&self, path: &Path, full: PathBuf) -> Reply<PathBuf> {
+        if (self.file)(&full) { Ok(full) } else { Err(refused(path, "is not shared with clients")) }
+    }
+
+    fn place(&self, path: &Path) -> Reply<PathBuf> {
+        self.shared(path, for_clients(self.folder, self.app, path)?)
+    }
+
+    fn new_place(&self, path: &Path) -> Reply<PathBuf> {
+        self.shared(path, new_for_clients(self.folder, self.app, path)?)
+    }
+}
+
+/// A client's `request` with its files where they may be, or why it is refused.
+pub(crate) fn confined(may: &Confines, mut request: Request) -> Reply<Request> {
+    let (doc, run, result) = (may.doc, may.run, may.result);
     let source = |s: &mut Source| -> Reply<()> {
-        if let Source::Path { path, .. } = s {
-            *path = for_clients(folder, app, path)?;
+        match s {
+            Source::Path { path, .. } => *path = may.place(path)?,
+            Source::Result { id } => result(id)?,
         }
         Ok(())
     };
     match &mut request {
         Request::Run { fillings, .. } => fillings.iter_mut().flat_map(|f| f.values_mut()).try_for_each(source)?,
         Request::Preview { filling, .. } => filling.values_mut().try_for_each(source)?,
-        Request::ResultExport { path, .. } => *path = new_for_clients(folder, app, path)?,
+        Request::ResultExport { id, path } => {
+            result(id)?;
+            *path = may.new_place(path)?;
+        }
+        Request::ResultRead { id }
+        | Request::ResultArray { id, .. }
+        | Request::ResultRange { id, .. }
+        | Request::Lineage { id } => result(id)?,
+        Request::RunWatch { run: id } | Request::RunCancel { run: id } => run(id)?,
         // The path checked is the one read: a link changed in between leads nowhere else
         Request::SourceDescribe { path }
         | Request::SourceRange { path, .. }
         | Request::DocOpen { path, .. }
         | Request::SourceView { view: SourceView { path, .. } } => {
-            *path = for_clients(folder, app, Path::new(path))?.to_string_lossy().into_owned();
+            *path = may.place(Path::new(path))?.to_string_lossy().into_owned();
         }
         // May be a name of the app's (an example), so it goes on as it is; the app checks it again
         Request::TableOpen { path, .. } => {
-            for_clients(folder, app, Path::new(path))?;
+            may.place(Path::new(path))?;
         }
         Request::DocGet { doc: id }
         | Request::DocApply { doc: id, .. }
@@ -99,19 +131,13 @@ pub(crate) fn confined(
         | Request::DocClose { doc: id }
         | Request::DocDiscard { doc: id } => doc(id)?,
         Request::Subscribe { watch } => watch.docs.iter().try_for_each(|id| doc(id))?,
-        // These name no file: ids the store or the app gave, and the app's own calls, whose paths
-        // the app checks. `Docs` is answered with the documents a client may name
+        // These name nothing, or an open table by the id the app gave; the app checks the paths of
+        // its own calls. `Docs`, `Sources` and `Results` are answered with what a client may name
         Request::Hello { .. }
         | Request::Types
         | Request::Ops { .. }
         | Request::PipelineCheck { .. }
-        | Request::RunWatch { .. }
-        | Request::RunCancel { .. }
         | Request::Results { .. }
-        | Request::ResultRead { .. }
-        | Request::ResultArray { .. }
-        | Request::ResultRange { .. }
-        | Request::Lineage { .. }
         | Request::Sources
         | Request::AppCall { .. }
         | Request::TableRange { .. }
@@ -164,7 +190,10 @@ mod tests {
         let doc = |id: &str| {
             if id == "doc-1" { Ok(()) } else { Err(RuntimeError::NotFound(id.into())) }
         };
-        let confined = |folder: &Path, app: &str, request: Request| super::confined(folder, app, &doc, request);
+        let confined = |folder: &Path, app: &str, request: Request| {
+            let may = Confines { folder, app, file: &|_| true, doc: &doc, run: &|_| Ok(()), result: &|_| Ok(()) };
+            super::confined(&may, request)
+        };
         let run = |path: &str| {
             let source = Source::Path { path: path.into(), ty: Type::new("table"), format: Format("csv".into()) };
             let target = Target::Pipeline { pipeline: Pipeline::new("lucem") };
@@ -191,6 +220,45 @@ mod tests {
         let get = |id: &str| confined(&dir, "lucem", Request::DocGet { doc: id.into() });
         assert!(get("doc-1").is_ok() && get("doc-2").is_err());
         assert!(export("a.csv").is_err() && export("/tmp/b.csv").is_err() && export(".lucem/ops/x.py").is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_limit_covers_every_way_to_name_a_file() {
+        let dir = folder("limit");
+        std::fs::write(dir.join("b.csv"), "y").unwrap();
+        let known = ContentId::of_bytes(b"x");
+        let gone = || RuntimeError::NotFound("no".into());
+        let shared = dir.join("a.csv");
+        let may = Confines {
+            folder: &dir,
+            app: "lucem",
+            file: &|path| path == shared,
+            doc: &|_| Ok(()),
+            run: &|run| if run == "ours" { Ok(()) } else { Err(gone()) },
+            result: &|id| if *id == known { Ok(()) } else { Err(gone()) },
+        };
+        let ask = |request: Request| confined(&may, request).map(|_| ());
+        let forbidden = |request: Request| matches!(ask(request), Err(RuntimeError::Forbidden(_)));
+        let describe = |path: &str| Request::SourceDescribe { path: path.into() };
+        assert_eq!(ask(describe("a.csv")), Ok(()));
+        assert!(forbidden(describe("b.csv")) && forbidden(describe("./b.csv")));
+        assert!(forbidden(Request::DocOpen { kind: "list".into(), path: "b.csv".into() }));
+        let filled = |source: Source| {
+            let target = Target::Pipeline { pipeline: Pipeline::new("lucem") };
+            let fillings = vec![BTreeMap::from([("t".to_string(), source)])];
+            Request::Run { target, fillings, options: BTreeMap::new() }
+        };
+        let file = Source::Path { path: "b.csv".into(), ty: Type::new("table"), format: Format("csv".into()) };
+        assert!(forbidden(filled(file)));
+        // Ids of what is not theirs are as if they were not there
+        let other = ContentId::of_bytes(b"z");
+        assert_eq!(ask(filled(Source::Result { id: known.clone() })), Ok(()));
+        assert_eq!(ask(filled(Source::Result { id: other.clone() })), Err(gone()));
+        assert_eq!(ask(Request::ResultRead { id: other.clone() }), Err(gone()));
+        assert_eq!(ask(Request::Lineage { id: other }), Err(gone()));
+        assert_eq!(ask(Request::RunWatch { run: "ours".into() }), Ok(()));
+        assert_eq!(ask(Request::RunCancel { run: "theirs".into() }), Err(gone()));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

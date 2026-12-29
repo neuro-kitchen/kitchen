@@ -52,7 +52,7 @@ impl Remote {
     }
 
     /// [`Self::connect`], giving up when the server does not answer within `limit`.
-    pub(crate) fn connect_within(options: &RemoteOptions, token: &str, limit: Option<Duration>) -> ServerResult<Self> {
+    pub fn connect_within(options: &RemoteOptions, token: &str, limit: Option<Duration>) -> ServerResult<Self> {
         let hello = WebHello::Token { token: token.into() };
         Self::open(options, None, limit, move |send, recv| Box::pin(async move { say_hello(send, recv, hello).await }))
             .map(|(remote, ())| remote)

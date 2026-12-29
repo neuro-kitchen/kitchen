@@ -36,13 +36,22 @@ pub(crate) struct Watcher {
     /// Documents and runs it was not told the first event of yet: that event says where they are,
     /// so changes in line before it are not told.
     awaited: Mutex<HashSet<String>>,
+    /// Every run, and what each says: the program the runtime is in.
+    all_runs: bool,
     sender: EventSender,
 }
 
 impl Watcher {
     /// A subscription to `watch`, told through `sender`; `awaited`: what gets a [`Feed::first`].
     pub(crate) fn new(watch: Watched, reach: Reach, awaited: HashSet<String>, sender: EventSender) -> Arc<Self> {
-        Arc::new(Self { watch, reach, awaited: Mutex::new(awaited), sender })
+        Arc::new(Self { watch, reach, awaited: Mutex::new(awaited), all_runs: false, sender })
+    }
+
+    /// A subscription of the program itself to every run, told through `sender`.
+    #[cfg_attr(target_family = "wasm", allow(dead_code))]
+    pub(crate) fn of_runs(sender: EventSender) -> Arc<Self> {
+        let (watch, awaited) = (Watched::default(), Mutex::default());
+        Arc::new(Self { watch, reach: Reach::Everything, awaited, all_runs: true, sender })
     }
 
     fn wants(&self, change: &Change, for_clients: bool) -> bool {
@@ -51,8 +60,10 @@ impl Watcher {
                 let named = self.watch.all_docs || self.watch.docs.contains(&info.doc);
                 (&info.doc, named && self.reach.sees(for_clients))
             }
-            Change::Run { run, .. } => (run, self.watch.runs.contains(run)),
-            Change::Missed { .. } => return false,
+            // One not for clients only says that the run told something ([`crate::Told`])
+            Change::Run { run, .. } => (run, self.all_runs || (for_clients && self.watch.runs.contains(run))),
+            // Told by the app itself, to those that watch it alone
+            Change::Overview { .. } | Change::Missed { .. } => return false,
         };
         watched && !lock(&self.awaited).contains(id)
     }
@@ -61,9 +72,15 @@ impl Watcher {
         match &change {
             Change::Doc { info, .. } => lock(&self.awaited).remove(&info.doc),
             Change::Run { run, .. } => lock(&self.awaited).remove(run),
-            Change::Missed { .. } => false,
+            Change::Overview { .. } | Change::Missed { .. } => false,
         };
         self.sender.send(change);
+    }
+
+    /// Tells this subscription alone; false once nobody listens.
+    #[cfg_attr(target_family = "wasm", allow(dead_code))]
+    pub(crate) fn tell(&self, change: Change) -> bool {
+        self.sender.send(change)
     }
 }
 

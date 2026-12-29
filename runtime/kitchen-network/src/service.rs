@@ -57,6 +57,12 @@ impl Service {
         format!("/{}", self.name)
     }
 
+    /// The runtime API's WebTransport path on a server that answers a protocol of its own at
+    /// [`Self::webtransport_path`], on the same port.
+    pub fn runtime_path(&self) -> String {
+        format!("/{}/runtime", self.name)
+    }
+
     /// What a page's loader asks first (relative to the page): a server answers with
     /// [`crate::pair::ServeInfo`]; a page on its own ships `{"server": null}`.
     pub fn serve_info_path(&self) -> String {

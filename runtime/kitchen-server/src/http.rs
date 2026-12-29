@@ -158,7 +158,7 @@ const CONNECT_END: u8 = 2;
 
 /// A body of at most one data frame, then a subscription's events, if it is one, and then, for
 /// gRPC, the trailers. Dropped with its connection, which ends the subscription.
-pub(crate) struct Reply {
+pub struct Reply {
     data: Option<Bytes>,
     trailers: Option<HeaderMap>,
     events: Option<(Protocol, Events)>,

@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::calls::{Caller, RunState, RuntimeError};
+use crate::feed::Reach;
 use crate::runtime::Reply;
 
 /// One of the app's own calls, described so that anyone (an agent too) can make it.
@@ -23,9 +24,13 @@ pub struct Method {
     pub summary: String,
     /// Whether it changes anything: a caller that may only read is refused it.
     pub changes: bool,
+    /// Whether it starts a run: its answer is `{"run": id}`, at once, and the run is watched and
+    /// cancelled like any other (`run.watch`, `run.cancel`, a subscription).
+    #[serde(default)]
+    pub starts_run: bool,
     /// The JSON Schema of its body.
     pub takes: Value,
-    /// The JSON Schema of its answer.
+    /// The JSON Schema of its answer; of one that starts a run, what its record's metrics say.
     pub gives: Value,
 }
 
@@ -109,6 +114,15 @@ pub enum Change {
         /// Where it is.
         state: RunState,
     },
+    /// The overview of a signal ([`crate::Overview`]): at first, as parts of it are built, and when
+    /// it is whole.
+    Overview {
+        /// Which of the subscription's overviews, from 0.
+        of: u32,
+        /// How far it is.
+        #[serde(flatten)]
+        state: crate::OverviewState,
+    },
     /// The subscriber was too slow, or its connection was lost for a while: events were left out;
     /// read again what is watched.
     Missed {
@@ -135,6 +149,13 @@ pub trait Document: Send {
     /// Applies `edits` together, or none of them, as made by `caller`; per edit, what it made. An
     /// edit that no longer makes sense (a unit merged away meanwhile) is refused, saying why.
     fn apply(&mut self, caller: &Caller, edits: &[Value]) -> Reply<Vec<Value>>;
+
+    /// [`Self::apply`], knowing what the caller may name: with [`Reach::Clients`], a kind whose
+    /// edits hold paths refuses those that [`crate::for_clients`] refuses.
+    fn apply_by(&mut self, caller: &Caller, reach: Reach, edits: &[Value]) -> Reply<Vec<Value>> {
+        let _ = reach;
+        self.apply(caller, edits)
+    }
 
     /// Takes the last [`Self::apply`] back, whole; false with nothing to undo.
     fn undo(&mut self) -> bool;

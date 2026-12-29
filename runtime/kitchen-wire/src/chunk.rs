@@ -73,6 +73,31 @@ pub fn array(
     }
 }
 
+/// [`array`] over a whole stream's `data`, which is moved in when it is not compressed.
+pub fn owned_array(
+    stream: &str,
+    index: u64,
+    dtype: &str,
+    shape: &[u64],
+    data: Vec<u8>,
+    compression: Compression,
+) -> Chunk {
+    Chunk {
+        stream: stream.into(),
+        index,
+        encoding: "raw".into(),
+        compression: compression.name().into(),
+        dtype: dtype.into(),
+        shape: shape.to_vec(),
+        data: match compression {
+            Compression::None => data,
+            _ => compress(&data, compression),
+        },
+        last: true,
+        ..Default::default()
+    }
+}
+
 /// A table's chunk: `ipc` is one Arrow IPC record batch (stream format).
 pub fn table(stream: &str, index: u64, ipc: &[u8], compression: Compression, last: bool) -> Chunk {
     Chunk {
@@ -99,6 +124,23 @@ pub fn compress(data: &[u8], compression: Compression) -> Vec<u8> {
 pub fn bytes(chunk: &Chunk) -> Result<Vec<u8>, WireError> {
     let data = match Compression::parse(&chunk.compression)? {
         Compression::None => chunk.data.clone(),
+        _ => decompressed(chunk)?,
+    };
+    checked(chunk, data)
+}
+
+/// [`bytes`], taken out of the chunk: not copied when they were not compressed.
+pub fn take_bytes(chunk: &mut Chunk) -> Result<Vec<u8>, WireError> {
+    let data = match Compression::parse(&chunk.compression)? {
+        Compression::None => std::mem::take(&mut chunk.data),
+        _ => decompressed(chunk)?,
+    };
+    checked(chunk, data)
+}
+
+fn decompressed(chunk: &Chunk) -> Result<Vec<u8>, WireError> {
+    Ok(match Compression::parse(&chunk.compression)? {
+        Compression::None => chunk.data.clone(),
         Compression::Lz4 => {
             lz4_flex::block::decompress_size_prepended(&chunk.data).map_err(|e| WireError(e.to_string()))?
         }
@@ -110,7 +152,11 @@ pub fn bytes(chunk: &Chunk) -> Result<Vec<u8>, WireError> {
                 .map_err(|e| WireError(e.to_string()))?;
             out
         }
-    };
+    })
+}
+
+/// `data`, when it is what `chunk` says it is.
+fn checked(chunk: &Chunk, data: Vec<u8>) -> Result<Vec<u8>, WireError> {
     if chunk.encoding == "raw" {
         let size = element_size(&chunk.dtype)?;
         let want = chunk.shape.iter().product::<u64>() as usize * size;

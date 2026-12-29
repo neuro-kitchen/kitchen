@@ -126,6 +126,7 @@
   "kitchen.runtime.v1.Event": {
     "doc": "2 kitchen.runtime.v1.DocChanged optional oneof:event",
     "missed": "4 kitchen.runtime.v1.Missed optional oneof:event",
+    "overview": "5 kitchen.runtime.v1.OverviewChanged optional oneof:event",
     "run": "3 kitchen.runtime.v1.RunChanged optional oneof:event",
     "sequence": "1 uint64 optional"
   },
@@ -147,6 +148,7 @@
     "changes": "3 bool optional",
     "gives": "5 bytes optional",
     "name": "1 string optional",
+    "starts_run": "6 bool optional",
     "summary": "2 string optional",
     "takes": "4 bytes optional"
   },
@@ -164,6 +166,17 @@
     "fillable_by": "2 string repeated",
     "input": "1 string optional oneof:_input",
     "search": "5 string optional oneof:_search"
+  },
+  "kitchen.runtime.v1.Overview": {
+    "path": "1 string optional",
+    "processing": "3 kitchen.runtime.v1.Processing optional",
+    "source": "2 string optional"
+  },
+  "kitchen.runtime.v1.OverviewChanged": {
+    "built": "4 bool repeated",
+    "done": "2 uint64 optional",
+    "of": "1 uint32 optional",
+    "total": "3 uint64 optional"
   },
   "kitchen.runtime.v1.PathSource": {
     "format": "3 string optional",
@@ -288,12 +301,16 @@
     "region": "3 kitchen.runtime.v1.Region optional"
   },
   "kitchen.runtime.v1.SourceView": {
+    "blocks": "9 kitchen.runtime.v1.ViewBlock repeated",
     "compression": "8 string optional",
     "end": "5 uint64 optional",
+    "focus": "10 uint64 optional oneof:_focus",
+    "order": "12 uint64 optional",
     "path": "1 string optional",
     "processing": "7 kitchen.runtime.v1.Processing optional",
     "rows": "3 uint32 repeated",
     "source": "2 string optional",
+    "speed": "11 double optional",
     "start": "4 uint64 optional",
     "width": "6 uint32 optional"
   },
@@ -305,6 +322,7 @@
   "kitchen.runtime.v1.Subscribe": {
     "all_docs": "2 bool optional",
     "docs": "1 string repeated",
+    "overviews": "4 kitchen.runtime.v1.Overview repeated",
     "runs": "3 string repeated"
   },
   "kitchen.runtime.v1.TableClose": {
@@ -323,7 +341,19 @@
     "view": "5 bytes optional"
   },
   "kitchen.runtime.v1.Types": {},
+  "kitchen.runtime.v1.ViewBlock": {
+    "end": "3 uint64 optional",
+    "rows": "1 uint32 repeated",
+    "start": "2 uint64 optional",
+    "width": "4 uint32 optional"
+  },
   "kitchen.runtime.v1.Viewed": {
+    "blocks": "4 kitchen.runtime.v1.ViewedBlock repeated",
+    "complete": "2 bool optional",
+    "reduced": "1 bool optional",
+    "values": "3 kitchen.runtime.v1.Chunk optional"
+  },
+  "kitchen.runtime.v1.ViewedBlock": {
     "complete": "2 bool optional",
     "reduced": "1 bool optional",
     "values": "3 kitchen.runtime.v1.Chunk optional"

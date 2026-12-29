@@ -410,6 +410,22 @@ pub struct Watched {
     /// These runs.
     #[serde(default)]
     pub runs: Vec<String>,
+    /// The overviews of these signals, as they are built ([`crate::Change::Overview`]).
+    #[serde(default)]
+    pub overviews: Vec<Overview>,
+}
+
+/// The overview (least and greatest at several scales) that wide views of a signal are read from.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Overview {
+    /// The source, relative to the runtime's folder.
+    pub path: String,
+    /// Which of the file's signals; empty: its default.
+    #[serde(default)]
+    pub source: String,
+    /// Ops applied first (`None`: the stored signal's).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub processing: Option<Processing>,
 }
 
 /// A view of a source: some rows (a recording's channels) over a range of samples.
@@ -434,6 +450,34 @@ pub struct SourceView {
     /// How the values travel on the wire (`""` or `none`, `lz4`, `zstd`); in process, unused.
     #[serde(default)]
     pub compression: String,
+    /// More blocks of the same signal in the same answer ([`Viewed::blocks`]), in this order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub blocks: Vec<ViewBlock>,
+    /// The sample looked at: what is built in the background is built nearest it first (`None`: the
+    /// middle of what is asked for).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub focus: Option<u64>,
+    /// How fast the view moves on by itself (playing), in seconds of signal per second; negative:
+    /// backwards. What comes next is made ahead.
+    #[serde(default)]
+    pub speed: f64,
+    /// Of the views waiting, the greatest goes first. A caller that scrolls gives the time it asks
+    /// at (milliseconds), so what it looks at now goes before what it scrolled past.
+    #[serde(default)]
+    pub order: u64,
+}
+
+/// One more block of a [`SourceView`]: other rows, another range, or another width.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct ViewBlock {
+    /// The rows, in the order wanted.
+    pub rows: Vec<u32>,
+    /// The first sample.
+    pub start: u64,
+    /// Past the last sample.
+    pub end: u64,
+    /// The columns of the screen.
+    pub width: u32,
 }
 
 /// What a [`SourceView`] shows, as [`Answer::Viewed`] carries it.
@@ -443,6 +487,21 @@ pub struct Viewed {
     /// (`[rows, samples]`).
     pub reduced: bool,
     /// False while parts wait for an overview being built (NaN there): ask again.
+    pub complete: bool,
+    /// The values' shape.
+    pub shape: Vec<u64>,
+    /// The values, in C order.
+    pub values: Vec<f32>,
+    /// Those of [`SourceView::blocks`], in its order.
+    pub blocks: Vec<ViewedBlock>,
+}
+
+/// What a [`ViewBlock`] shows, as [`Viewed`] has it.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct ViewedBlock {
+    /// As [`Viewed::reduced`].
+    pub reduced: bool,
+    /// As [`Viewed::complete`].
     pub complete: bool,
     /// The values' shape.
     pub shape: Vec<u64>,
@@ -643,6 +702,9 @@ pub enum Answer {
         /// How they travel on the wire (as asked).
         #[serde(default)]
         compression: String,
+        /// Those of the view's other blocks, in its order.
+        #[serde(default)]
+        blocks: Vec<ViewedBlock>,
     },
     /// Done, nothing to say (`run.cancel`, `result.export`, `table.close`, `doc.close`).
     Done,

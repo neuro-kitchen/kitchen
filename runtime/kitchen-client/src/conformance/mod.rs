@@ -15,14 +15,14 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Instant;
 
-use kitchen_contract::{CONTRACT_VERSION, Format, Pipeline, RunStatus, Type};
+use kitchen_contract::{CONTRACT_VERSION, Format, ParamValue, Pipeline, RunStatus, Type};
 use serde_json::{Value, json};
 
 use crate::{
-    Answer, Cancel, Change, EVENTS_WAITING, Local, OpsFilter, Request, RunState, Runtime, RuntimeError, Source,
-    SourceView, Target, Watched,
+    Answer, Cancel, Change, EVENTS_WAITING, Local, OpsFilter, Overview, Request, RunState, Runtime, RuntimeError,
+    Source, SourceView, Target, ViewBlock, Watched,
 };
-use stage::{Desk, PATIENCE, add, ana, ben, cyd, next, remove, texts, until, watch_docs};
+use stage::{Desk, PATIENCE, add, ana, ben, cyd, next, overview_after, remove, texts, until, watch_docs};
 
 /// The ways into one runtime.
 pub struct Reached {
@@ -60,6 +60,7 @@ macro_rules! conformance_tests {
             types_ops_and_pipelines_are_told
             a_run_goes_from_start_to_result
             a_run_is_cancelled
+            a_method_that_starts_a_run_is_watched_and_cancelled
             sources_are_read_inside_the_folder
             tables_app_calls_and_previews_are_the_apps
             everyone_opens_the_same_document
@@ -79,6 +80,8 @@ macro_rules! conformance_tests {
             a_run_is_followed_to_its_end
             a_slow_subscriber_is_told_what_it_missed
             a_view_is_what_a_screen_shows
+            a_view_has_several_blocks
+            an_overview_is_told_of_until_it_is_whole
             a_view_nobody_wants_any_more_is_stopped
             the_apps_calls_find_an_open_document
             a_reader_changes_nothing
@@ -110,7 +113,9 @@ pub fn methods_and_kinds_describe_themselves(way: &Way) {
     let desk = Desk::new(way);
     let (methods, kinds) = desk.reached.ana.methods(&ana()).unwrap();
     let changes: Vec<(&str, bool)> = methods.iter().map(|m| (m.name.as_str(), m.changes)).collect();
-    assert_eq!(changes, [("echo", false), ("poke", true)]);
+    assert_eq!(changes, [("echo", false), ("poke", true), ("linger", true)]);
+    let start: Vec<&str> = methods.iter().filter(|m| m.starts_run).map(|m| m.name.as_str()).collect();
+    assert_eq!(start, ["linger"]);
     assert_eq!(kinds.len(), 1);
     assert_eq!(kinds[0].kind, "list");
     assert!(kinds[0].edit["properties"]["add"].is_object() && kinds[0].body.is_object());
@@ -164,6 +169,40 @@ pub fn a_run_is_cancelled(way: &Way) {
     let run = desk.reached.ana.run(&ana(), wait(), BTreeMap::new()).unwrap();
     desk.reached.ben.cancel(&ben(), &run).unwrap();
     assert_eq!(desk.reached.ana.wait(&ana(), &run).unwrap().status, RunStatus::Cancelled);
+}
+
+/// `app.call` of a method that starts a run is refused at once, or answers the run's id; the run
+/// is followed, cancelled and recorded like an op's. One that panics fails, and the next goes on.
+pub fn a_method_that_starts_a_run_is_watched_and_cancelled(way: &Way) {
+    let desk = Desk::new(way);
+    let ana_at = &desk.reached.ana;
+    let start = |body: Value| match ana_at.call(&ana(), Request::AppCall { method: "linger".into(), body })? {
+        Answer::AppAnswer { body } => Ok(body["run"].as_str().expect("a run's id").to_string()),
+        other => panic!("{other:?}"),
+    };
+    assert!(matches!(start(json!([1])), Err(RuntimeError::Invalid(_))));
+
+    // As many failures as there are workers: none of them is lost to a panic
+    for _ in 0..2 {
+        let failed = ana_at.wait(&ana(), &start(json!("trip")).unwrap()).unwrap();
+        assert!(matches!(&failed.status, RunStatus::Failed { why } if why.contains("tripped")), "{failed:?}");
+    }
+
+    let run = start(json!(3)).unwrap();
+    let record = ana_at.wait(&ana(), &run).unwrap();
+    assert_eq!((&record.status, record.op.id.as_str()), (&RunStatus::Succeeded, "linger"));
+    assert_eq!((record.by.as_str(), &record.metrics["counted"]), ("ana", &json!(3)));
+    assert_eq!(record.params["to"], ParamValue::Integer(3));
+
+    let run = start(Value::Null).unwrap();
+    let events = desk.reached.ben.subscribe(&ben(), Watched { runs: vec![run.clone()], ..Default::default() }).unwrap();
+    desk.reached.ben.cancel(&ben(), &run).unwrap();
+    let ended = loop {
+        if let Change::Run { state: RunState::Ended { record }, .. } = next(&events).change {
+            break record;
+        }
+    };
+    assert_eq!((ended.run, ended.status), (run, RunStatus::Cancelled));
 }
 
 /// `sources`, `source.describe` and `source.range`; a path that leads out of the folder is refused.
@@ -559,6 +598,51 @@ pub fn a_view_is_what_a_screen_shows(way: &Way) {
     assert!(matches!(view(of(&[0], 0, 10, 0)), Err(RuntimeError::Invalid(_))));
     let outside = SourceView { path: "../note.raw".into(), ..of(&[0], 0, 10, 10) };
     assert!(matches!(view(outside), Err(RuntimeError::Forbidden(_))));
+}
+
+/// Several blocks of one signal come in one answer, in the order asked for.
+pub fn a_view_has_several_blocks(way: &Way) {
+    let desk = Desk::new(way);
+    let block = |rows: &[u32], start, end, width| ViewBlock { rows: rows.to_vec(), start, end, width };
+    let view = SourceView {
+        path: "note.raw".into(),
+        rows: vec![1],
+        start: 0,
+        end: 2,
+        width: 10,
+        blocks: vec![block(&[3, 0], 5, 7, 10), block(&[2], 0, 100, 2)],
+        order: 7,
+        ..Default::default()
+    };
+    let seen = desk.reached.ana.view_source(&ana(), view.clone(), &Cancel::default()).unwrap();
+    assert_eq!((seen.shape, seen.values), (vec![1, 2], vec![1000.0, 1001.0]));
+    let [few, many] = seen.blocks.as_slice() else { panic!("{} blocks", seen.blocks.len()) };
+    assert_eq!((few.reduced, few.shape.as_slice()), (false, [2, 2].as_slice()));
+    assert_eq!(few.values, [3005.0, 3006.0, 5.0, 6.0]);
+    assert_eq!((many.reduced, many.shape.as_slice()), (true, [1, 2, 2].as_slice()));
+    assert_eq!(many.values, [2000.0, 2049.0, 2050.0, 2099.0]);
+
+    let empty = SourceView { blocks: vec![block(&[], 0, 1, 1)], ..view };
+    let refused = desk.reached.ana.view_source(&ana(), empty, &Cancel::default());
+    assert!(matches!(refused, Err(RuntimeError::Invalid(_))));
+}
+
+/// A subscription to an overview starts with how far it is, and hears of every part after.
+pub fn an_overview_is_told_of_until_it_is_whole(way: &Way) {
+    let desk = Desk::new(way);
+    let of = |path: &str| Overview { path: path.into(), ..Default::default() };
+    let watch = |path: &str| Watched { overviews: vec![of(path)], ..Default::default() };
+    let events = desk.reached.ana.subscribe(&ana(), watch("note.raw")).unwrap();
+    assert_eq!(next(&events).change, Change::Overview { of: 0, state: overview_after(2) });
+    for parts in [3, 4] {
+        let poke = Request::AppCall { method: "poke".into(), body: json!(null) };
+        desk.reached.ana.call(&ana(), poke).unwrap();
+        assert_eq!(next(&events).change, Change::Overview { of: 0, state: overview_after(parts) });
+    }
+    assert!(desk.app.overviews.lock().unwrap().is_empty(), "nobody is told any more");
+    assert!(desk.reached.ana.subscribe(&ana(), watch("fruit.list")).is_err());
+    let hidden = desk.reached.ben.subscribe(&ben(), watch("../note.raw"));
+    assert!(matches!(hidden, Err(RuntimeError::Forbidden(_))));
 }
 
 /// Cancelling a call stops the work on it, and its caller waits no longer.

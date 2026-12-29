@@ -21,15 +21,22 @@ pub mod events;
 mod feed;
 pub mod host;
 #[cfg(not(target_family = "wasm"))]
+mod limit;
+#[cfg(not(target_family = "wasm"))]
 pub mod local;
+#[cfg(not(target_family = "wasm"))]
+mod runs;
 pub mod runtime;
+#[cfg(not(target_family = "wasm"))]
+mod started;
 pub mod tables;
+pub mod views;
 
 use std::sync::{Mutex, MutexGuard};
 
 pub use calls::{
-    Answer, Caller, OpsFilter, PreviewOutput, Processing, Request, ResultsFilter, RunState, RuntimeError, Source,
-    SourceEntry, SourceView, Target, Viewed, Watched,
+    Answer, Caller, OpsFilter, Overview, PreviewOutput, Processing, Request, ResultsFilter, RunState, RuntimeError,
+    Source, SourceEntry, SourceView, Target, ViewBlock, Viewed, ViewedBlock, Watched,
 };
 pub use cancel::{Cancel, Cancelled};
 #[cfg(not(target_family = "wasm"))]
@@ -39,9 +46,14 @@ pub use events::{EVENTS_WAITING, EventSender, Events};
 pub use feed::Reach;
 pub use host::Documents;
 #[cfg(not(target_family = "wasm"))]
+pub use limit::Limit;
+#[cfg(not(target_family = "wasm"))]
 pub use local::{Job, Local, MAX_REGION_BYTES, Produced, Runner};
 pub use runtime::{Reply, Runtime};
+#[cfg(not(target_family = "wasm"))]
+pub use started::{AppRun, Made, RunOf, Told};
 pub use tables::{TableColumn, TableInfo, TableRows};
+pub use views::{OverviewState, TellOverview};
 
 /// Locks `mutex`, also after a thread that held it panicked.
 #[cfg(not(all(target_family = "wasm", target_feature = "atomics")))]

@@ -28,11 +28,11 @@ stdio (tools, tests).*
 | `sources` | — | what the runtime's folder holds that its app reads: paths (relative to the folder), types, formats (a viewer's file list) |
 | `source.describe` | a source's path | the app's description of it, as the app's JSON (lucem: an image's levels, channels, pixel size) |
 | `source.range` | a source's path, one of its arrays as the app names them, a region | that region's elements, as `result.range`; the app reads its own formats (an OME-Zarr, a TIFF), so a source is read without being kept |
-| `app.call` | a method, a JSON body | the app's JSON: an app's own calls, for what the contract does not say yet (lucem's histology service); they need a caller that may control |
+| `app.call` | a method, a JSON body | the app's JSON: an app's own calls, for what the contract does not say yet (lucem's histology service); they need a caller that may control. One that `methods` marks as starting a run (`starts_run`) answers `{"run": id}` at once, and the run is watched, cancelled and recorded like an op's |
 | `table.open` | a path in the folder, the app's steps (JSON) | the table's id, name, rows and columns (name, Arrow type, role, unit, label): the table stays with the runtime |
 | `table.range` | a table's id, columns, first row, how many, the screen's view (sort, filters) | those rows as one Arrow IPC batch, and how many rows the view keeps |
 | `table.close` | a table's id | done: the runtime may let it go |
-| `methods` | — | the app's own calls (`app.call`) and its kinds of document, each with the JSON Schemas of what it takes and gives, and whether it changes anything |
+| `methods` | — | the app's own calls (`app.call`) and its kinds of document, each with the JSON Schemas of what it takes and gives, whether it changes anything, and whether it starts a run |
 | `doc.open` | a kind, a path in the folder | the document: its id, revision and body; the same one for everyone who opens it (§6.5) |
 | `docs` | — | the documents open now |
 | `doc.get` | a document's id | where it is and what it holds |
@@ -151,7 +151,16 @@ Pages subscribe too: over WebTransport on a stream, over Connect with `Watch`.
 `source.view` answers what a screen can show, never more. In process its values are handed over as
 they are; on the wire they are one chunk. A caller that no longer needs an answer resets the call's
 stream (in process: a flag), and the runtime stops working on it. Views have a lower priority than
-edits and events.
+edits and events, and of the views waiting the greatest `order` goes first: a caller that scrolls
+gives the time it asks at.
+
+One view may ask for more blocks of the same signal (`blocks`: other rows, ranges, widths); they come
+in the same answer, each as its own chunk. `focus` and `speed` say what is looked at and how it moves,
+for what the runtime makes ahead; they never change the values.
+
+Wide views are read from an overview, which may still be being built: the answer is then not
+`complete`. A caller subscribes to it (`subscribe` with `overviews`) and is told how far it is, at
+first and as parts of it are built, instead of asking again and again.
 
 ## 6.8 Open questions
 

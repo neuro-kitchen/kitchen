@@ -228,6 +228,18 @@ impl Documents {
         edits: Vec<Value>,
         if_revision: Option<u64>,
     ) -> Reply<(DocInfo, Vec<Value>)> {
+        self.apply_by(caller, Reach::Everything, id, edits, if_revision)
+    }
+
+    /// [`Self::apply`], for a caller who may name what `reach` says ([`Document::apply_by`]).
+    pub fn apply_by(
+        &self,
+        caller: &Caller,
+        reach: Reach,
+        id: &str,
+        edits: Vec<Value>,
+        if_revision: Option<u64>,
+    ) -> Reply<(DocInfo, Vec<Value>)> {
         let entry = self.entry(id)?;
         let mut held = lock(&entry.document);
         let document = held.as_deref_mut().ok_or_else(|| not_open(id))?;
@@ -241,7 +253,7 @@ impl Documents {
         if edits.is_empty() {
             return Ok((now, Vec::new()));
         }
-        let made = document.apply(caller, &edits)?;
+        let made = document.apply_by(caller, reach, &edits)?;
         let info = self.changed(&entry, document, caller, (edits, made.clone()), 1);
         drop(held);
         self.feed.tell();

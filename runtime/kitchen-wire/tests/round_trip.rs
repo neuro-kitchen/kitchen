@@ -4,8 +4,8 @@
 use std::collections::BTreeMap;
 
 use kitchen_client::{
-    Answer, Caller, Change, DocInfo, DocKind, DocState, Event, Method, OpsFilter, Processing, Request, ResultsFilter,
-    RunState, RuntimeError, Source, SourceView, Target, Watched,
+    Answer, Caller, Change, DocInfo, DocKind, DocState, Event, Method, OpsFilter, Overview, OverviewState, Processing,
+    Request, ResultsFilter, RunState, RuntimeError, Source, SourceView, Target, ViewBlock, ViewedBlock, Watched,
 };
 use kitchen_contract::{
     CONTRACT_VERSION, ContentId, Format, Margin, OpRef, OpSpec, ParamValue, Pipeline, PortSpec, ResultRecord, RunKey,
@@ -166,7 +166,23 @@ fn every_call_round_trips() {
         Request::DocClose { doc: "doc-1".into() },
         Request::DocDiscard { doc: "doc-1".into() },
         Request::Subscribe {
-            watch: Watched { docs: vec!["doc-1".into()], all_docs: false, runs: vec!["run-1".into()] },
+            watch: Watched { docs: vec!["doc-1".into()], runs: vec!["run-1".into()], ..Default::default() },
+        },
+        Request::Subscribe {
+            watch: Watched {
+                overviews: vec![
+                    Overview { path: "rec.zarr".into(), ..Default::default() },
+                    Overview {
+                        path: "rec.zarr".into(),
+                        source: "lfp".into(),
+                        processing: Some(Processing {
+                            rows: vec![0, 1],
+                            nodes: vec![serde_json::json!({ "op": "highpass" })],
+                        }),
+                    },
+                ],
+                ..Default::default()
+            },
         },
         Request::Subscribe { watch: Watched { all_docs: true, ..Default::default() } },
         Request::SourceView {
@@ -182,6 +198,13 @@ fn every_call_round_trips() {
                     nodes: vec![serde_json::json!({ "op": "highpass" })],
                 }),
                 compression: "lz4".into(),
+                blocks: vec![
+                    ViewBlock { rows: vec![9, 1], start: 0, end: 100, width: 50 },
+                    ViewBlock { rows: vec![3], start: 7, end: 8, width: 1 },
+                ],
+                focus: Some(0),
+                speed: -2.5,
+                order: 12,
             },
         },
         Request::SourceView { view: SourceView { path: "rec.bin".into(), ..Default::default() } },
@@ -299,6 +322,7 @@ fn every_answer_round_trips() {
                 name: "hist.summary".into(),
                 summary: "What was found".into(),
                 changes: false,
+                starts_run: true,
                 takes: serde_json::json!({ "type": "object" }),
                 gives: serde_json::Value::Null,
             }],
@@ -323,6 +347,10 @@ fn every_answer_round_trips() {
         event(Change::Doc { info: info(), by: Caller::new("ana", "app"), edits: vec![], made: vec![], closed: true }),
         event(Change::Run { run: "run-1".into(), state: RunState::Running { done: 1, pieces: 4 } }),
         event(Change::Run { run: "run-1".into(), state: RunState::Ended { record: Box::new(record()) } }),
+        event(Change::Overview {
+            of: 1,
+            state: OverviewState { done: 50, total: 100, built: vec![true, false, true, false] },
+        }),
         event(Change::Missed { events: 40 }),
         Ok(Answer::Viewed {
             reduced: false,
@@ -330,6 +358,10 @@ fn every_answer_round_trips() {
             shape: vec![2, 3],
             values: vec![0.0, -1.5, 2.0, f32::MAX, f32::MIN_POSITIVE, 3.25],
             compression: "none".into(),
+            blocks: vec![
+                ViewedBlock { reduced: false, complete: true, shape: vec![1, 2], values: vec![4.0, 5.0] },
+                ViewedBlock { reduced: true, complete: false, shape: vec![1, 1, 2], values: vec![-1.0, 1.0] },
+            ],
         }),
         Ok(Answer::Viewed {
             reduced: true,
@@ -337,6 +369,7 @@ fn every_answer_round_trips() {
             shape: vec![1, 64, 2],
             values: vec![7.0; 128],
             compression: "zstd".into(),
+            blocks: vec![ViewedBlock { reduced: false, complete: true, shape: vec![64], values: vec![2.0; 64] }],
         }),
         Err(RuntimeError::Conflict("at revision 4, not 3".into())),
         Err(RuntimeError::NotFound("no run x".into())),
@@ -376,13 +409,14 @@ fn a_views_missing_parts_stay_missing() {
         shape: vec![1, 1, 2],
         values: vec![f32::NAN, 1.0],
         compression: String::new(),
+        blocks: Vec::new(),
     });
     let bytes = encode_answer(&answer).encode_to_vec();
     let Ok(Answer::Viewed { values, .. }) = parse_answer(&bytes).unwrap() else { panic!("not a view") };
     assert!(values[0].is_nan() && values[1] == 1.0);
     // Values of another type are refused, not read as numbers they are not
     let values = chunk::array("view", 0, "i32", &[1], None, 0, &[0; 4], Compression::None, true);
-    let viewed = pb::Viewed { reduced: false, complete: true, values: Some(values) };
+    let viewed = pb::Viewed { reduced: false, complete: true, values: Some(values), blocks: vec![] };
     assert!(decode_answer(pb::Answer { answer: Some(pb::answer::Answer::Viewed(viewed)) }).is_err());
 }
 

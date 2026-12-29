@@ -301,6 +301,66 @@ impl Server {
     }
 }
 
+/// The runtime API on a server that has endpoints and a protocol of its own (dsp-kitchen's signal
+/// service): the same callers, calls and sessions as [`Server`]'s, handed over request by request,
+/// so one address and one certificate answer both. Its clones are the same service.
+#[derive(Clone)]
+pub struct Beside {
+    state: Arc<State>,
+}
+
+impl Beside {
+    /// Answers those `authority` lets in with `runtime`. `server_name` is told to callers, `names`
+    /// (what the server is reached by) to one that pairs; `grace` as [`ServerOptions::grace`]
+    /// (`None`: the usual). Its sessions are at [`kitchen_network::Service::runtime_path`].
+    pub fn new(
+        server_name: &str,
+        names: Vec<String>,
+        authority: Arc<Authority>,
+        runtime: Arc<dyn Runtime>,
+        grace: Option<Duration>,
+    ) -> Self {
+        Self {
+            state: Arc::new(State {
+                sessions: Sessions::new(runtime.clone(), grace.unwrap_or(GRACE)),
+                authority,
+                runtime,
+                names,
+                server_name: server_name.into(),
+                path: kitchen_network::service().runtime_path(),
+                info: ServeInfo { server: None, webtransport_port: None, certificate_sha256: Vec::new() },
+                web_root: None,
+                pairings: Default::default(),
+            }),
+        }
+    }
+
+    /// Whether a WebTransport session at `path` is one of its own.
+    pub fn is_session(&self, path: &str) -> bool {
+        path == self.state.path
+    }
+
+    /// Whether an HTTP request to `path` is one of its own ([`crate::http`]'s paths).
+    pub fn is_call(&self, path: &str) -> bool {
+        path.starts_with("/kitchen.runtime.v1.")
+    }
+
+    /// Answers one session, until it ends. Call from within a Tokio runtime.
+    pub async fn session(&self, request: wtransport::endpoint::SessionRequest) -> ServerResult<()> {
+        answer(request, self.state.clone()).await
+    }
+
+    /// Answers one HTTP request; `certified`: who the connection's client certificate names.
+    pub async fn http(
+        &self,
+        request: hyper::Request<hyper::body::Incoming>,
+        certified: Option<Peer>,
+    ) -> hyper::Response<crate::http::Reply> {
+        let Ok(response) = crate::http::handle(request, self.state.clone(), certified.map(Arc::new)).await;
+        response
+    }
+}
+
 /// Whether a session's `Origin` is the page's own (`authority`: the `host:port` it reached). No
 /// origin: not a browser (a program, a test), which still needs a token or a code. (From
 /// lucem-stream.)
@@ -327,6 +387,11 @@ async fn session(incoming: wtransport::endpoint::IncomingSession, state: Arc<Sta
         request.not_found().await;
         return Ok(());
     }
+    answer(request, state).await
+}
+
+/// One session at the service's path, from its first word to its end.
+async fn answer(request: wtransport::endpoint::SessionRequest, state: Arc<State>) -> ServerResult<()> {
     if !same_origin(request.origin(), request.authority()) {
         tracing::warn!("runtime server: refused a session from {:?} (not the page's origin)", request.origin());
         request.forbidden().await;

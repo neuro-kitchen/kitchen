@@ -15,7 +15,6 @@ use std::io::{Read, Write};
 
 use kitchen_client::{
     Answer, Caller, DocState, OpsFilter, PreviewOutput, Request, ResultsFilter, RunState, RuntimeError, Source, Target,
-    Watched,
 };
 use kitchen_contract::{ContentId, Format, Type};
 use prost::Message;
@@ -175,11 +174,7 @@ pub fn encode_request(caller: &Caller, request: &Request) -> pb::Request {
         Request::DocSave { doc } => Call::DocSave(pb::DocSave { doc: doc.clone() }),
         Request::DocClose { doc } => Call::DocClose(pb::DocClose { doc: doc.clone() }),
         Request::DocDiscard { doc } => Call::DocDiscard(pb::DocDiscard { doc: doc.clone() }),
-        Request::Subscribe { watch } => Call::Subscribe(pb::Subscribe {
-            docs: watch.docs.clone(),
-            all_docs: watch.all_docs,
-            runs: watch.runs.clone(),
-        }),
+        Request::Subscribe { watch } => Call::Subscribe(documents::encode_watch(watch)),
         Request::SourceView { view } => Call::SourceView(documents::encode_view(view)),
     };
     pb::Request {
@@ -305,9 +300,7 @@ pub fn decode_request(message: pb::Request) -> Result<(Caller, Request), WireErr
         Call::DocSave(d) => Request::DocSave { doc: d.doc },
         Call::DocClose(d) => Request::DocClose { doc: d.doc },
         Call::DocDiscard(d) => Request::DocDiscard { doc: d.doc },
-        Call::Subscribe(s) => {
-            Request::Subscribe { watch: Watched { docs: s.docs, all_docs: s.all_docs, runs: s.runs } }
-        }
+        Call::Subscribe(s) => Request::Subscribe { watch: documents::decode_watch(s)? },
         Call::SourceView(v) => Request::SourceView { view: documents::decode_view(v)? },
     };
     Ok((caller, request))
@@ -430,14 +423,14 @@ pub fn encode_answer(answer: &Result<Answer, RuntimeError>) -> pb::Answer {
             A::Applied(pb::Applied { info: Some(documents::encode_info(info)), made: made.iter().map(json).collect() })
         }
         Ok(Answer::Event { event }) => A::Event(documents::encode_event(event)),
-        Ok(Answer::Viewed { reduced, complete, shape, values, compression }) => {
+        Ok(Answer::Viewed { reduced, complete, shape, values, compression, blocks }) => {
             let compression = chunk::Compression::parse(compression).unwrap_or(chunk::Compression::None);
-            let mut data = Vec::with_capacity(4 * values.len());
-            for value in values {
-                data.extend_from_slice(&value.to_le_bytes());
-            }
-            let values = chunk::array("view", 0, "f32", shape, None, 0, &data, compression, true);
-            A::Viewed(pb::Viewed { reduced: *reduced, complete: *complete, values: Some(values) })
+            A::Viewed(pb::Viewed {
+                reduced: *reduced,
+                complete: *complete,
+                values: Some(documents::encode_values(0, shape, values, compression)),
+                blocks: documents::encode_blocks(blocks, compression),
+            })
         }
     };
     pb::Answer { answer: Some(a) }
@@ -516,19 +509,9 @@ pub fn decode_answer(message: pb::Answer) -> Result<Result<Answer, RuntimeError>
         },
         A::Event(e) => Answer::Event { event: documents::decode_event(e)? },
         A::Viewed(v) => {
-            let c = v.values.ok_or_else(|| err("a view without values"))?;
-            if c.dtype != "f32" {
-                return Err(err(format!("a view's values are f32, not {}", c.dtype)));
-            }
-            let data = chunk::bytes(&c)?;
-            let values = data.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).collect();
-            Answer::Viewed {
-                reduced: v.reduced,
-                complete: v.complete,
-                shape: c.shape,
-                values,
-                compression: c.compression,
-            }
+            let (shape, values, compression) = documents::decode_values(v.values)?;
+            let blocks = documents::decode_blocks(v.blocks)?;
+            Answer::Viewed { reduced: v.reduced, complete: v.complete, shape, values, compression, blocks }
         }
     }))
 }

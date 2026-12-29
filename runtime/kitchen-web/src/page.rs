@@ -14,13 +14,12 @@
 //! - **Events** ([`PageLink::subscribe_async`]) come over WebTransport on the subscription's
 //!   stream, over Connect as a streamed answer. A call is taken back with a [`Cancel`].
 //! - **The end.** A page that closes says so when the browser lets it, and [`PageLink::close`] says
-//!   it for a page that stays: the documents it opened are closed. A page does not connect again
-//!   by itself: after a lost connection it calls [`connect`] and opens them again within the
-//!   server's grace time.
+//!   it for a page that stays: the documents it opened are closed. This link does not connect again
+//!   by itself: [`crate::returning::ReturningLink`] does.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
+use std::sync::{Arc, Condvar, Mutex, OnceLock};
 
 use std::time::Duration;
 
@@ -34,6 +33,9 @@ use kitchen_network::pair::{ClientPairing, PairReply, Permission, ServeInfo, Web
 use prost::Message as _;
 use wasm_bindgen::closure::Closure;
 use wasm_bindgen::{JsCast as _, JsValue};
+
+use crate::lock;
+use crate::reconnect::Outcome;
 
 const CLOSED: &str = "the connection to the runtime closed";
 const CANCELLED: &str = "the call was cancelled";
@@ -65,17 +67,6 @@ pub enum Transport {
 
 /// An encoded answer, or why there is none.
 type Raw = Result<Vec<u8>, String>;
-
-/// Locks without waiting on the page's main thread (which may not wait): held for an instant.
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    loop {
-        match mutex.try_lock() {
-            Ok(guard) => return guard,
-            Err(std::sync::TryLockError::Poisoned(e)) => return e.into_inner(),
-            Err(std::sync::TryLockError::WouldBlock) => std::hint::spin_loop(),
-        }
-    }
-}
 
 #[derive(Default)]
 struct Slot {
@@ -152,6 +143,11 @@ pub struct PageLink {
     next: AtomicU32,
     /// Ends the subscriptions: the page is done with the runtime.
     left: Cancel,
+    /// Says that the session is over, and why.
+    over: Cancel,
+    why: OnceLock<String>,
+    /// This page's own key: a server knows by it what this page opened in an earlier session.
+    key: String,
     welcome: WebWelcome,
     transport: Transport,
     /// The token the page got by pairing now, to keep for next time.
@@ -164,6 +160,7 @@ impl PageLink {
         welcome: WebWelcome,
         transport: Transport,
         new_token: Option<String>,
+        key: String,
     ) -> (Arc<Self>, futures_channel::mpsc::UnboundedReceiver<Ask>) {
         let (out, requests) = futures_channel::mpsc::unbounded();
         (
@@ -172,6 +169,9 @@ impl PageLink {
                 pending: Mutex::default(),
                 next: AtomicU32::new(1),
                 left: Cancel::default(),
+                over: Cancel::default(),
+                why: OnceLock::new(),
+                key,
                 welcome,
                 transport,
                 new_token,
@@ -209,7 +209,11 @@ impl PageLink {
             // Its stream stays open: waiting for its one answer would never end
             return Err(RuntimeError::Unsupported("a subscription has many answers: subscribe_async".into()));
         }
-        let bytes = kitchen_wire::encode_request(caller, request).encode_to_vec();
+        let mut message = kitchen_wire::encode_request(caller, request);
+        if matches!(request, Request::DocOpen { .. } | Request::DocClose { .. }) {
+            message.session.clone_from(&self.key);
+        }
+        let bytes = message.encode_to_vec();
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         if let Some(waiter) = waiter {
             lock(&self.pending).insert(id, waiter);
@@ -235,6 +239,47 @@ impl PageLink {
             w.deliver(Err(CLOSED.into()));
         }
         self.out.close_channel();
+        self.over.cancel();
+    }
+
+    /// The session is over: nothing more comes from the runtime.
+    fn end(&self, why: String) {
+        let _ = self.why.set(why);
+        self.closed();
+    }
+
+    /// Whether the session is over.
+    pub(crate) fn is_over(&self) -> bool {
+        self.over.is_cancelled()
+    }
+
+    /// Waits until the session is over; why.
+    pub(crate) async fn ended(&self) -> String {
+        self.over.cancelled().await;
+        self.why.get().cloned().unwrap_or_else(|| CLOSED.into())
+    }
+
+    /// One call, and whether an answer came.
+    pub(crate) async fn attempt(&self, caller: &Caller, request: Request, cancel: &Cancel) -> Outcome {
+        let (tx, rx) = futures_channel::oneshot::channel();
+        let id = match self.send(caller, &request, Some(Waiter::Task(tx)), cancel, None) {
+            Ok(id) => id,
+            Err(RuntimeError::Io(why)) => return Outcome::Unanswered { sent: false, why },
+            Err(e) => return Outcome::Answered(Err(e)),
+        };
+        let unanswered = |why: String| Outcome::Unanswered { sent: true, why };
+        match select(rx, cancel.cancelled()).await {
+            Either::Left((Ok(Ok(bytes)), _)) => match kitchen_wire::parse_answer(&bytes) {
+                Ok(answer) => Outcome::Answered(answer),
+                Err(e) => unanswered(format!("the answer could not be read: {e}")),
+            },
+            Either::Left((Ok(Err(why)), _)) => unanswered(why),
+            Either::Left((Err(_), _)) => unanswered(CLOSED.into()),
+            Either::Right(_) => {
+                lock(&self.pending).remove(&id);
+                Outcome::Cancelled
+            }
+        }
     }
 
     /// Makes a call without waiting (on the page's main thread, or any task).
@@ -319,7 +364,7 @@ fn tells(capabilities: &[String]) -> bool {
 
 /// Whether `watch` names nothing but every document: there may be none to begin with.
 fn only_all(watch: &Watched) -> bool {
-    watch.all_docs && watch.docs.is_empty() && watch.runs.is_empty()
+    watch.all_docs && watch.docs.is_empty() && watch.runs.is_empty() && watch.overviews.is_empty()
 }
 
 /// Whether this thread may wait for an answer.
@@ -454,9 +499,23 @@ fn tell(object: &JsValue, name: &str) {
 }
 
 /// The next answer to an `ask` (or a `kitchenWatch`) of `kitchen-transport.js`.
-async fn next_answer(asked: &JsValue) -> Raw {
-    let answer = call(asked, "next", &[]).await?;
+async fn next_answer(asked: &JsValue) -> Result<Vec<u8>, Unread> {
+    let unread = |e: JsValue| Unread { said: get(&e, "said").is_truthy(), why: js(e) };
+    let next: js_sys::Function =
+        get(asked, "next").dyn_into().map_err(|_| Unread { said: false, why: "next is not a function".into() })?;
+    let promise: js_sys::Promise = next
+        .call0(asked)
+        .map_err(unread)?
+        .dyn_into()
+        .map_err(|_| Unread { said: false, why: "next gave no promise".into() })?;
+    let answer = wasm_bindgen_futures::JsFuture::from(promise).await.map_err(unread)?;
     Ok(js_sys::Uint8Array::new(&answer).to_vec())
+}
+
+/// Why no answer was read. `said`: the server ended it, so the connection is not what broke.
+struct Unread {
+    said: bool,
+    why: String,
 }
 
 /// The one answer to `asked`, or none once `cancel` says so: the server then stops working on it.
@@ -464,7 +523,7 @@ async fn one_answer(asked: Result<JsValue, String>, cancel: &Cancel) -> Raw {
     let asked = asked?;
     let answer = std::pin::pin!(next_answer(&asked));
     match select(answer, cancel.cancelled()).await {
-        Either::Left((answer, _)) => answer,
+        Either::Left((answer, _)) => answer.map_err(|e| e.why),
         Either::Right(_) => {
             tell(&asked, "stop");
             Err(CANCELLED.into())
@@ -473,13 +532,17 @@ async fn one_answer(asked: Result<JsValue, String>, cancel: &Cancel) -> Raw {
 }
 
 /// Hands the events of `asked` to `events` until either side ends it, the first answer (an event,
-/// or a refusal) also to whoever waits for call `id`.
-async fn follow(asked: Result<JsValue, String>, link: Arc<PageLink>, id: u32, events: EventSender) {
+/// or a refusal) also to whoever waits for call `id`. Returns why the connection broke, if it did.
+async fn follow(asked: Result<JsValue, String>, link: Arc<PageLink>, id: u32, events: EventSender) -> Option<String> {
     let asked = match asked {
         Ok(asked) => asked,
-        Err(e) => return link.deliver(id, Err(e)),
+        Err(e) => {
+            link.deliver(id, Err(e));
+            return None;
+        }
     };
     let mut first = true;
+    let mut broke = None;
     loop {
         let next = {
             let answer = std::pin::pin!(next_answer(&asked));
@@ -491,6 +554,10 @@ async fn follow(asked: Result<JsValue, String>, link: Arc<PageLink>, id: u32, ev
             }
         };
         let Some(answer) = next else { break };
+        if let Err(Unread { said: false, why }) = &answer {
+            broke = Some(why.clone());
+        }
+        let answer = answer.map_err(|e| e.why);
         if std::mem::take(&mut first) {
             link.deliver(id, answer.clone());
         }
@@ -500,6 +567,33 @@ async fn follow(asked: Result<JsValue, String>, link: Arc<PageLink>, id: u32, ev
         }
     }
     tell(&asked, "stop");
+    broke
+}
+
+/// Whether the server lets `token` in, asked over HTTP: `Ok(Err(why))` when it does not, `Err` when
+/// it did not answer.
+pub(crate) async fn lets_in(token: &str) -> Result<Result<(), String>, String> {
+    let (origin, _) = origin()?;
+    let bearer = format!("Bearer {token}");
+    let url = format!("{origin}/kitchen.runtime.v1.Session/Welcome");
+    let (status, body) = post(&url, &[("authorization", bearer.as_str())], &[]).await?;
+    let text = String::from_utf8_lossy(&body).into_owned();
+    match status {
+        200 => Ok(Ok(())),
+        401 | 403 => Ok(Err(text)),
+        _ => Err(format!("{status}: {text}")),
+    }
+}
+
+/// Waits `time` on the page's clock.
+pub(crate) async fn sleep(time: Duration) {
+    let millis = time.as_millis() as f64;
+    let promise = js_sys::Promise::new(&mut |done, _| {
+        if let Ok(set) = get(&js_sys::global(), "setTimeout").dyn_into::<js_sys::Function>() {
+            let _ = set.call2(&JsValue::UNDEFINED, &done, &millis.into());
+        }
+    });
+    let _ = wasm_bindgen_futures::JsFuture::from(promise).await;
 }
 
 /// The page's origin (`https://host:port`) and host name.
@@ -529,21 +623,45 @@ pub async fn serve_info() -> Result<Option<ServeInfo>, String> {
 /// Connects to the runtime that served the page (on its main thread): WebTransport when
 /// `webtransport` is allowed and the browser and the network let it through, else Connect.
 pub async fn connect(info: &ServeInfo, hello: Hello, webtransport: bool) -> Result<Arc<PageLink>, String> {
+    connect_as(info, hello, webtransport, &kitchen_network::service().webtransport_path(), new_key()).await
+}
+
+/// This page's own key ([`PageLink`]'s): nobody else guesses it.
+pub(crate) fn new_key() -> String {
+    let bytes = js_sys::Uint8Array::new_with_length(16);
+    let crypto = get(&js_sys::global(), "crypto");
+    let filled =
+        get(&crypto, "getRandomValues").dyn_into::<js_sys::Function>().and_then(|fill| fill.call1(&crypto, &bytes));
+    if filled.is_err() {
+        // Without one the server takes each session for another client
+        return String::new();
+    }
+    bytes.to_vec().iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// [`connect`], to the WebTransport session at `path`, as the client `key` names.
+pub(crate) async fn connect_as(
+    info: &ServeInfo,
+    hello: Hello,
+    webtransport: bool,
+    path: &str,
+    key: String,
+) -> Result<Arc<PageLink>, String> {
     let transport = get(&js_sys::global(), "kitchenTransport");
     if let (true, false, Some(port)) = (webtransport, transport.is_undefined(), info.webtransport_port) {
         let (_, hostname) = origin()?;
         // `localhost` resolves to ::1 first, and QUIC does not fall back to IPv4 as TCP does
         let hostname = if hostname.eq_ignore_ascii_case("localhost") { "127.0.0.1".to_string() } else { hostname };
-        let url = format!("https://{hostname}:{port}{}", kitchen_network::service().webtransport_path());
+        let url = format!("https://{hostname}:{port}{path}");
         match call(&transport, "open", &[url.into(), copy(&info.certificate_sha256).into()]).await {
-            Ok(session) => return over_webtransport(session, hello).await,
+            Ok(session) => return over_webtransport(session, hello, key).await,
             Err(e) => log(&format!("kitchen: WebTransport did not connect ({e}); Connect instead")),
         }
     }
-    over_connect(info, hello).await
+    over_connect(info, hello, key).await
 }
 
-async fn over_webtransport(session: JsValue, hello: Hello) -> Result<Arc<PageLink>, String> {
+async fn over_webtransport(session: JsValue, hello: Hello, key: String) -> Result<Arc<PageLink>, String> {
     let control = get(&session, "control");
     let send = |text: String| {
         let control = control.clone();
@@ -572,7 +690,13 @@ async fn over_webtransport(session: JsValue, hello: Hello) -> Result<Arc<PageLin
     let welcome: WebWelcome =
         serde_json::from_str(&next().await.map_err(|_| "the server did not let the page in".to_string())?)
             .map_err(json)?;
-    let (link, mut requests) = PageLink::new(welcome, Transport::WebTransport, new_token);
+    let (link, mut requests) = PageLink::new(welcome, Transport::WebTransport, new_token, key);
+    let (ending, watched) = (link.clone(), session.clone());
+    wasm_bindgen_futures::spawn_local(async move {
+        if let Ok(why) = call(&watched, "closed", &[]).await {
+            ending.end(why.as_string().unwrap_or_else(|| CLOSED.into()));
+        }
+    });
     // Each call on a stream of its own, answered as soon as it is (any order)
     let sender = link.clone();
     wasm_bindgen_futures::spawn_local(async move {
@@ -581,7 +705,10 @@ async fn over_webtransport(session: JsValue, hello: Hello) -> Result<Arc<PageLin
             wasm_bindgen_futures::spawn_local(async move {
                 let asked = call(&session, "ask", &[copy(&bytes).into()]).await;
                 match events {
-                    Some(events) => follow(asked, link, id, events).await,
+                    Some(events) => {
+                        // A session that broke says so itself (`closed`)
+                        let _ = follow(asked, link, id, events).await;
+                    }
                     None => {
                         let answer = one_answer(asked, &cancel).await;
                         link.deliver(id, answer);
@@ -610,7 +737,7 @@ fn abort_controller() -> JsValue {
     made.unwrap_or(JsValue::UNDEFINED)
 }
 
-async fn over_connect(info: &ServeInfo, hello: Hello) -> Result<Arc<PageLink>, String> {
+async fn over_connect(info: &ServeInfo, hello: Hello, key: String) -> Result<Arc<PageLink>, String> {
     let (origin, _) = origin()?;
     let json = |e: serde_json::Error| e.to_string();
     let (token, new) = match hello {
@@ -648,7 +775,7 @@ async fn over_connect(info: &ServeInfo, hello: Hello) -> Result<Arc<PageLink>, S
     if welcome.server_name.is_empty() {
         welcome.server_name = info.server.clone().unwrap_or_default();
     }
-    let (link, mut requests) = PageLink::new(welcome, Transport::Connect, new.then(|| token.clone()));
+    let (link, mut requests) = PageLink::new(welcome, Transport::Connect, new.then(|| token.clone()), key);
     let sender = link.clone();
     let url = format!("{origin}/kitchen.runtime.v1.Runtime/Call");
     let watch_url = format!("{origin}/kitchen.runtime.v1.Runtime/Watch");
@@ -660,7 +787,10 @@ async fn over_connect(info: &ServeInfo, hello: Hello) -> Result<Arc<PageLink>, S
                 let args: [JsValue; 3] = [watch_url.as_str().into(), headers.into(), copy(&bytes).into()];
                 wasm_bindgen_futures::spawn_local(async move {
                     let asked = call(&js_sys::global(), "kitchenWatch", &args).await;
-                    follow(asked, link, id, events).await;
+                    // No session here to say that it ended: a request that broke is the sign
+                    if let Some(why) = follow(asked, link.clone(), id, events).await {
+                        link.end(why);
+                    }
                 });
                 continue;
             }
@@ -677,12 +807,24 @@ async fn over_connect(info: &ServeInfo, hello: Hello) -> Result<Arc<PageLink>, S
                         Err(CANCELLED.into())
                     }
                 };
+                let mut broke = None;
                 let answer = match answered {
                     Ok((200, body)) => Ok(body),
-                    Ok((status, body)) => Err(format!("{status}: {}", String::from_utf8_lossy(&body))),
-                    Err(e) => Err(e),
+                    Ok((status, body)) => {
+                        let why = format!("{status}: {}", String::from_utf8_lossy(&body));
+                        // The token is no longer known: connecting again says for certain
+                        broke = (status == 401).then(|| why.clone());
+                        Err(why)
+                    }
+                    Err(e) => {
+                        broke = (!cancel.is_cancelled()).then(|| e.clone());
+                        Err(e)
+                    }
                 };
                 link.deliver(id, answer);
+                if let Some(why) = broke {
+                    link.end(why);
+                }
             });
         }
         sender.closed();
@@ -733,6 +875,9 @@ pub async fn start_worker(script: &str) -> Result<(Arc<PageLink>, String), Strin
         pending: Mutex::default(),
         next: AtomicU32::new(1),
         left: Cancel::default(),
+        over: Cancel::default(),
+        why: OnceLock::new(),
+        key: String::new(),
         welcome,
         transport: Transport::Worker,
         new_token: None,

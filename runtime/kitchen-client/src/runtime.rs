@@ -300,7 +300,9 @@ pub trait Runtime: Send + Sync {
     /// What a screen shows of a source, stopped early when `cancel` says so.
     fn view_source(&self, caller: &Caller, view: SourceView, cancel: &Cancel) -> Reply<Viewed> {
         match self.call_cancellable(caller, Request::SourceView { view }, cancel)? {
-            Answer::Viewed { reduced, complete, shape, values, .. } => Ok(Viewed { reduced, complete, shape, values }),
+            Answer::Viewed { reduced, complete, shape, values, blocks, .. } => {
+                Ok(Viewed { reduced, complete, shape, values, blocks })
+            }
             other => Err(unexpected("source.view", &other)),
         }
     }

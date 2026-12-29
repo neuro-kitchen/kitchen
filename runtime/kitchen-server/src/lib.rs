@@ -22,6 +22,8 @@
 //! The same calls are served on TCP too ([`http`]: Connect, gRPC and gRPC-Web), for networks
 //! that block UDP and for clients that speak gRPC.
 //!
+//! A server with a protocol of its own answers the same calls on its own ports with [`Beside`].
+//!
 //! [`Remote`] is the other side, for a program: the [`kitchen_client::Runtime`] trait over a
 //! session, so a desktop app, a test or a notebook calls a server as it calls its own runtime.
 //! [`Reconnecting`] is a [`Remote`] that comes back by itself when its connection is lost.
@@ -40,7 +42,7 @@ pub use http::{CALL_PATH, PAIR_FINISH_PATH, PAIR_START_PATH, WATCH_PATH, WELCOME
 pub use kitchen_network::pair::{ServeInfo, WebHello, WebWelcome};
 pub use reconnect::{Link, ReconnectOptions, Reconnecting};
 pub use remote::{Remote, RemoteOptions};
-pub use server::{Http, Server, ServerOptions};
+pub use server::{Beside, Http, Server, ServerOptions};
 
 /// The largest request frame a server reads (a pipeline, a batch's fillings).
 pub const MAX_REQUEST: usize = 16 << 20;

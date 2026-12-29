@@ -4,6 +4,8 @@
 //! - [`page`]: the page's link to a runtime, a [`kitchen_client::Runtime`]: the server that
 //!   served the page over WebTransport (Connect over `fetch` where UDP is blocked), pairing with a
 //!   code or coming back with a token; or the page's own engine worker.
+//! - `returning`: that link, coming back by itself when the connection is lost (a server started
+//!   again, a computer that slept).
 //! - `sign_in`: a page signs in to its server: the link's code, the kept token, else the app's
 //!   form (or `prompt()`).
 //! - [`worker`]: the engine worker's side, an app's own runtime answering the same calls (plain
@@ -20,6 +22,12 @@
 
 pub mod worker;
 
+#[cfg(any(test, target_family = "wasm"))]
+mod reconnect;
+
+#[cfg(target_family = "wasm")]
+pub mod returning;
+
 #[cfg(target_family = "wasm")]
 pub mod page;
 
@@ -28,3 +36,15 @@ pub mod sign_in;
 
 #[cfg(all(target_family = "wasm", feature = "check"))]
 mod check;
+
+/// Locks without waiting on the page's main thread (which may not wait): held for an instant.
+#[cfg(any(test, target_family = "wasm"))]
+pub(crate) fn lock<T>(mutex: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    loop {
+        match mutex.try_lock() {
+            Ok(guard) => return guard,
+            Err(std::sync::TryLockError::Poisoned(e)) => return e.into_inner(),
+            Err(std::sync::TryLockError::WouldBlock) => std::hint::spin_loop(),
+        }
+    }
+}

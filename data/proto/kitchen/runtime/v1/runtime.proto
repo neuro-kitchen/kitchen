@@ -241,6 +241,17 @@ message Subscribe {
   // Every document, also those opened later.
   bool all_docs = 2;
   repeated string runs = 3;
+  // The overviews of these signals, as they are built.
+  repeated Overview overviews = 4;
+}
+
+// The overview (least and greatest at several scales) that wide views of a signal are read from.
+message Overview {
+  string path = 1;
+  // Which of the file's signals; empty: its default.
+  string source = 2;
+  // Absent: the stored signal's.
+  Processing processing = 3;
 }
 
 // ---- Views of signals ----
@@ -258,6 +269,24 @@ message SourceView {
   // Absent: as stored.
   Processing processing = 7;
   string compression = 8;
+  // More blocks of the same signal in the same answer (`Viewed.blocks`), in this order.
+  repeated ViewBlock blocks = 9;
+  // The sample looked at: what is built in the background is built nearest it first. Absent: the
+  // middle of what is asked for.
+  optional uint64 focus = 10;
+  // How fast the view moves on by itself (playing), in seconds of signal per second; negative:
+  // backwards. What comes next is made ahead.
+  double speed = 11;
+  // Of the views waiting, the greatest goes first. A caller that scrolls gives the time it asks at
+  // (milliseconds), so what it looks at now goes before what it scrolled past.
+  uint64 order = 12;
+}
+
+message ViewBlock {
+  repeated uint32 rows = 1;
+  uint64 start = 2;
+  uint64 end = 3;
+  uint32 width = 4;
 }
 
 // Ops applied before a view is drawn, in order.
@@ -373,6 +402,9 @@ message Method {
   // JSON Schemas of its body and its answer.
   bytes takes = 4;
   bytes gives = 5;
+  // Whether it starts a run: its answer is `{"run": id}`, and the run is watched like any other.
+  // `gives` is then what the run's record says it made (its metrics).
+  bool starts_run = 6;
 }
 
 message DocKind {
@@ -417,6 +449,7 @@ message Event {
     DocChanged doc = 2;
     RunChanged run = 3;
     Missed missed = 4;
+    OverviewChanged overview = 5;
   }
 }
 
@@ -441,10 +474,29 @@ message Missed {
   uint64 events = 1;
 }
 
+// How far an overview is.
+message OverviewChanged {
+  // Which of the subscription's `overviews`, from 0.
+  uint32 of = 1;
+  // Samples covered, of `total`. A total of 0: the signal has no overview.
+  uint64 done = 2;
+  uint64 total = 3;
+  // The signal in equal parts, in order: whether each is covered.
+  repeated bool built = 4;
+}
+
 message Viewed {
   // False: `values` are samples, [rows, samples]. True: least and greatest, [rows, width, 2].
   bool reduced = 1;
   // False while parts wait for an overview being built (NaN there): ask again.
+  bool complete = 2;
+  Chunk values = 3;
+  // Those of `SourceView.blocks`, in its order.
+  repeated ViewedBlock blocks = 4;
+}
+
+message ViewedBlock {
+  bool reduced = 1;
   bool complete = 2;
   Chunk values = 3;
 }

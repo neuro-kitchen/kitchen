@@ -17,7 +17,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{Arc, Mutex, OnceLock, RwLock};
 
 use kitchen_contract::{
     CONTRACT_VERSION, Catalog, ContentId, Format, OpRef, OpSpec, ParamValue, RunKey, RunRecord, RunStatus, Type,
@@ -26,17 +26,21 @@ use kitchen_contract::{
 use kitchen_store::Workspace;
 
 use crate::calls::{
-    Answer, Caller, OpsFilter, PreviewOutput, Request, ResultsFilter, RunState, RuntimeError, Source, SourceEntry,
-    SourceView, Target, Viewed, Watched,
+    Answer, Caller, OpsFilter, Overview, PreviewOutput, Request, ResultsFilter, RunState, RuntimeError, Source,
+    SourceEntry, SourceView, Target, Viewed, Watched,
 };
 use crate::cancel::Cancel;
-use crate::clients::{confined, for_clients, inside, resolve};
+use crate::clients::{Confines, confined, for_clients, inside, resolve};
 use crate::documents::{Change, Kind, Method};
 use crate::events::{EVENTS_WAITING, Events};
 use crate::feed::{Feed, Reach};
 use crate::host::Documents;
+use crate::limit::{Limit, Limited};
 use crate::lock;
+use crate::runs::Entry;
 use crate::runtime::{Reply, Runtime};
+use crate::started::{AppRun, Made, Task, Told, guarded};
+use crate::views::{TellOverview, check_compression, check_shape, check_view};
 
 /// One run, as the runtime hands it to the app's [`Runner`].
 #[derive(Clone, Debug)]
@@ -140,6 +144,14 @@ pub trait Runner: Send + Sync {
         Err(RuntimeError::Unsupported("this app does not draw views of its sources".into()))
     }
 
+    /// Tells `tell` how far the overview of the source at `path` is: before this returns, then as
+    /// parts of it are built, until it is whole or `tell` says that nobody listens. From the thread
+    /// that builds, never by looking again and again. A stored signal's is begun by this.
+    fn watch_overview(&self, path: &Path, overview: &Overview, tell: TellOverview) -> Result<(), RuntimeError> {
+        let _ = (path, overview, tell);
+        Err(RuntimeError::Unsupported("this app builds no overviews of its sources".into()))
+    }
+
     /// The app's own calls ([`Self::app_call`]), described (`methods`). A caller that may only read
     /// makes those that say they change nothing, and none that is not here.
     fn methods(&self) -> Vec<Method> {
@@ -209,11 +221,27 @@ pub trait Runner: Send + Sync {
         let _ = (folder, body);
         Err(RuntimeError::Unsupported(format!("this app has no call {method}")))
     }
-}
 
-struct Entry {
-    state: RunState,
-    cancel: Cancel,
+    /// Whether the app's call `method` starts a run ([`Self::app_start`] answers it then, never
+    /// [`Self::app_call_by`]): as [`Self::methods`] says.
+    fn starts_run(&self, method: &str) -> bool {
+        self.methods().iter().any(|m| m.name == method && m.starts_run)
+    }
+
+    /// One of the app's own calls that take long ([`Method::starts_run`]): checks `body` and
+    /// refuses it now, or gives the run that does it, which is queued with the others. Paths and
+    /// documents are the app's to check, as in [`Self::app_call_by`].
+    fn app_start(
+        &self,
+        caller: &Caller,
+        reach: Reach,
+        folder: &Path,
+        method: &str,
+        body: serde_json::Value,
+    ) -> Result<AppRun, RuntimeError> {
+        let _ = (caller, reach, folder, body);
+        Err(RuntimeError::Unsupported(format!("this app has no call {method} that starts a run")))
+    }
 }
 
 type Work = Box<dyn FnOnce() + Send>;
@@ -226,12 +254,14 @@ pub struct Local {
     catalog: RwLock<Catalog>,
     store: Workspace,
     runner: Arc<dyn Runner>,
-    runs: Arc<Mutex<HashMap<String, Entry>>>,
+    pub(crate) runs: Arc<Mutex<HashMap<String, Entry>>>,
     work: Mutex<Sender<Work>>,
     next: AtomicU64,
     documents: Arc<Documents>,
     /// The changes to tell: the documents' and the runs'.
-    feed: Arc<Feed>,
+    pub(crate) feed: Arc<Feed>,
+    /// What of the folder paired clients may name; none given: all of it.
+    limit: OnceLock<Limited>,
 }
 
 /// The largest region a `result.range` answers: below the wire's frame limit, so one answer is
@@ -280,6 +310,7 @@ impl Local {
             next: AtomicU64::new(1),
             documents,
             feed,
+            limit: OnceLock::new(),
         })
     }
 
@@ -295,6 +326,18 @@ impl Local {
         self.feed = documents.feed();
         self.documents = documents;
         self
+    }
+
+    /// Shares only the files `limit` lets through with paired clients, not the whole folder. They
+    /// are told only of those files' documents, and of the runs they start and what those make.
+    /// Given before a client is let in; the runtime's own program may still name everything.
+    ///
+    /// # Errors
+    ///
+    /// `conflict` when there is one already.
+    pub fn limit_clients(&self, limit: Limit) -> Reply<()> {
+        let given = self.limit.set(Limited::new(limit));
+        given.map_err(|_| RuntimeError::Conflict("what clients may name is limited already".into()))
     }
 
     /// The open documents, for what the runtime API does not say.
@@ -432,8 +475,7 @@ impl Local {
         let (op, params, effects) = self.resolve(&target)?;
         let (input_ids, input_paths) = self.inputs(&filling)?;
         let run_key = RunKey::of(&op.id, &op.version, &params, &input_ids);
-        let run =
-            format!("run-{}-{}", jiff::Timestamp::now().as_millisecond(), self.next.fetch_add(1, Ordering::Relaxed));
+        let run = self.new_run();
 
         // An identical run already done: its outputs stand in (decision 0016: never with effects)
         if !effects {
@@ -449,7 +491,7 @@ impl Local {
                 self.store.record_run(&record).map_err(|e| RuntimeError::Io(e.to_string()))?;
                 self.runs.lock().unwrap_or_else(|e| e.into_inner()).insert(
                     run.clone(),
-                    Entry { state: RunState::Ended { record: Box::new(record) }, cancel: Cancel::default() },
+                    Entry::new(&record, RunState::Ended { record: Box::new(record.clone()) }, Cancel::default()),
                 );
                 return Ok(run);
             }
@@ -457,11 +499,6 @@ impl Local {
 
         let out_dir = self.store.root().join("outputs").join(&run);
         std::fs::create_dir_all(&out_dir).map_err(|e| RuntimeError::Io(format!("{}: {e}", out_dir.display())))?;
-        let cancel = Cancel::default();
-        self.runs
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .insert(run.clone(), Entry { state: RunState::Queued, cancel: cancel.clone() });
         let job = Job {
             run: run.clone(),
             target,
@@ -470,29 +507,63 @@ impl Local {
             out_dir,
             options: options.clone(),
         };
-        let record = RunRecord {
+        let mut record = self.record(caller, run, op, params, run_key);
+        record.inputs = input_ids;
+        record.environment.insert("options".into(), serde_json::json!(options));
+        let runner = self.runner.clone();
+        let task: Task = Box::new(move |cancel, tell| {
+            runner.run(&job, cancel, &mut |done, pieces| tell(Told::Pieces { done, pieces })).map(Made::from)
+        });
+        self.queue(record, task)
+    }
+
+    /// Queues the run one of the app's calls starts; its id. Each call is a run of its own: what an
+    /// app's call reads is not known here, so an earlier one never stands in.
+    fn start_app(&self, caller: &Caller, reach: Reach, method: &str, body: serde_json::Value) -> Reply<String> {
+        let AppRun { params, task } = self.runner.app_start(caller, reach, &self.folder, method, body)?;
+        let op = OpRef { id: method.into(), version: CONTRACT_VERSION.into() };
+        let run = self.new_run();
+        let run_key = RunKey::from_fields(&serde_json::json!({ "app": self.app, "call": method, "run": run }));
+        self.queue(self.record(caller, run, op, params, run_key), task)
+    }
+
+    fn new_run(&self) -> String {
+        format!("run-{}-{}", jiff::Timestamp::now().as_millisecond(), self.next.fetch_add(1, Ordering::Relaxed))
+    }
+
+    /// The record of a run that has not begun.
+    fn record(
+        &self,
+        caller: &Caller,
+        run: String,
+        op: OpRef,
+        params: BTreeMap<String, ParamValue>,
+        run_key: RunKey,
+    ) -> RunRecord {
+        RunRecord {
             contract: CONTRACT_VERSION.into(),
-            run: run.clone(),
+            run,
             op,
             params,
-            inputs: input_ids,
+            inputs: BTreeMap::new(),
             outputs: BTreeMap::new(),
             by: caller.by.clone(),
             via: caller.via.clone(),
             started: String::new(),
             ended: None,
             status: RunStatus::Succeeded,
-            environment: [
-                ("app".to_string(), serde_json::json!(self.app)),
-                ("options".to_string(), serde_json::json!(options)),
-            ]
-            .into(),
+            environment: [("app".to_string(), serde_json::json!(self.app))].into(),
             metrics: BTreeMap::new(),
             run_key,
-        };
-        let (runner, runs, store) = (self.runner.clone(), self.runs.clone(), self.store.clone());
-        let feed = self.feed.clone();
-        let work: Work = Box::new(move || execute(job, record, cancel, runner, runs, store, feed));
+        }
+    }
+
+    /// Hands `task` to the compute workers as the run of `record`; its id.
+    fn queue(&self, record: RunRecord, task: Task) -> Reply<String> {
+        let (run, cancel) = (record.run.clone(), Cancel::default());
+        lock(&self.runs).insert(run.clone(), Entry::new(&record, RunState::Queued, cancel.clone()));
+        let (runs, store, feed) = (self.runs.clone(), self.store.clone(), self.feed.clone());
+        let work: Work = Box::new(move || execute(task, record, cancel, runs, store, feed));
         self.work
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -502,33 +573,50 @@ impl Local {
     }
 }
 
-/// Runs one job on a compute worker, then keeps its outputs and writes its record.
+/// Does one run's `task` on a compute worker, then keeps its outputs and writes its record. One
+/// cancelled while it waited is not begun.
 fn execute(
-    job: Job,
+    task: Task,
     mut record: RunRecord,
     cancel: Cancel,
-    runner: Arc<dyn Runner>,
     runs: Arc<Mutex<HashMap<String, Entry>>>,
     store: Workspace,
     feed: Arc<Feed>,
 ) {
+    let run = record.run.clone();
     let set = |state: RunState| {
-        if let Some(e) = lock(&runs).get_mut(&job.run) {
+        if let Some(e) = lock(&runs).get_mut(&run) {
             e.state = state.clone();
             // In line while the runs are locked, so in order
-            feed.change(Change::Run { run: job.run.clone(), state }, true);
+            feed.change(Change::Run { run: run.clone(), state }, true);
         }
         feed.tell();
     };
     record.started = jiff::Timestamp::now().to_string();
     let started = std::time::Instant::now();
-    set(RunState::Running { done: 0, pieces: 0 });
-    let result = runner.run(&job, &cancel, &mut |done, pieces| set(RunState::Running { done, pieces }));
+    let result = if cancel.is_cancelled() {
+        Err("stopped before it began".to_string())
+    } else {
+        set(RunState::Running { done: 0, pieces: 0 });
+        guarded(|| {
+            task(&cancel, &mut |told| match told {
+                Told::Pieces { done, pieces } => set(RunState::Running { done, pieces }),
+                told => {
+                    if let Some(e) = lock(&runs).get_mut(&run) {
+                        e.tell(told);
+                        feed.change(Change::Run { run: run.clone(), state: e.state.clone() }, false);
+                    }
+                    feed.tell();
+                }
+            })
+        })
+    };
     let cancelled = cancel.is_cancelled();
     match result {
-        Ok(produced) => {
-            for p in produced {
-                match store.keep(&p.path, p.ty, p.format, Some(job.run.clone()), cancelled) {
+        Ok(made) => {
+            record.metrics = made.metrics;
+            for p in made.outputs {
+                match store.keep(&p.path, p.ty, p.format, Some(run.clone()), cancelled) {
                     Ok(kept) => {
                         record.outputs.insert(p.name, kept.record.id);
                     }
@@ -554,17 +642,56 @@ fn execute(
 impl Local {
     /// A client's request, naming only files and documents it may.
     fn confined(&self, request: Request) -> Reply<Request> {
-        let doc = |id: &str| self.documents.check(id, Reach::Clients);
-        confined(&self.folder, &self.app, &doc, request)
+        let limit = self.limit.get();
+        let result = |id: &ContentId| match limit {
+            Some(limit) if !self.made_for(limit, id) => {
+                Err(RuntimeError::NotFound(format!("no result {}", id.short())))
+            }
+            _ => Ok(()),
+        };
+        let may = Confines {
+            folder: &self.folder,
+            app: &self.app,
+            file: &|path| limit.is_none_or(|l| l.lets(path)),
+            doc: &|id| self.documents.check(id, Reach::Clients),
+            run: &|run| self.check_run(run),
+            result: &result,
+        };
+        confined(&may, request)
     }
 
-    /// Where run `run` is.
-    fn run_state(&self, run: &str) -> Reply<RunState> {
-        if let Some(e) = lock(&self.runs).get(run) {
-            return Ok(e.state.clone());
+    /// Whether a client may name run `run`.
+    fn check_run(&self, run: &str) -> Reply<()> {
+        match self.limit.get() {
+            Some(limit) if !limit.has(run) => Err(RuntimeError::NotFound(format!("no run {run}"))),
+            _ => Ok(()),
         }
-        let record = self.store.run(run).map_err(|_| RuntimeError::NotFound(format!("no run {run}")))?;
-        Ok(RunState::Ended { record: Box::new(record) })
+    }
+
+    /// Whether a run a client started has the output `id`.
+    fn made_for(&self, limit: &Limited, id: &ContentId) -> bool {
+        let runs = lock(&self.runs);
+        limit.runs().iter().filter_map(|run| runs.get(run)).any(|entry| match &entry.state {
+            RunState::Ended { record } => record.outputs.values().any(|output| output == id),
+            _ => false,
+        })
+    }
+
+    /// `answer` as a client is told it: what it may name. `starts`: it says which run started.
+    fn told_a_client(&self, mut answer: Answer, starts: bool) -> Answer {
+        let Some(limit) = self.limit.get() else { return answer };
+        match &mut answer {
+            Answer::Started { runs, .. } => runs.iter().for_each(|run| limit.started(run)),
+            Answer::AppAnswer { body } if starts => {
+                body.get("run").and_then(serde_json::Value::as_str).into_iter().for_each(|run| limit.started(run));
+            }
+            Answer::Sources { sources } => {
+                sources.retain(|s| resolve(&self.folder.join(&s.path)).is_some_and(|path| limit.lets(&path)));
+            }
+            Answer::Results { results } => results.retain(|r| self.made_for(limit, &r.id)),
+            _ => {}
+        }
+        answer
     }
 
     /// A document's file: a relative path is in the runtime's folder, an absolute one where the
@@ -577,39 +704,47 @@ impl Local {
             inside(&self.folder, path)?
         };
         let shown = path.strip_prefix(&self.folder).unwrap_or(&path).to_string_lossy();
-        let for_clients = for_clients(&self.folder, &self.app, &path).is_ok();
+        // The folder itself, as it is asked for
+        let shown = if shown.is_empty() { ".".into() } else { shown };
+        let shared = self.limit.get().is_none_or(|l| l.lets(&path));
+        let for_clients = shared && for_clients(&self.folder, &self.app, &path).is_ok();
         Ok(Answer::Doc { state: self.documents.open(caller, kind, &path, &shown, for_clients)? })
     }
 
     fn view(&self, view: SourceView, cancel: &Cancel) -> Reply<Answer> {
         check_compression(&view.compression)?;
-        if view.rows.is_empty() || view.start >= view.end || view.width == 0 {
-            return Err(RuntimeError::Invalid("a view has rows, a range of samples and a width".into()));
-        }
-        // At most two values per column, or the samples when they are fewer
-        let columns = (view.end - view.start).min(2 * u64::from(view.width));
-        if columns.saturating_mul(4 * view.rows.len() as u64) > MAX_REGION_BYTES as u64 {
-            return Err(RuntimeError::Invalid(format!(
-                "a view of {} rows, {} columns wide: ask for a screen's",
-                view.rows.len(),
-                view.width
-            )));
-        }
+        check_view(&view)?;
         let path = inside(&self.folder, Path::new(&view.path))?;
-        let Viewed { reduced, complete, shape, values } = self.runner.source_view(&path, &view, cancel)?;
-        if shape.iter().product::<u64>() != values.len() as u64 || values.len() * 4 > MAX_REGION_BYTES {
-            return Err(RuntimeError::Invalid(format!("the app's view: {} values as {shape:?}", values.len())));
-        }
-        Ok(Answer::Viewed { reduced, complete, shape, values, compression: view.compression })
+        let viewed = self.runner.source_view(&path, &view, cancel)?;
+        check_shape(&view, &viewed)?;
+        let Viewed { reduced, complete, shape, values, blocks } = viewed;
+        Ok(Answer::Viewed { reduced, complete, shape, values, compression: view.compression, blocks })
     }
 
     fn watch_changes(&self, mut watch: Watched, reach: Reach) -> Reply<Events> {
-        if watch.docs.is_empty() && watch.runs.is_empty() && !watch.all_docs {
-            return Err(RuntimeError::Invalid("a subscription names documents or runs".into()));
+        if watch.docs.is_empty() && watch.runs.is_empty() && !watch.all_docs && watch.overviews.is_empty() {
+            return Err(RuntimeError::Invalid("a subscription names documents, runs or overviews".into()));
         }
+        let overviews: Vec<(PathBuf, Overview)> = std::mem::take(&mut watch.overviews)
+            .into_iter()
+            .map(|overview| {
+                let path = Path::new(&overview.path);
+                let path = match reach {
+                    Reach::Everything => inside(&self.folder, path)?,
+                    Reach::Clients => for_clients(&self.folder, &self.app, path)?,
+                };
+                if reach == Reach::Clients && self.limit.get().is_some_and(|l| !l.lets(&path)) {
+                    return Err(RuntimeError::Forbidden(format!("{} is not shared with clients", overview.path)));
+                }
+                Ok((path, overview))
+            })
+            .collect::<Reply<_>>()?;
         let mut named = HashSet::new();
         watch.runs.retain(|run| named.insert(run.clone()));
         let runs = watch.runs.clone();
+        if reach == Reach::Clients {
+            runs.iter().try_for_each(|run| self.check_run(run))?;
+        }
         // Refused before anything begins when one of them is not there
         let known: Vec<RunState> = runs.iter().map(|run| self.run_state(run)).collect::<Reply<_>>()?;
         let (sender, events) = Events::channel(EVENTS_WAITING);
@@ -620,15 +755,16 @@ impl Local {
             self.feed.first(&watcher, Change::Run { run, state });
         }
         self.feed.tell();
+        for (of, (path, overview)) in (0..).zip(&overviews) {
+            // Held weakly: the app may keep this long after the subscriber left
+            let watcher = Arc::downgrade(&watcher);
+            let tell: TellOverview = Box::new(move |state| {
+                watcher.upgrade().is_some_and(|watcher| watcher.tell(Change::Overview { of, state }))
+            });
+            self.runner.watch_overview(path, overview, tell)?;
+        }
         Ok(events)
     }
-}
-
-fn check_compression(name: &str) -> Reply<()> {
-    if ["", "none", "lz4", "zstd"].contains(&name) {
-        return Ok(());
-    }
-    Err(RuntimeError::Invalid(format!("compression {name:?}: none, lz4 or zstd")))
 }
 
 impl Runtime for Local {
@@ -645,7 +781,9 @@ impl Runtime for Local {
     }
 
     fn call_from_client_cancellable(&self, caller: &Caller, request: Request, cancel: &Cancel) -> Reply<Answer> {
-        self.answer(caller, self.confined(request)?, Reach::Clients, cancel)
+        let starts = matches!(&request, Request::AppCall { method, .. } if self.runner.starts_run(method));
+        let answer = self.answer(caller, self.confined(request)?, Reach::Clients, cancel)?;
+        Ok(self.told_a_client(answer, starts))
     }
 
     fn subscribe(&self, _: &Caller, watch: Watched) -> Reply<Events> {
@@ -797,6 +935,10 @@ impl Local {
                 let outputs = self.runner.preview_cancellable(&target, &inputs, &start, &size, &options, cancel)?;
                 Ok(Answer::Previewed { outputs })
             }
+            Request::AppCall { method, body } if self.runner.starts_run(&method) => {
+                let run = self.start_app(caller, reach, &method, body)?;
+                Ok(Answer::AppAnswer { body: serde_json::json!({ "run": run }) })
+            }
             Request::AppCall { method, body } => {
                 Ok(Answer::AppAnswer { body: self.runner.app_call_by(caller, reach, &self.folder, &method, body)? })
             }
@@ -814,7 +956,7 @@ impl Local {
             Request::Docs => Ok(Answer::Docs { docs: self.documents.docs(reach) }),
             Request::DocGet { doc } => Ok(Answer::Doc { state: self.documents.get(&doc)? }),
             Request::DocApply { doc, edits, if_revision } => {
-                let (info, made) = self.documents.apply(caller, &doc, edits, if_revision)?;
+                let (info, made) = self.documents.apply_by(caller, reach, &doc, edits, if_revision)?;
                 Ok(Answer::Applied { info, made })
             }
             Request::DocUndo { doc, redo } => Ok(Answer::Doc { state: self.documents.undo(caller, &doc, redo)? }),

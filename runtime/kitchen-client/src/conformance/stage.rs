@@ -3,18 +3,18 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use kitchen_contract::{Catalog, Format, OpSpec, PortSpec, Type};
+use kitchen_contract::{Catalog, Format, OpSpec, ParamValue, PortSpec, Type};
 use serde_json::{Value, json};
 
 use super::{Reached, Way};
 use crate::{
-    Caller, Cancel, DocInfo, DocKind, DocState, Document, Documents, Event, Events, Job, Kind, Local, Method,
-    PreviewOutput, Produced, Reach, Reply, Runner, RuntimeError, SourceEntry, SourceView, TableInfo, Target, Viewed,
-    Watched,
+    AppRun, Caller, Cancel, DocInfo, DocKind, DocState, Document, Documents, Event, Events, Job, Kind, Local, Made,
+    Method, Overview, OverviewState, PreviewOutput, Produced, Reach, Reply, Runner, RuntimeError, SourceEntry,
+    SourceView, TableInfo, Target, TellOverview, Viewed, ViewedBlock, Watched,
 };
 
 /// How long a rule waits for what must happen.
@@ -107,6 +107,29 @@ pub fn until(what: &str, there: impl Fn() -> bool) {
     }
 }
 
+/// Rows as a view shows them: sample `i` of row `r` is `1000 r + i`.
+fn shown(rows: &[u32], start: u64, end: u64, width: u32) -> ViewedBlock {
+    let sample = |row: u32, i: u64| (u64::from(row) * 1000 + i) as f32;
+    let (samples, width, count) = (end - start, u64::from(width), rows.len() as u64);
+    if samples <= 2 * width {
+        let values = rows.iter().flat_map(|&r| (start..end).map(move |i| sample(r, i))).collect();
+        return ViewedBlock { reduced: false, complete: true, shape: vec![count, samples], values };
+    }
+    let column = |c: u64| start + c * samples / width;
+    let mut values = Vec::new();
+    for &row in rows {
+        for c in 0..width {
+            values.extend([sample(row, column(c)), sample(row, column(c + 1) - 1)]);
+        }
+    }
+    ViewedBlock { reduced: true, complete: true, shape: vec![count, width, 2], values }
+}
+
+/// An overview of 100 samples with `parts` of its four parts built.
+pub fn overview_after(parts: u64) -> OverviewState {
+    OverviewState { done: 25 * parts, total: 100, built: (0..4).map(|part| part < parts).collect() }
+}
+
 /// The app: its calls do the least that can be told from the answer.
 #[derive(Default)]
 pub struct App {
@@ -119,6 +142,8 @@ pub struct App {
     pub stopped: AtomicUsize,
     /// Calls of `poke`.
     pub poked: AtomicUsize,
+    /// Who watches the overview, and the parts each was told of.
+    pub overviews: Mutex<Vec<(u64, TellOverview)>>,
 }
 
 fn failed(e: std::io::Error) -> RuntimeError {
@@ -201,21 +226,21 @@ impl Runner for App {
             self.stopped.fetch_add(1, Ordering::SeqCst);
             return Err(RuntimeError::Io("stopped".into()));
         }
-        let sample = |row: u32, i: u64| (u64::from(row) * 1000 + i) as f32;
-        let (samples, width) = (view.end - view.start, u64::from(view.width));
-        let rows = view.rows.len() as u64;
-        if samples <= 2 * width {
-            let values = view.rows.iter().flat_map(|&r| (view.start..view.end).map(move |i| sample(r, i))).collect();
-            return Ok(Viewed { reduced: false, complete: true, shape: vec![rows, samples], values });
+        let first = shown(&view.rows, view.start, view.end, view.width);
+        let blocks = view.blocks.iter().map(|b| shown(&b.rows, b.start, b.end, b.width)).collect();
+        let ViewedBlock { reduced, complete, shape, values } = first;
+        Ok(Viewed { reduced, complete, shape, values, blocks })
+    }
+
+    /// Built in four parts, one at each call of `poke` and the first two at once.
+    fn watch_overview(&self, path: &Path, _: &Overview, tell: TellOverview) -> Result<(), RuntimeError> {
+        if !path.ends_with("note.raw") {
+            return Err(RuntimeError::NotFound(format!("no overview of {}", path.display())));
         }
-        let column = |c: u64| view.start + c * samples / width;
-        let mut values = Vec::new();
-        for &row in &view.rows {
-            for c in 0..width {
-                values.extend([sample(row, column(c)), sample(row, column(c + 1) - 1)]);
-            }
+        if tell(overview_after(2)) {
+            self.overviews.lock().unwrap().push((2, tell));
         }
-        Ok(Viewed { reduced: true, complete: true, shape: vec![rows, width, 2], values })
+        Ok(())
     }
 
     fn methods(&self) -> Vec<Method> {
@@ -224,10 +249,15 @@ impl Runner for App {
             name: name.into(),
             summary: summary.into(),
             changes,
+            starts_run: name == "linger",
             takes: any.clone(),
             gives: any.clone(),
         };
-        vec![method("echo", "Gives back what it was given", false), method("poke", "Counts", true)]
+        vec![
+            method("echo", "Gives back what it was given", false),
+            method("poke", "Counts", true),
+            method("linger", "Takes long: counts to a number, or waits until it is stopped", true),
+        ]
     }
 
     fn table_open(&self, _: &Path, path: &Path, _: Value) -> Result<TableInfo, RuntimeError> {
@@ -270,11 +300,38 @@ impl Runner for App {
         }))
     }
 
+    /// `linger`: a number to count to, nothing to wait, `"trip"` to panic; other bodies are refused.
+    fn app_start(&self, _: &Caller, _: Reach, _: &Path, method: &str, body: Value) -> Result<AppRun, RuntimeError> {
+        let to = match &body {
+            Value::Null => None,
+            Value::String(trip) if trip == "trip" => return Ok(AppRun::new(|_, _| panic!("tripped"))),
+            body => Some(body.as_u64().ok_or_else(|| RuntimeError::Invalid(format!("{method}: {body}")))? as usize),
+        };
+        Ok(AppRun::new(move |cancel, progress| {
+            let Some(to) = to else {
+                progress(1, 2);
+                while !cancel.is_cancelled() {
+                    std::thread::sleep(Duration::from_millis(2));
+                }
+                return Err("stopped".into());
+            };
+            (1..=to).for_each(|n| progress(n, to));
+            Ok(Made::nothing().with("counted", to))
+        })
+        .with("to", ParamValue::Integer(to.unwrap_or_default() as i64)))
+    }
+
     /// `echo`, `poke`, and `whisper`, which `methods` does not tell of.
     fn app_call(&self, _: &Path, method: &str, body: Value) -> Result<Value, RuntimeError> {
         match method {
             "echo" | "whisper" => Ok(body),
-            "poke" => Ok(json!(self.poked.fetch_add(1, Ordering::SeqCst) + 1)),
+            "poke" => {
+                self.overviews.lock().unwrap().retain_mut(|(parts, tell)| {
+                    *parts += 1;
+                    tell(overview_after(*parts)) && *parts < 4
+                });
+                Ok(json!(self.poked.fetch_add(1, Ordering::SeqCst) + 1))
+            }
             other => Err(RuntimeError::Unsupported(format!("no call {other}"))),
         }
     }

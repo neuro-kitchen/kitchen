@@ -6,7 +6,8 @@
 // self-signed certificate is accepted by its SHA-256 only) and opens the control stream (who the
 // page is, as JSON); `ask(bytes)` opens a stream for one call: `next()` resolves with its next
 // answer, and `stop()` says that no more are wanted. A page that closes closes its session, so the
-// server knows at once that it left.
+// server knows at once that it left. `closed()` resolves with why, once the session is over from
+// whichever side.
 //
 // `globalThis.kitchenWatch(url, headers, bytes)` is `ask` for a subscription where UDP is blocked:
 // Connect's streaming call over `fetch`.
@@ -66,6 +67,8 @@
       },
     };
   };
+  // An end the server told, not a connection that broke
+  const said = (why) => Object.assign(new Error(why), { said: true });
   globalThis.kitchenWatch = (url, headers, bytes) => {
     const abort = new AbortController();
     const open = async () => {
@@ -74,7 +77,7 @@
       body.set(bytes, 5);
       const type = { "content-type": "application/connect+proto" };
       const response = await fetch(url, { method: "POST", headers: { ...headers, ...type }, body, signal: abort.signal });
-      if (!response.ok) throw new Error(`${response.status}: ${await response.text()}`);
+      if (!response.ok) throw said(`${response.status}: ${await response.text()}`);
       const answers = framed(response.body.getReader(), 1);
       return {
         async next() {
@@ -82,7 +85,7 @@
           if (!(answers.flag & 2)) return answer;
           // The last frame: how the stream ended, as JSON
           const { error } = JSON.parse(new TextDecoder().decode(answer) || "{}");
-          throw new Error(error?.message ?? "the subscription ended");
+          throw said(error?.message ?? "the subscription ended");
         },
         stop: () => abort.abort(),
       };
@@ -106,6 +109,10 @@
       globalThis.addEventListener?.("pagehide", leave);
       const over = () => globalThis.removeEventListener?.("pagehide", leave);
       wt.closed.then(over, over);
+      const ended = wt.closed.then(
+        (info) => info?.reason || "the session ended",
+        (error) => String(error?.message || error || "the connection was lost"),
+      );
       return {
         control: {
           send: async (text) => writer.write(frame(encoder.encode(text))),
@@ -127,6 +134,7 @@
           };
           return asked(open());
         },
+        closed: () => ended,
         close() {
           wt.close();
         },

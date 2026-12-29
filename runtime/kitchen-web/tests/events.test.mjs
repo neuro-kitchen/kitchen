@@ -21,10 +21,10 @@ const turn = () => new Promise((done) => setTimeout(done, 0));
 
 const session = () => {
   const seen = { asked: [], closed: 0, cancelled: 0, listeners: {} };
-  let leave;
+  let leave, lose;
   class WebTransport {
     ready = Promise.resolve();
-    closed = new Promise((done) => (leave = done));
+    closed = new Promise((done, fail) => ((leave = done), (lose = fail)));
     async createBidirectionalStream() {
       const stream = { sent: [] };
       stream.readable = new ReadableStream({
@@ -45,7 +45,7 @@ const session = () => {
     addEventListener: (name, listener) => void (seen.listeners[name] = listener),
     removeEventListener: (name) => void delete seen.listeners[name],
   });
-  return { seen, open: () => globals.kitchenTransport.open("https://here", bytes()) };
+  return { seen, open: () => globals.kitchenTransport.open("https://here", bytes()), lose: (e) => lose(e) };
 };
 
 test("a call over WebTransport has as many answers as come, until it is stopped", async () => {
@@ -74,6 +74,23 @@ test("a page that goes says goodbye, one the browser keeps does not", async () =
   assert.equal(seen.listeners.pagehide, undefined, "a session that ended listens no more");
 });
 
+test("a session says when it is over, and why", async () => {
+  const lost = session();
+  const one = await lost.open();
+  let told;
+  one.closed().then((why) => (told = why));
+  await turn();
+  assert.equal(told, undefined);
+  lost.lose(new Error("the connection timed out"));
+  await turn();
+  assert.equal(told, "the connection timed out");
+  assert.equal(lost.seen.listeners.pagehide, undefined);
+  const left = session();
+  const two = await left.open();
+  two.close();
+  assert.equal(await two.closed(), "the session ended");
+});
+
 test("a subscription over fetch is read as it comes, to its end", async () => {
   let asked, answer;
   const body = new ReadableStream({ start: (to) => void (answer = to) });
@@ -90,11 +107,21 @@ test("a subscription over fetch is read as it comes, to its end", async () => {
   assert.deepEqual(asked.headers, { authorization: "Bearer t", "content-type": "application/connect+proto" });
   assert.deepEqual(plain(asked.body), [0, 0, 0, 0, 1, 9]);
   answer.enqueue(framed([...new TextEncoder().encode("{}")], 2));
-  await assert.rejects(events.next(), /the subscription ended/);
+  // Told by the server: the connection is not what broke
+  await assert.rejects(events.next(), (e) => /the subscription ended/.test(e.message) && e.said === true);
   assert.equal(asked.signal.aborted, false);
   events.stop();
   await turn();
   assert.equal(asked.signal.aborted, true);
+});
+
+test("a subscription whose connection breaks does not look like one the server ended", async () => {
+  let answer;
+  const body = new ReadableStream({ start: (to) => void (answer = to) });
+  const { kitchenWatch } = load({ fetch: async () => ({ ok: true, body }) });
+  const events = kitchenWatch("https://here/Watch", {}, bytes());
+  answer.error(new TypeError("network error"));
+  await assert.rejects(events.next(), (e) => /network error/.test(e.message) && !e.said);
 });
 
 test("a subscription the server refuses says why", async () => {

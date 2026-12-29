@@ -31,6 +31,12 @@ impl Cancel {
         self.0.asked.load(Ordering::Relaxed)
     }
 
+    /// The flag itself, for work that looks at an [`AtomicBool`]. Only [`Self::cancel`] sets it:
+    /// who waits is told then.
+    pub fn flag(&self) -> &AtomicBool {
+        &self.0.asked
+    }
+
     /// Asks the work to stop. Nothing takes it back.
     pub fn cancel(&self) {
         self.0.asked.store(true, Ordering::Relaxed);
