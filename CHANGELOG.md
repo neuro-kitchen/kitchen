@@ -6,6 +6,18 @@ All notable changes to kitchen are written here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **kitchen-shell: `closing`.** An app registers what is unsaved (`closing::register`); the close
+  button, the system's close request and Quit then ask: Cancel, Close without saving, Save and close.
+- **kitchen-contract: `Pipeline::version_key`**: the hash of what decides a pipeline's numbers.
+
+### Fixed
+
+- **kitchen-client: a pipeline's results were reused after a built-in or tool op changed.** The run
+  key now holds the version of every op that leads to an output, and no longer changes when a node is
+  moved or renamed.
+
 ## [0.0.18] - 2026-12-28
 
 ### Added
