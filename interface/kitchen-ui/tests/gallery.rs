@@ -158,6 +158,7 @@ fn page_id(page: view::Page) -> &'static str {
         view::Page::Chat => "page-chat",
         view::Page::Timeline => "page-timeline",
         view::Page::Table => "page-table",
+        view::Page::Live => "page-live",
     }
 }
 

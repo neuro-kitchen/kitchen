@@ -38,6 +38,10 @@ pub enum NodeState {
     Reused,
     /// Failed, and why.
     Failed(String),
+    /// Running live, with its figure ("0.9 ms per block · 2.4 k events/s"): a device's chain.
+    Live(String),
+    /// Refused by what runs it, and why (a step a device cannot run): drawn dashed.
+    Refused(String),
 }
 
 impl NodeState {
@@ -51,6 +55,8 @@ impl NodeState {
             NodeState::Done { ms } => format!("{ms:.0} ms"),
             NodeState::Reused => "reused".into(),
             NodeState::Failed(_) => "failed".into(),
+            NodeState::Live(figure) => figure.clone(),
+            NodeState::Refused(_) => "refused".into(),
         }
     }
 }
@@ -214,6 +220,22 @@ impl OutputKind {
     }
 }
 
+/// A button the app adds to the canvas' tool bar ([`PipelineHost::actions`]): "Send to
+/// devices".
+#[derive(Clone, Debug, PartialEq)]
+pub struct HostAction {
+    /// What [`PipelineHost::act`] gets.
+    pub id: SharedString,
+    /// Its label.
+    pub label: SharedString,
+    /// Its icon.
+    pub icon: IconName,
+    /// Its tooltip (why it is greyed, when it is).
+    pub tip: SharedString,
+    /// Whether it can be clicked.
+    pub enabled: bool,
+}
+
 /// What an app gives the Pipeline workspace: its operations, the sources it offers, how a run is
 /// made, and the colours of its types. Everything else (the canvas, the inspector, the toolbar,
 /// undo) is kitchen's.
@@ -366,6 +388,25 @@ pub trait PipelineHost: 'static {
     /// of the recording a run reads…). The host keeps the view. `None`: nothing.
     fn source_editor(&self, _name: &str, _window: &mut Window, _cx: &mut App) -> Option<AnyView> {
         None
+    }
+
+    /// The app's buttons in the tool bar, after Run and Make recipe ("Send to devices").
+    fn actions(&self, _cx: &App) -> Vec<HostAction> {
+        Vec::new()
+    }
+
+    /// One of [`PipelineHost::actions`] clicked, with the pipeline as it is.
+    fn act(&self, _id: &str, _pipeline: &Pipeline, _window: &mut Window, _cx: &mut App) {}
+
+    /// A note after the pipeline's state in the strip over the canvas ("2 changes not sent"),
+    /// and whether it wants attention.
+    fn note(&self, _cx: &App) -> Option<(SharedString, bool)> {
+        None
+    }
+
+    /// Lines the app adds to the run panel (what its devices say), newest last.
+    fn log(&self, _cx: &App) -> Vec<SharedString> {
+        Vec::new()
     }
 
     /// The app's own section of node `id` in the inspector, under its parameters (a recipe use's
@@ -544,6 +585,12 @@ impl PipelineDoc {
     /// Sets the status line.
     pub fn set_status(&mut self, s: impl Into<SharedString>, cx: &mut Context<Self>) {
         self.status = Some(s.into());
+        cx.notify();
+    }
+
+    /// What the host shows changed (its actions, note, log, a live figure): the views redraw.
+    pub fn host_changed(&mut self, cx: &mut Context<Self>) {
+        cx.emit(DocEvent::Results);
         cx.notify();
     }
 

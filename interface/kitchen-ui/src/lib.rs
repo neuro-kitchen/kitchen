@@ -5,12 +5,15 @@
 //!   [`theme::apply`] hands them to gpui-kit.
 //! - [`widgets`]: accent picker, section, labelled row, slider, dropdown, stepper, dragged
 //!   number, swatch, empty state, icon button; code view (highlighting, errors), diff view (text
-//!   or JSON, Accept / Reject per hunk), text view (light markdown).
+//!   or JSON, Accept / Reject per hunk), text view (light markdown); kind chips, metric tiles,
+//!   help dots, form pages, page bars, nudges, cut text with a tooltip.
 //! - [`diff`]: the line diffs the diff view shows, as plain data.
 //! - [`chat`]: the agent chat pane (conversation and prompt; the app supplies the agent).
 //! - [`param_editor`]: the parameters of any op that serializes to JSON, editable.
 //! - [`timeline`]: an episodic memory of the work: what the person and the agent did over time,
 //!   summarised into a few episodes, with the provenance of each action.
+//! - [`tracks`]: a track timeline: one row per source (folding its streams into it), marks for
+//!   runs, notes, revisions and epochs, the window shown and now.
 //! - [`icons`]: what an app ships (its icon set and files) and the test that every icon its code
 //!   names is shipped.
 //!
@@ -27,6 +30,7 @@ pub mod param_editor;
 pub mod range_input;
 pub mod theme;
 pub mod timeline;
+pub mod tracks;
 pub mod when;
 pub mod widgets;
 pub mod window;

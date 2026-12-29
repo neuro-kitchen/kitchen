@@ -27,6 +27,8 @@ pub mod blueprint;
 pub mod clock;
 pub mod container;
 pub mod frame_view;
+/// The last seconds of a live signal for drawing (min/max blocks).
+pub mod live_ring;
 pub mod plot_view;
 pub mod selection;
 pub mod tab_menu;
@@ -48,4 +50,6 @@ pub use selection::{SelectionChanged, SelectionModel};
 pub use sync::Alignment;
 pub use tab_menu::{KindGroup, close_button, kind_menu};
 pub use time_panel::{TimePanel, TimePanelEvent};
+#[cfg(feature = "h264")]
+pub use video_view::LiveVideoView;
 pub use video_view::{Quality, VideoView};

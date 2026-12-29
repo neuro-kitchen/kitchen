@@ -15,6 +15,11 @@ fn a_project_folder_is_laid_out_and_old_places_are_adopted() {
         root,
         "a processed view is the project's"
     );
+    assert_eq!(
+        ProjectLayout::of_data(&p.result("rec.v2.processed.zarr"), "dspk").result("rec.ks4.sorting.zarr"),
+        root.join("results/rec.ks4.sorting.zarr"),
+        "a result of a result stays in the project (never results/results/)"
+    );
     assert!(p.writable());
     p.ensure().unwrap();
     assert_eq!(std::fs::read_to_string(root.join(".dspk/.gitignore")).unwrap(), "# Remade on demand\ncache/\n");
@@ -75,5 +80,16 @@ fn results_are_listed_relative_and_the_apps_keys_are_kept() {
     assert_eq!(back.results_dir(&p), root.join("results"));
     // Forgotten when deleted
     assert!(ProjectFile::forget_result(&p, &run).unwrap().unwrap().results.is_empty());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_data_folder_named_results_with_its_own_project_is_its_own() {
+    let root = std::env::temp_dir().join(format!("kitchen-project-results-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let data = root.join("results");
+    std::fs::create_dir_all(&data).unwrap();
+    std::fs::write(data.join("project.dspk.json"), b"{}").unwrap();
+    assert_eq!(ProjectLayout::of_data(&data.join("rec.bin"), "dspk").root, data);
     let _ = std::fs::remove_dir_all(&root);
 }

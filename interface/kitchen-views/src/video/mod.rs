@@ -6,6 +6,7 @@
 //! Sources ([`VideoSource`]), picked by [`open`]:
 //! - an image sequence (a folder of PNG, JPEG or TIFF frames: high-speed cameras) — [`sequence`];
 //! - MP4 with H.264, decoded in Rust (feature `h264`, OpenH264) — `mp4`;
+//! - live H.264 from a device or a stream, decoded as it arrives (feature `h264`) — `live`;
 //! - anything else (MPEG-4 Part 2, AVI with MJPEG, Norpix, MKV…) through the system's `ffmpeg`,
 //!   run as a separate process: its licence stays outside this crate — [`ffmpeg`], on a packet
 //!   index built once ([`index`]).
@@ -20,6 +21,8 @@
 pub mod cache;
 pub mod ffmpeg;
 pub mod index;
+#[cfg(feature = "h264")]
+pub mod live;
 #[cfg(feature = "h264")]
 pub mod mp4;
 #[cfg(feature = "h264")]

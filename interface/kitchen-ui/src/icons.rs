@@ -2,8 +2,8 @@
 //! app adds, and its own files), and the check that every icon its code names is shipped
 //! ([`assert_icons_bundled`]): an icon missing from the assets draws nothing and logs an error.
 //!
-//! An app lists the icons it adds with gpui-kit's macro, so the binary carries those alone rather
-//! than the whole catalog:
+//! Every icon an app uses comes from kitchen ([`FrameIcons`]): an app needing a new one adds it
+//! there. An app may still list its own with gpui-kit's macro (a plugin, a trial):
 //!
 //! ```ignore
 //! gpui_kit::assets::icon_assets!(pub ExtraIcons, [AudioWaveform, Workflow, Microscope]);
@@ -76,7 +76,9 @@ mod frame_icons {
         [Map, Table, ListChecks, Split, Workflow, CodeXml, PanelsTopLeft, SunMoon, House, Monitor, Download, Clock, FolderUp, FileSpreadsheet, FileImage, FileCode,
          // The Pipeline workspace (kitchen-pipeline) and the table (kitchen-ui's table)
          LogIn, LogOut, Copy, Trash, Eye, EyeOff, ZoomIn, ZoomOut, Maximize, Grip, MousePointer2, Hand, Play, Package, PanelRight, Unlink, RotateCcw, Undo2, Redo2, TriangleAlert, ChevronUp, FilePlus, FileText, Save, SquareTerminal, ExternalLink, GitCompare, Folder, PanelLeft, Check,
-         Layers, BookOpen, Cpu, PanelTop, PanelBottom, ChevronRight, ChevronDown]
+         Layers, BookOpen, Cpu, PanelTop, PanelBottom, ChevronRight, ChevronDown,
+         // The apps' own (views, workspaces, transport, meters): every icon comes from kitchen
+         AudioWaveform, SlidersHorizontal, Microscope, SkipBack, SkipForward, StepBack, StepForward, Repeat, Rows3, Flame, LayoutGrid, Activity, ChartScatter, GitCommitVertical, Merge, Tag, ChartGantt, Scissors, ChartColumn, ChartLine, ChartNoAxesColumn, ChartSpline, Grid2x2, MapPin, Settings2, AppWindow, Columns2, Rows2, ListOrdered, X, Server, MemoryStick, Gauge, GripVertical, GripHorizontal, Grid3x3, Blend, ChartArea, ChartBar, ChartNoAxesCombined, Keyboard, Power, Scan, SquareDashed, Palette, Gpu, Camera]
     );
 }
 
@@ -441,9 +443,9 @@ mod tests {
 
     #[test]
     fn a_missing_icon_is_reported() {
-        let used = BTreeSet::from(["Microscope".to_string(), "Plus".to_string()]);
-        assert_eq!(missing_icons(&AppAssets::new(), &used), ["Microscope"]);
-        gpui_kit::assets::icon_assets!(Extra, [Microscope]);
+        let used = BTreeSet::from(["Telescope".to_string(), "Plus".to_string()]);
+        assert_eq!(missing_icons(&AppAssets::new(), &used), ["Telescope"]);
+        gpui_kit::assets::icon_assets!(Extra, [Telescope]);
         assert!(missing_icons(&AppAssets::new().icons(Extra), &used).is_empty());
     }
 

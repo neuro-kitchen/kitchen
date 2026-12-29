@@ -570,6 +570,8 @@ impl Inspector {
                 let (text, col) = match s {
                     NodeState::Failed(why) => (format!("Failed: {why}"), color::danger()),
                     NodeState::Reused => ("Reused from an earlier identical run".to_string(), color::info()),
+                    NodeState::Live(figure) => (format!("Running: {figure}"), color::success()),
+                    NodeState::Refused(why) => (format!("Refused: {why}"), color::warning()),
                     other => (format!("Last run: {}", other.word()), color::text_muted()),
                 };
                 sec = sec.child(div().text_xs().text_color(col).child(text));

@@ -345,6 +345,10 @@ pub struct ShellSpec {
     pub meters: bool,
     /// The app's own readings in the status bar, before the jobs (the frame's numbers, a device).
     pub status_items: Option<StatusItems>,
+    /// What the app shows in the middle of the title bar (a live run's state and clock). Centred
+    /// on the window when the bar shows labels ([`TitleFit::labels`]); narrower, it follows the
+    /// view switcher so it never covers it.
+    pub title_centre: Option<StatusItems>,
 }
 
 /// A page of the Programs window, registered by the app: what it lists (sorter programs,
@@ -440,6 +444,7 @@ impl ShellSpec {
             people: false,
             meters: true,
             status_items: None,
+            title_centre: None,
         }
     }
 }

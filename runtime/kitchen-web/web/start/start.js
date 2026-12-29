@@ -1,6 +1,6 @@
 // The start page every neuro-kitchen web app shares (kitchen-web `web/start/`). It reads the app's
-// `app.json`, shows the app's mark and name, and starts the app's download at once; while it
-// downloads, it finds what this browser offers:
+// `app.json`, shows the app's mark and name over one progress bar, and starts the app's download at
+// once; while it downloads, it finds what this browser offers (said only when the app cannot run):
 //
 // - Drawing: WebGPU where it is presented fast, else WebGL2; never in software (the page would
 //   crawl): the page then says how to turn the GPU on.
@@ -8,8 +8,7 @@
 //   that cannot (GitHub Pages) gets them from `isolate-sw.js`, after one reload.
 // - Compute: on the server that served the page (it answers `app.json`'s `serve_probe`), else in
 //   an engine worker of the page.
-// - Skip: stops waiting on a check that hangs (a WebGPU adapter request can take seconds); what is
-//   known by then is used (WebGL2 for drawing).
+// - A check that hangs is not waited for (`within`): what is known by then is used.
 //
 // The app's module is fetched with its progress shown. A host that compresses (a kitchen server
 // sends the `.br` beside each file) is used as it is; a plain host (GitHub Pages, `python -m
@@ -21,7 +20,6 @@ const note = document.getElementById("note");
 const params = new URLSearchParams(location.search);
 const $ = (sel) => note.querySelector(sel);
 const escape = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-const mb = (bytes) => (bytes / 1e6).toFixed(1);
 
 const app = await fetch("./app.json", { cache: "no-cache" }).then((r) => {
   if (!r.ok) throw new Error(`app.json: ${r.status}`);
@@ -80,13 +78,7 @@ function brand() {
   document.body.classList.add("ready");
 }
 
-// ---- Rows ----------------------------------------------------------------------------------
-const step = (name, state, detail) => {
-  const li = note.querySelector(`[data-step="${name}"]`);
-  if (!li) return;
-  li.className = state;
-  if (detail !== undefined) li.querySelector(".detail").textContent = detail;
-};
+// ---- Messages ------------------------------------------------------------------------------
 const say = (html) => {
   note.innerHTML = `<div class="message">${html}</div>`;
 };
@@ -114,51 +106,51 @@ async function webgpu() {
   }
 }
 
-// Skip: resolves the checks still running with what is known
-let skip;
-const skipped = new Promise((resolve) => (skip = resolve));
-const orSkip = (promise, fallback) => Promise.race([promise, skipped.then(() => fallback)]);
+/** `promise`, or `fallback` when it takes longer than `ms`. */
+const within = (ms, promise, fallback) =>
+  Promise.race([promise, new Promise((resolve) => setTimeout(resolve, ms, fallback))]);
 
 // ---- The app's download --------------------------------------------------------------------
 /**
  * The app's module bytes as a Response (`application/wasm`, streamed), its progress shown.
- * `app.app.wasm` is the file; `bytes` its size, `br` / `gz` the compressed sizes the build wrote.
+ * `app.app.wasm` is the file; `bytes` its size, `gz` its compressed size when the build wrote one.
  */
 async function download() {
   const file = app.app.wasm;
   const raw = app.app.bytes ?? 0;
-  const bar = $(".bar"), fill = $(".bar-fill"), label = $(".bytes");
+  const bar = $(".bar"), fill = $(".bar-fill");
   let response = await fetch(file);
   if (!response.ok) throw new Error(`${file}: ${response.status}`);
   // What travels: the server's encoding (a kitchen server sends .br), else the .gz beside it
-  let encoded = response.headers.get("content-encoding");
+  const encoded = response.headers.get("content-encoding");
   let stream = response.body;
   if (!encoded && app.app.gz && "DecompressionStream" in window) {
     const gz = await fetch(`${file}.gz`);
     if (gz.ok) {
       response.body.cancel().catch(() => {});
       stream = gz.body.pipeThrough(new DecompressionStream("gzip"));
-      encoded = "gzip";
     }
   }
-  const wire = encoded === "br" ? app.app.br : encoded === "gzip" ? app.app.gz : raw;
-  const total = wire || raw;
-  step("app", "running", total ? `${mb(total)} MB` : "");
   if (!raw) bar.classList.add("waiting");
-  // Progress in the module's bytes, shown as what travels (a compressed share of it)
+  // Progress in the module's own bytes, compressed on the way or not
   let seen = 0;
   const counted = stream.pipeThrough(
-    new TransformStream({
-      transform(chunk, out) {
-        seen += chunk.byteLength;
-        if (raw) {
-          const share = Math.min(seen / raw, 1);
-          fill.style.width = `${(share * 100).toFixed(1)}%`;
-          label.textContent = `${mb(share * total)} / ${mb(total)} MB`;
-        }
-        out.enqueue(chunk);
+    new TransformStream(
+      {
+        transform(chunk, out) {
+          seen += chunk.byteLength;
+          if (raw) {
+            const percent = Math.min((seen / raw) * 100, 100);
+            fill.style.width = `${percent.toFixed(1)}%`;
+            bar.setAttribute("aria-valuenow", String(Math.round(percent)));
+          }
+          out.enqueue(chunk);
+        },
       },
-    }),
+      undefined,
+      // Read as it arrives, not when the app asks for it: the bar moves from the first bytes
+      new CountQueuingStrategy({ highWaterMark: Infinity }),
+    ),
   );
   return new Response(counted, { headers: { "content-type": "application/wasm" } });
 }
@@ -182,37 +174,23 @@ if (!window.crossOriginIsolated && app.threads !== false && "serviceWorker" in n
 // app that still lists one is not harmed
 for (const src of ["./kitchen-transport.js", "./files.js", ...(app.scripts ?? [])]) await import(new URL(src, location.href).href);
 
-const skipButton = $(".skip");
-skipButton.hidden = false;
-skipButton.addEventListener("click", () => {
-  skip();
-  skipButton.hidden = true;
-});
-
 const moduleBytes = download();
 moduleBytes.catch(() => {});
 
-step("drawing", "running", "");
 const gl = webgl();
 const forced = params.get("gpu");
-const gpu = forced === "webgl" ? null : await orSkip(webgpu(), null);
+// A WebGPU adapter can take seconds: not waited for long when WebGL2 can draw
+const gpu = forced === "webgl" ? null : gl ? await within(3000, webgpu(), null) : await webgpu();
 // Chrome on Linux presents a WebGPU canvas slowly (its WebGPU and compositor do not share
 // textures there: chrome://gpu says "WebGPU interop: Disabled"; measured 2026-11-15), so it
 // draws with WebGL2 even when it has WebGPU
 const linuxChrome = /Linux/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent) && /Chrome\//.test(navigator.userAgent);
 let drawing = forced ?? (gpu && !linuxChrome ? "webgpu" : gl ? "webgl" : gpu ? "webgpu" : null);
-step("drawing", drawing ? "done" : "failed", drawing === "webgpu" ? "WebGPU" : drawing === "webgl" ? "WebGL2" : "software only");
 
 const threads = window.crossOriginIsolated === true;
-step(
-  "threads",
-  threads ? "done" : app.threads === false ? "done" : "failed",
-  threads ? String(navigator.hardwareConcurrency ?? "") : "1 (page not isolated)",
-);
-
-step("compute", "running", "");
 const served = app.serve_probe
-  ? await orSkip(
+  ? await within(
+      10000,
       fetch(app.serve_probe, { cache: "no-store" })
         .then((r) => (r.ok ? r.json() : {}))
         .then((j) => (j.server != null ? String(j.server) : null))
@@ -220,9 +198,6 @@ const served = app.serve_probe
       null,
     )
   : null;
-step("compute", "done", served ? `server ${served}` : (app.engine_label ?? "engine in this tab"));
-skipButton.hidden = true;
-
 const server = served != null;
 const name = escape(app.title ?? app.name);
 if (!threads && app.threads !== false) {
@@ -244,7 +219,6 @@ if (!threads && app.threads !== false) {
   try {
     const module = await import(new URL(app.app.module, location.href).href);
     await module.default({ module_or_path: await moduleBytes });
-    step("app", "done");
     note.remove();
   } catch (e) {
     // A Rust panic arrives here as "unreachable": the app's panic hook left what it was

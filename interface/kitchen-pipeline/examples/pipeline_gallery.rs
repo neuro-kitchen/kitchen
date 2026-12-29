@@ -23,8 +23,8 @@ use kitchen_contract::{
     Catalog, Edge, Endpoint, Margin, Node, OpSource, OpSpec, ParamSpec, ParamValue, Pipeline, PortSpec, Type,
 };
 use kitchen_pipeline::{
-    CardStyle, NodeState, OpHelp, OpLink, PipelineDoc, PipelineHost, PipelineWorkspace, Preset, RecipeEntry,
-    RecipeOrigin, SourceOption,
+    CardStyle, HostAction, NodeState, OpHelp, OpLink, PipelineDoc, PipelineHost, PipelineWorkspace, Preset,
+    RecipeEntry, RecipeOrigin, SourceOption,
 };
 use kitchen_shell::{Registry, Shell, ShellSpec, WorkspaceSpec};
 use kitchen_ui::theme::color;
@@ -132,6 +132,9 @@ pub struct DspkLike {
     pub runs: RefCell<usize>,
 }
 
+/// "Send to devices" clicks (the fixture's tool bar action).
+pub static SENT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
 impl PipelineHost for DspkLike {
     fn catalog(&self, _cx: &App) -> Arc<Catalog> {
         Arc::new(catalog())
@@ -179,6 +182,30 @@ impl PipelineHost for DspkLike {
 
     fn makes_recipes(&self) -> bool {
         true
+    }
+
+    fn actions(&self, _cx: &App) -> Vec<HostAction> {
+        vec![HostAction {
+            id: "send".into(),
+            label: "Send to devices".into(),
+            icon: IconName::Send,
+            tip: "Send the chain to the devices (a revision while recording)".into(),
+            enabled: true,
+        }]
+    }
+
+    fn act(&self, id: &str, _pipeline: &Pipeline, _window: &mut Window, _cx: &mut App) {
+        if id == "send" {
+            SENT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
+
+    fn note(&self, _cx: &App) -> Option<(SharedString, bool)> {
+        Some(("1 change not sent".into(), true))
+    }
+
+    fn log(&self, _cx: &App) -> Vec<SharedString> {
+        vec!["ephys-01: chain warm".into(), "ephys-01: recording run_1".into()]
     }
 
     fn presets(&self, op: &str, _cx: &App) -> Vec<Preset> {

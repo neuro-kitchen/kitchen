@@ -1,5 +1,5 @@
-//! The gallery: every widget and token of kitchen-ui, in the current look, on five pages
-//! (widgets; code, diffs and text; the agent chat; the timeline; the table). The header switches
+//! The gallery: every widget and token of kitchen-ui, in the current look, on six pages
+//! (widgets; code, diffs and text; the agent chat; the timeline; the table; live). The header switches
 //! the page, dark and light, the palette and the text size. Also drawn by the headless test
 //! (`tests/gallery.rs`).
 
@@ -31,6 +31,8 @@ use kitchen_ui::widgets::{
 use kitchen_ui::{Commit, Palette, ParamEditor};
 use serde_json::json;
 
+#[path = "live_page.rs"]
+mod live_page;
 #[path = "samples.rs"]
 mod samples;
 pub use samples::*;
@@ -48,10 +50,12 @@ pub enum Page {
     Timeline,
     /// The table: a sorting's units and the units similar to the one selected.
     Table,
+    /// A live session's widgets and its track timeline.
+    Live,
 }
 
 impl Page {
-    pub const ALL: [Page; 5] = [Page::Widgets, Page::Code, Page::Chat, Page::Timeline, Page::Table];
+    pub const ALL: [Page; 6] = [Page::Widgets, Page::Code, Page::Chat, Page::Timeline, Page::Table, Page::Live];
 
     fn title(self) -> &'static str {
         match self {
@@ -60,6 +64,7 @@ impl Page {
             Page::Chat => "Chat",
             Page::Timeline => "Timeline",
             Page::Table => "Table",
+            Page::Live => "Live",
         }
     }
 
@@ -70,6 +75,7 @@ impl Page {
             Page::Chat => "page-chat",
             Page::Timeline => "page-timeline",
             Page::Table => "page-table",
+            Page::Live => "page-live",
         }
     }
 }
@@ -103,6 +109,8 @@ pub struct Gallery {
     pub timeline: Entity<kitchen_ui::timeline::Timeline>,
     /// The episodes the timeline said were clicked.
     pub timeline_picks: Vec<Option<usize>>,
+    /// A live session's track timeline.
+    pub tracks: Entity<kitchen_ui::tracks::TrackTimeline>,
     /// A sorting's units: row marks, a filter on the label, selection, a bar column, the summary
     /// folded.
     pub units: Entity<TableView>,
@@ -288,6 +296,7 @@ impl Gallery {
             chat,
             timeline,
             timeline_picks: Vec::new(),
+            tracks: live_page::new_tracks(cx),
             units,
             similar,
             similar_to: None,
@@ -339,7 +348,7 @@ impl Gallery {
             .gap_y(px(theme::SM))
             .gap_x(px(theme::LG))
             .bg(color::chrome())
-            .child(div().text_base().font_weight(FontWeight::SEMIBOLD).child("kitchen-ui gallery"))
+            // The window's title names the gallery: the header keeps its width for the pages
             .child(self.tabs(cx))
             .child(div().flex_1())
             .child(
@@ -709,6 +718,7 @@ impl Render for Gallery {
             Page::Chat => self.chat_page(cx),
             Page::Timeline => div().size_full().child(self.timeline.clone()).into_any_element(),
             Page::Table => self.table_page(),
+            Page::Live => live_page::page(&self.tracks, cx),
         };
         v_flex()
             .size_full()

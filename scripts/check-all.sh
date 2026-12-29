@@ -12,13 +12,13 @@ cd "$(dirname "$0")/.."
 export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-2}"
 
 declare -A CRATES=(
-  [A]="kitchen-contract kitchen-dataframe kitchen-time kitchen-scene kitchen-threads kitchen-scene-store kitchen-engine kitchen-scripts kitchen-store kitchen-services kitchen-client kitchen-wire kitchen-server kitchen-web kitchen-tools kitchen-network kitchen-downloads"
+  [A]="kitchen-contract kitchen-dataframe kitchen-time kitchen-scene kitchen-threads kitchen-scene-store kitchen-engine kitchen-scripts kitchen-store kitchen-services kitchen-client kitchen-wire kitchen-server kitchen-web kitchen-tools kitchen-network kitchen-downloads kitchen-stream"
   [B]="kitchen-ui kitchen-table kitchen-plot kitchen-views kitchen-shell kitchen-editor kitchen-pipeline kitchen-chat"
 )
 # Compute's stages (the CPU backend, the GPU) run in neuro-kitchen/kitchen-compute
 declare -A FEATURES=([A]="" [B]="")
 declare -A WHAT=(
-  [A]="no GUI: contract, dataframe, time, scene, threads, scene store, engine, scripts, store, services, client, wire, server, web, tools, network, downloads"
+  [A]="no GUI: contract, dataframe, time, scene, threads, scene store, engine, scripts, store, services, client, wire, server, web, tools, network, downloads, stream"
   [B]="GUI: theme, table, plots, views, frame, code, pipeline, agent (needs the GPUI system libraries on Linux)"
 )
 
@@ -42,6 +42,12 @@ for s in "${stages[@]}"; do
   # kitchen-dataframe's Polars engine (feature `polars`, native only) rides with stage A
   if [ "$s" = A ] && [ "${RESULT[$s]}" = pass ] && [ "${CHECK_ONLY:-0}" != 1 ]; then
     cargo test -p kitchen-dataframe --features polars || RESULT[$s]="FAILED (kitchen-dataframe polars)"
+  fi
+  # kitchen-stream's parts are features: QUIC alone (what a viewer takes), then everything (the
+  # MP4 tests skip, and say so, without the video fixture and ffmpeg; Vulkan finds no GPU on CI)
+  if [ "$s" = A ] && [ "${RESULT[$s]}" = pass ] && [ "${CHECK_ONLY:-0}" != 1 ]; then
+    cargo test -p kitchen-stream --features quic || RESULT[$s]="FAILED (kitchen-stream quic)"
+    cargo test -p kitchen-stream --features full || RESULT[$s]="FAILED (kitchen-stream full)"
   fi
   # The video crate's optional MP4 decoder rides with stage B
   if [ "$s" = B ] && [ "${RESULT[$s]}" = pass ] && [ "${CHECK_ONLY:-0}" != 1 ]; then

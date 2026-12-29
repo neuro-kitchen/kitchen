@@ -15,8 +15,8 @@ use gpui_kit::component::{Disableable as _, Icon, Selectable as _, Sizable as _,
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, AppContext as _, Bounds, Context, Entity, FontWeight, InteractiveElement as _, IntoElement,
-    ParentElement as _, Pixels, Render, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, canvas, div,
-    px,
+    ParentElement as _, Pixels, Render, SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window,
+    canvas, div, px,
 };
 use kitchen_contract::{Pipeline, Type};
 use kitchen_shell::{CommandSpec, MenuItem, MenuSpec, Registry};
@@ -477,6 +477,23 @@ impl PipelineWorkspace {
                     host.make_recipe(&p, window, cx);
                 })
         });
+        let actions: Vec<_> = {
+            let p = self.doc.read(cx).pipeline().clone();
+            host.actions(cx)
+                .into_iter()
+                .map(|a| {
+                    let (host, p, id) = (host.clone(), p.clone(), a.id.clone());
+                    Button::new(SharedString::from(format!("pipeline-tool-host-{}", a.id)))
+                        .ghost()
+                        .small()
+                        .icon(Icon::new(a.icon))
+                        .when(!vertical, |b| b.label(a.label.clone()))
+                        .tooltip(a.tip.clone())
+                        .disabled(!a.enabled)
+                        .on_click(move |_, window, cx| host.act(&id, &p, window, cx))
+                })
+                .collect()
+        };
         let dock = self.dock;
         let pill = div()
             .id("pipeline-toolbar-pill")
@@ -520,6 +537,7 @@ impl PipelineWorkspace {
             .child(tool("pipeline-tool-fit", IconName::Maximize, "Fit the graph (F)", false, |c, cx| c.fit(cx)))
             .child(run)
             .children(recipe)
+            .children(actions)
             .test_support();
         let bar = div().id("pipeline-toolbar").absolute().flex().when(moving, |d| d.opacity(0.));
         let bar = match dock {
@@ -555,6 +573,7 @@ impl PipelineWorkspace {
         let name = d.host().name();
         let steps = d.pipeline().nodes.len();
         let problems = d.problems().len();
+        let note = d.host().note(cx);
         let state = if steps == 0 {
             "empty".to_string()
         } else if problems == 0 {
@@ -588,6 +607,13 @@ impl PipelineWorkspace {
                     .text_color(if problems == 0 { color::text_muted() } else { color::warning() })
                     .child(state),
             )
+            .children(note.map(|(text, attention)| {
+                div()
+                    .flex_none()
+                    .text_xs()
+                    .text_color(if attention { color::warning() } else { color::text_muted() })
+                    .child(text)
+            }))
             .child(
                 Button::new("pipeline-validate")
                     .ghost()
@@ -616,11 +642,12 @@ impl PipelineWorkspace {
             .nodes
             .keys()
             .filter_map(|id| match d.state(id) {
-                Some(NodeState::Failed(why)) => Some((id.clone(), why.clone())),
+                Some(NodeState::Failed(why) | NodeState::Refused(why)) => Some((id.clone(), why.clone())),
                 _ => None,
             })
             .collect();
         let validated = self.validated.clone();
+        let log = d.host().log(cx);
         // Nothing written yet: one click writes the result at the end of the graph
         let write_last = d
             .pipeline()
@@ -670,6 +697,10 @@ impl PipelineWorkspace {
                 failed
                     .into_iter()
                     .map(|(id, why)| div().text_xs().text_color(color::danger()).child(format!("{id}: {why}"))),
+            )
+            .children(
+                log.into_iter()
+                    .map(|l| div().text_xs().font_family(theme::fonts::MONO).text_color(color::text_muted()).child(l)),
             )
             .children(write_last.map(|b| h_flex().pt(px(4.)).child(b)))
     }

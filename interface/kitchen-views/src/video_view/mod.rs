@@ -23,18 +23,23 @@
 //! they are: segmentation outlines on a time-lapse (lucem), ROIs of calcium imaging or spike-time
 //! markers (dspk). Each is told where the frame is drawn and which frame it is ([`OverlayFrame`]).
 
+mod display;
 mod images;
+#[cfg(feature = "h264")]
+pub mod live;
 
+use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use gpui_kit::component::{h_flex, v_flex};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, Bounds, Context, Entity, InteractiveElement as _, IntoElement, ObjectFit, ParentElement as _, Pixels, Point,
-    Render, RenderImage, SharedString, Styled as _, StyledImage as _, Subscription, Window, canvas, div, img, point,
-    px,
+    App, Bounds, Context, Entity, EventEmitter, InteractiveElement as _, IntoElement, ObjectFit, ParentElement as _,
+    Pixels, Point, Render, RenderImage, SharedString, Styled as _, StyledImage as _, Subscription, Window, canvas, div,
+    img, point, px,
 };
 use kitchen_ui::theme::{self, color};
 
@@ -42,8 +47,11 @@ use crate::clock::{Clock, ClockEvent, Faster, JumpBack, JumpForward, Slower, Ste
 use crate::sync::Alignment;
 use crate::video::thumbs::Thumbs;
 use crate::video::{VideoInfo, VideoSource};
+pub use display::{Levels, Orientation, VideoDisplay, VideoFit, display_settings};
 pub use images::Quality;
-use images::{Decoder, Images, bgra_image};
+use images::{Decoder, Images, Look, bgra_image};
+#[cfg(feature = "h264")]
+pub use live::LiveVideoView;
 
 /// Where the shown frame is drawn and which it is, for an overlay to place what it paints:
 /// a point `(x, y)` in the video's pixels is at `origin + (x, y) · scale` in the window.
@@ -56,11 +64,14 @@ pub struct OverlayFrame {
     pub height: u32,
     pub origin: Point<Pixels>,
     pub scale: f32,
+    /// How the picture is turned and flipped ([`VideoDisplay::orientation`]).
+    pub orientation: Orientation,
 }
 
 impl OverlayFrame {
-    /// A point in the video's pixels, in the window.
+    /// A point in the video's pixels, in the window (through the picture's turn and flips).
     pub fn at(&self, x: f32, y: f32) -> Point<Pixels> {
+        let (x, y) = self.orientation.map(x, y, self.width, self.height);
         point(self.origin.x + px(x * self.scale), self.origin.y + px(y * self.scale))
     }
 }
@@ -81,10 +92,19 @@ pub fn fit(bounds: Bounds<Pixels>, width: u32, height: u32) -> (Point<Pixels>, f
 const CACHE_BYTES: usize = 512 << 20;
 /// The proxy's frames kept (bytes).
 const PROXY_BYTES: usize = 256 << 20;
-/// The original's frames decoded ahead of the shown one while the clock plays.
+/// The original's frames decoded ahead of the shown one while the clock plays (at least; more
+/// for a fast video or a fast rate: [`PREFETCH_SEC`] of playback).
 pub const PREFETCH: usize = 12;
+/// How much playback the frames decoded ahead cover, in seconds.
+pub const PREFETCH_SEC: f64 = 0.25;
 /// The proxy's frames decoded on each side of the shown one.
 pub const AROUND: usize = 24;
+/// The display's refresh rate assumed until an app tells the view ([`VideoView::set_display_rate`]).
+pub const DISPLAY_HZ: f64 = 60.0;
+/// Frames made ready to draw while playing, per screen refresh at most (a little above one, so
+/// a frame is ready for every refresh even as the two clocks drift).
+pub const FRAMES_PER_REFRESH: f64 = 1.25;
+
 /// How long the cursor rests before the original's frame is decoded (while it moves, the
 /// proxy's and the thumbnails answer).
 pub const SETTLE_MS: u64 = 40;
@@ -130,8 +150,24 @@ pub struct VideoView {
     cancel: Arc<AtomicBool>,
     overlays: Vec<Overlay>,
     error: Option<String>,
+    /// How the picture is shown; the decoders read it as they make frames ready.
+    display: VideoDisplay,
+    look: Look,
+    /// The screen's refresh rate (frames shown a second at most).
+    display_hz: f64,
+    /// Where the picture area was last laid out (for placing the picture and overlays).
+    area: Rc<Cell<Bounds<Pixels>>>,
     _clock: Subscription,
 }
+
+/// What a video view tells its app.
+#[derive(Clone, Debug, PartialEq)]
+pub enum VideoViewEvent {
+    /// The display changed (an app keeps it with its session).
+    DisplayChanged(VideoDisplay),
+}
+
+impl EventEmitter<VideoViewEvent> for VideoView {}
 
 impl Drop for VideoView {
     fn drop(&mut self) {
@@ -152,8 +188,16 @@ impl VideoView {
     ) -> Self {
         let info = source.info().clone();
         let sub = cx.subscribe(&clock, |this, _, e: &ClockEvent, cx| {
-            if let ClockEvent::Moved(t) = e {
-                this.show_time(*t, cx);
+            match e {
+                ClockEvent::Moved(t) => this.show_time(*t, cx),
+                // Paused: the exact frame at the cursor (playing showed the newest one decoded)
+                ClockEvent::Playing(false) => {
+                    if let Some(index) = this.target.filter(|i| this.shown_frame() != Some(*i)) {
+                        this.target = None;
+                        this.show(index, cx);
+                    }
+                }
+                _ => {}
             }
         });
         // The clock steps by this video's frames, and runs over it
@@ -172,8 +216,9 @@ impl VideoView {
         let thumbs = (info.path.is_file() && crate::video::ffmpeg::available())
             .then(|| Thumbs::start(&info.path, info.width, info.height, info.frames(), cancel.clone()).ok())
             .flatten();
+        let look: Look = Arc::new(Mutex::new(VideoDisplay::default()));
         let mut view = Self {
-            source: Arc::new(Decoder::new(source, "original")),
+            source: Arc::new(Decoder::new(source, "original", look.clone())),
             proxy: None,
             thumbs,
             info,
@@ -189,6 +234,10 @@ impl VideoView {
             cancel,
             overlays: Vec::new(),
             error: None,
+            display: VideoDisplay::default(),
+            look,
+            display_hz: DISPLAY_HZ,
+            area: Rc::new(Cell::new(Bounds::default())),
             _clock: sub,
         };
         let t = clock.read(cx).position();
@@ -235,7 +284,7 @@ impl VideoView {
     }
 
     fn set_proxy(&mut self, proxy: Box<dyn VideoSource>, cx: &mut Context<Self>) {
-        self.proxy = Some(Arc::new(Decoder::new(proxy, "proxy")));
+        self.proxy = Some(Arc::new(Decoder::new(proxy, "proxy", self.look.clone())));
         self.proxy_note = None;
         if let Some(index) = self.target {
             self.decode_around(index);
@@ -245,6 +294,52 @@ impl VideoView {
 
     pub fn info(&self) -> &VideoInfo {
         &self.info
+    }
+
+    /// How the picture is shown.
+    pub fn display(&self) -> &VideoDisplay {
+        &self.display
+    }
+
+    /// Shows the picture as `display` says; frames kept are made again when its pixels change
+    /// (turn, flips, levels). Tells the app ([`VideoViewEvent::DisplayChanged`]).
+    pub fn set_display(&mut self, display: VideoDisplay, cx: &mut Context<Self>) {
+        if display == self.display {
+            return;
+        }
+        let remake = display.changes_pixels(&self.display);
+        self.display = display;
+        *self.look.lock().unwrap_or_else(|e| e.into_inner()) = display;
+        if remake {
+            self.exact.stop.store(true, Ordering::Relaxed);
+            self.fast.stop.store(true, Ordering::Relaxed);
+            self.images.lock().unwrap_or_else(|e| e.into_inner()).clear();
+            self.proxied.lock().unwrap_or_else(|e| e.into_inner()).clear();
+            // The frame at the cursor again, made as now shown (the old picture until then)
+            self.target = None;
+            if let Some(s) = &mut self.shown {
+                s.2 = Quality::Thumbnail;
+            }
+            let t = self.clock.read(cx).position();
+            self.show_time(t, cx);
+        }
+        cx.emit(VideoViewEvent::DisplayChanged(display));
+        cx.notify();
+    }
+
+    /// The screen's refresh rate (Hz): while playing, at most about [`FRAMES_PER_REFRESH`]
+    /// frames a refresh are made ready to draw, every other frame only read past.
+    pub fn set_display_rate(&mut self, hz: f64) {
+        if hz.is_finite() && hz > 1.0 {
+            self.display_hz = hz;
+        }
+    }
+
+    /// While playing, every `hop`-th frame is made ready to draw: the frames a second played
+    /// (the video's rate × the clock's speed) over those the screen shows.
+    fn hop(&self, cx: &App) -> usize {
+        let fps = self.info.times.rate().unwrap_or(30.0) * self.clock.read(cx).rate().abs().max(f64::MIN_POSITIVE);
+        hop_for(fps, self.display_hz)
     }
 
     /// Maps the video's clock onto the reference with `alignment` (a sync-pulse fit, or a shift
@@ -310,6 +405,26 @@ impl VideoView {
             self.decode_ahead(index, cx);
             return;
         }
+        // Playing: the frames decoded ahead are the way. A frame asked for alone comes back after
+        // the clock moved on (a 119 fps video moves 2 frames a screen refresh) and is thrown
+        // away; so the newest decoded frame just before stands in, and decoding ahead goes on
+        // from here
+        if self.clock.read(cx).is_playing() {
+            let n = self.prefetch(cx);
+            let behind = {
+                let mut images = self.images.lock().unwrap_or_else(|e| e.into_inner());
+                (index.saturating_sub(n)..index).rev().find_map(|i| images.get(i).map(|im| (i, im)))
+            };
+            match behind {
+                Some((i, image)) => {
+                    self.shown = Some((i, image, Quality::Exact));
+                    cx.notify();
+                }
+                None => self.show_thumbnail(index, cx),
+            }
+            self.decode_ahead(index, cx);
+            return;
+        }
         // Frames decoded ahead are not what is wanted now
         self.exact.stop.store(true, Ordering::Relaxed);
         let proxied = self.proxied.lock().unwrap_or_else(|e| e.into_inner()).get(index);
@@ -333,7 +448,8 @@ impl VideoView {
     fn show_thumbnail(&mut self, index: usize, cx: &mut Context<Self>) {
         let Some(thumbs) = &self.thumbs else { return };
         let Some((at, bgra)) = thumbs.at(index) else { return };
-        if let Some(image) = bgra_image(thumbs.width, thumbs.height, bgra) {
+        let (w, h, bgra) = self.display.apply(thumbs.width, thumbs.height, bgra);
+        if let Some(image) = bgra_image(w, h, bgra) {
             self.shown = Some((at, image, Quality::Thumbnail));
             cx.notify();
         }
@@ -438,16 +554,29 @@ impl VideoView {
         if !clock.is_playing() || clock.rate() == 0.0 || self.exact.ahead.load(Ordering::Relaxed) {
             return;
         }
+        let forward = clock.rate() > 0.0;
+        let n = self.prefetch(cx);
+        let hop = self.hop(cx);
         let todo: Vec<usize> = {
             let have = self.images.lock().unwrap_or_else(|e| e.into_inner());
-            let next: Vec<usize> = if clock.rate() > 0.0 {
-                (index + 1..(index + 1 + PREFETCH).min(self.info.frames())).collect()
+            // From the shown frame on (it too, when it is not decoded yet); only the frames the
+            // screen can show (every `hop`-th, on one grid so later calls agree)
+            let next: Vec<usize> = if forward {
+                (index..(index + 1 + n).min(self.info.frames())).collect()
             } else {
-                (index.saturating_sub(PREFETCH)..index).rev().collect()
+                (index.saturating_sub(n)..=index).rev().collect()
             };
-            next.into_iter().filter(|i| !have.contains(*i)).collect()
+            next.into_iter().filter(|i| i % hop == 0 && !have.contains(*i)).collect()
         };
         run_ahead(&self.exact, &self.source, self.images.clone(), todo);
+    }
+
+    /// Frames to decode ahead while playing: [`PREFETCH_SEC`] at this video's rate and the
+    /// clock's speed, [`PREFETCH`] frames shown at least.
+    fn prefetch(&self, cx: &App) -> usize {
+        let fps = self.info.times.rate().unwrap_or(30.0);
+        let speed = self.clock.read(cx).rate().abs().max(1.0);
+        ((PREFETCH_SEC * fps * speed).ceil() as usize).max(PREFETCH * self.hop(cx))
     }
 
     fn status(&self, cx: &App) -> String {
@@ -484,6 +613,15 @@ impl VideoView {
     }
 }
 
+/// Every how many frames one is shown, playing `fps` frames a second on a screen of `hz`: at
+/// most about [`FRAMES_PER_REFRESH`] a refresh.
+pub fn hop_for(fps: f64, hz: f64) -> usize {
+    if !(fps.is_finite() && hz.is_finite()) || fps <= 0.0 || hz <= 0.0 {
+        return 1;
+    }
+    ((fps / (hz * FRAMES_PER_REFRESH)).ceil() as usize).max(1)
+}
+
 /// Queues `todo` on `decoder`'s thread into `cache`, one run per lane at a time, skipped once
 /// the lane's `stop` is set.
 fn run_ahead(lane: &Lane, decoder: &Decoder, cache: Arc<Mutex<Images>>, todo: Vec<usize>) {
@@ -495,15 +633,39 @@ fn run_ahead(lane: &Lane, decoder: &Decoder, cache: Arc<Mutex<Images>>, todo: Ve
 }
 
 impl Render for VideoView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let (w, h) = (self.info.width, self.info.height);
+        let display = self.display;
+        let (pw, ph) = display.orientation.size(w, h);
+        let scale_factor = window.scale_factor();
+        // The picture's place in the area laid out last (the area is measured as it is painted;
+        // a new size draws again)
+        let area = self.area.get();
+        let (origin, scale) = display.place(area, pw, ph, scale_factor);
+        let measure = {
+            let cell = self.area.clone();
+            canvas(
+                move |bounds, _, _| bounds,
+                move |bounds, _, window, _| {
+                    if cell.get() != bounds {
+                        cell.set(bounds);
+                        window.refresh();
+                    }
+                },
+            )
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+        };
         let overlay = self.shown_frame().filter(|_| !self.overlays.is_empty()).map(|index| {
             let (overlays, time) = (self.overlays.clone(), self.info.times.time(index).unwrap_or(0.0));
+            let orientation = display.orientation;
             canvas(
                 |_, _, _| (),
                 move |bounds, _, window, _| {
-                    let (origin, scale) = fit(bounds, w, h);
-                    let frame = OverlayFrame { index, time, width: w, height: h, origin, scale };
+                    let (origin, scale) = display.place(bounds, pw, ph, window.scale_factor());
+                    let frame = OverlayFrame { index, time, width: w, height: h, origin, scale, orientation };
                     for paint in &overlays {
                         paint(window, frame);
                     }
@@ -514,20 +676,49 @@ impl Render for VideoView {
             .left_0()
             .size_full()
         });
+        let stamp = self.shown_frame().filter(|_| display.frame_overlay).map(|i| {
+            let t = self.info.times.time(i).unwrap_or(0.0);
+            div()
+                .absolute()
+                .top(px(6.))
+                .left(px(8.))
+                .px_1()
+                .rounded(px(3.))
+                .bg(gpui_kit::black().opacity(0.6))
+                .text_xs()
+                .font_family("monospace")
+                .text_color(gpui_kit::white())
+                .child(format!("frame {} · {t:.3} s", i + 1))
+        });
         let picture = match &self.shown {
             Some((_, image, _)) => div()
                 .relative()
                 .size_full()
-                .child(img(image.clone()).size_full().object_fit(ObjectFit::Contain))
+                .overflow_hidden()
+                .child(measure)
+                .when(area.size.width > px(0.), |d| {
+                    d.child(
+                        img(image.clone())
+                            .absolute()
+                            .left(origin.x - area.origin.x)
+                            .top(origin.y - area.origin.y)
+                            .w(px(pw as f32 * scale))
+                            .h(px(ph as f32 * scale))
+                            .object_fit(ObjectFit::Fill),
+                    )
+                })
                 .children(overlay)
+                .children(stamp)
                 .into_any_element(),
             None => div()
+                .relative()
                 .size_full()
                 .flex()
                 .items_center()
                 .justify_center()
                 .text_sm()
                 .text_color(color::text_muted())
+                .child(measure)
                 .child(SharedString::from(self.error.clone().unwrap_or_else(|| "Decoding…".into())))
                 .into_any_element(),
         };
@@ -546,21 +737,23 @@ impl Render for VideoView {
             .on_action(move |_: &Faster, _, cx| c2.update(cx, |c, cx| c.change_rate(true, cx)))
             .on_action(move |_: &Slower, _, cx| c3.update(cx, |c, cx| c.change_rate(false, cx)))
             .child(div().flex_1().min_h_0().child(picture))
-            .child(
-                h_flex()
-                    .flex_none()
-                    .px(px(theme::SM))
-                    .py(px(theme::XS))
-                    .gap(px(theme::SM))
-                    .bg(color::panel())
-                    .border_t_1()
-                    .border_color(color::border())
-                    .text_xs()
-                    .font_family("monospace")
-                    .text_color(color::text_muted())
-                    .child(div().flex_1().min_w_0().truncate().child(self.status(cx)))
-                    .child(div().flex_none().child(SharedString::from(self.info.format.clone()))),
-            )
+            .when(display.status_line, |d| {
+                d.child(
+                    h_flex()
+                        .flex_none()
+                        .px(px(theme::SM))
+                        .py(px(theme::XS))
+                        .gap(px(theme::SM))
+                        .bg(color::panel())
+                        .border_t_1()
+                        .border_color(color::border())
+                        .text_xs()
+                        .font_family("monospace")
+                        .text_color(color::text_muted())
+                        .child(div().flex_1().min_w_0().truncate().child(self.status(cx)))
+                        .child(div().flex_none().child(SharedString::from(self.info.format.clone()))),
+                )
+            })
             .children(
                 self.error
                     .clone()
@@ -581,7 +774,28 @@ mod tests {
         let bounds = Bounds { origin: point(px(0.), px(0.)), size: size(px(200.), px(100.)) };
         let (origin, scale) = fit(bounds, 100, 100);
         assert_eq!((f32::from(origin.x), f32::from(origin.y), scale), (50.0, 0.0, 1.0));
-        let frame = OverlayFrame { index: 0, time: 0.0, width: 100, height: 100, origin, scale };
+        let frame = OverlayFrame {
+            index: 0,
+            time: 0.0,
+            width: 100,
+            height: 100,
+            origin,
+            scale,
+            orientation: Orientation::default(),
+        };
         assert_eq!(f32::from(frame.at(10.0, 20.0).x), 60.0);
+        // Turned a quarter: the top left corner goes to the top right
+        let turned = OverlayFrame { orientation: Orientation { quarter_turns: 1, ..Orientation::default() }, ..frame };
+        assert_eq!(f32::from(turned.at(0.0, 0.0).x), 150.0);
+    }
+
+    #[test]
+    fn playing_shows_about_a_frame_a_refresh() {
+        // The 119 fps clip on a 60 Hz screen: every second frame; on 144 Hz, every one
+        assert_eq!(hop_for(119.0, 60.0), 2);
+        assert_eq!(hop_for(119.0, 144.0), 1);
+        assert_eq!(hop_for(30.0, 60.0), 1);
+        // 4× of 119 fps at 60 Hz
+        assert_eq!(hop_for(476.0, 60.0), 7);
     }
 }

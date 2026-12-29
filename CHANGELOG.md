@@ -6,6 +6,61 @@ All notable changes to kitchen are written here. The format follows
 
 ## [Unreleased]
 
+## [0.0.18] - 2026-12-28
+
+### Added
+
+- **kitchen-stream: clock drift.** `ClockSample.at_ns`; `ClockEstimate::fit()` → `ClockFit`
+  (offset, rate in ppm, residual) by least squares over the quieter half of ten minutes of
+  exchanges; `device_time` / `client_time`. A 20 ppm drift through 5 ms of queueing is found
+  within 0.5 ppm (test).
+- **kitchen-stream: `shm`** (feature, Unix): a broadcast ring of frames in shared memory for
+  programs on the same machine (seqlock slots; readers at their own pace, losses counted, never
+  a torn frame); `datagram::encode_into`, `datagram::whole_header`.
+- **kitchen-views: live H.264** (feature `h264`). `video::live::LiveVideo` decodes compressed
+  frames as they arrive, on a thread of its own, into a ring of recent frames within a byte
+  budget. Pushing never waits. After any loss (decoder behind, a gap on the way, a failed frame)
+  it drops until the next keyframe, so no smeared pictures, and says so (`LiveStats`).
+  `LiveVideoView` draws the newest frame, or holds one from the ring, with size, rate, drops and
+  decode latency in its status line.
+- **`kitchen-stream`** (runtime): live frames for every app, moved from dsp-kitchen's
+  `dspk-stream`. A `Frame` delivered reliably, with a per-frame deadline (a QUIC stream each,
+  cancelled when late), or as QUIC datagrams (sliced to the packet size, reassembled, incomplete
+  frames dropped after the deadline); QUIC settings for a lab network; socket options (busy
+  polling, buffers) that report what the kernel refused; the clock offset between two
+  machines; video as data with no drawing: an MP4's H.264 as access units for streaming, JPEG XS,
+  Vulkan Video support per GPU. Each part is a feature (`quic`, `socket`, `mp4`, `jpegxs`,
+  `vulkan`, `full`); with none it builds for the browser. Changed on the way, each with a test:
+  one receiver per connection (`quic::Incoming`: one-way streams are tagged, frames handed to
+  their stream's receiver; dspk-stream's subscriptions read every stream and datagram of the
+  connection and lost each other's frames); a 52-byte datagram header with the whole 64-bit
+  sequence (it was cut to 32); a frame needing more than 65 535 datagrams refused (`TooLarge`;
+  it was cut silently); reassembly bounded by a largest frame; no ECN `ECT(1)` mark (quinn sets
+  each packet's ECN itself, and RFC 9331 wants a scalable congestion control for it); socket
+  buffers read back (the kernel caps them without an error). Checked bit for bit: every field
+  at its extremes over datagrams and a real QUIC connection; MP4 access units against ffmpeg.
+- `kitchen-views::live_ring`: the last seconds of a live signal for drawing (min/max blocks).
+  Fixed on the way from dsp-kitchen's `UiRollingRing`: samples after a gap keep their place,
+  empty and all-NaN columns read as nothing (not 0), −∞ is an extreme, NaN is never counted in
+  the histogram, and the block still filling is counted.
+
+### Fixed
+
+- **kitchen-stream: reassembly copies each slice once**, straight to its place in the frame's
+  buffer (it kept a buffer per slice and joined them byte by byte); measured in
+  `what_reassembly_costs_before_and_now`.
+- `ProjectLayout::of_data`: data in a project's `results/` (a Write output being sorted) belongs
+  to that project, so its results go beside it, not in `results/results/`. A data folder named
+  `results` with its own project file stays its own project.
+
+### Changed
+
+- **The web apps' start page is one progress bar** under the app's mark and name: the rows of
+  checks, the megabytes and Skip are gone. A graphics check that hangs is given 3 s when WebGL2 can
+  draw. Messages show only when the app cannot run. `app.json`'s `engine_label` is no longer read.
+- **GPUI 0.3.0 from its own repository** (zed-industries/gpui), through gpui-kit 1.2.0, instead of
+  the gpui-pre snapshots; every other dependency at its latest stable version.
+
 ## [0.0.17] - 2026-12-10
 
 ### Added

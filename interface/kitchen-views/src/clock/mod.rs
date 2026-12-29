@@ -196,6 +196,21 @@ impl Clock {
         cx.notify();
     }
 
+    /// Playback driven from outside (an app with a playhead of its own, which moves this clock
+    /// with [`Self::seek`]): playing or not, at `rate`, with no ticker here. Views decode ahead
+    /// while it says playing.
+    pub fn follow_playback(&mut self, playing: bool, rate: f64, cx: &mut Context<Self>) {
+        if rate.is_finite() && rate > 0.0 {
+            self.rate = rate;
+        }
+        if self.playing != playing {
+            self.playing = playing;
+            self.ticker = None;
+            cx.emit(ClockEvent::Playing(playing));
+            cx.notify();
+        }
+    }
+
     pub fn toggle_play(&mut self, cx: &mut Context<Self>) {
         if self.playing { self.pause(cx) } else { self.play(cx) }
     }

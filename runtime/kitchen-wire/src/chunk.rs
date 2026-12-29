@@ -90,7 +90,7 @@ pub fn table(stream: &str, index: u64, ipc: &[u8], compression: Compression, las
 pub fn compress(data: &[u8], compression: Compression) -> Vec<u8> {
     match compression {
         Compression::None => data.to_vec(),
-        Compression::Lz4 => lz4_flex::compress_prepend_size(data),
+        Compression::Lz4 => lz4_flex::block::compress_prepend_size(data),
         Compression::Zstd => ruzstd::encoding::compress_to_vec(data, ruzstd::encoding::CompressionLevel::Fastest),
     }
 }
@@ -99,7 +99,9 @@ pub fn compress(data: &[u8], compression: Compression) -> Vec<u8> {
 pub fn bytes(chunk: &Chunk) -> Result<Vec<u8>, WireError> {
     let data = match Compression::parse(&chunk.compression)? {
         Compression::None => chunk.data.clone(),
-        Compression::Lz4 => lz4_flex::decompress_size_prepended(&chunk.data).map_err(|e| WireError(e.to_string()))?,
+        Compression::Lz4 => {
+            lz4_flex::block::decompress_size_prepended(&chunk.data).map_err(|e| WireError(e.to_string()))?
+        }
         Compression::Zstd => {
             let mut out = Vec::new();
             ruzstd::decoding::StreamingDecoder::new(chunk.data.as_slice())

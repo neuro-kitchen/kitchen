@@ -29,8 +29,8 @@ pub mod workspace;
 
 pub use canvas::{CanvasEvent, GraphCanvas, OpDrag};
 pub use doc::{
-    CardStyle, DocEvent, NodePreview, NodeState, OpHelp, OpLink, OutputKind, PipelineDoc, PipelineHost, Preset,
-    RecipeEntry, RecipeOrigin, SourceOption,
+    CardStyle, DocEvent, HostAction, NodePreview, NodeState, OpHelp, OpLink, OutputKind, PipelineDoc, PipelineHost,
+    Preset, RecipeEntry, RecipeOrigin, SourceOption,
 };
 pub use graph::{Graph, ItemId, Port};
 pub use inspector::Inspector;

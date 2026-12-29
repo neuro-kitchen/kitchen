@@ -23,7 +23,17 @@ use crate::command::{CommandSpec, MenuItem, MenuSpec, RunCommand};
 use crate::jobs;
 
 impl Shell {
-    fn title_bar(&self, rounded: bool, fit: TitleFit, keys: bool, cx: &mut Context<Self>) -> impl IntoElement {
+    fn title_bar(
+        &self,
+        rounded: bool,
+        fit: TitleFit,
+        keys: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        // The app's centre (a run's state): over the middle of the window when there is room, it
+        // has no listeners of its own around it, so the bar under it still takes clicks
+        let centre = self.title_centre.clone().map(|f| f(window, cx));
         // The general menus; narrow: one button holding them as submenus
         // View: the workspace's own items first, while it shows
         let own = &self.workspace().view_menu;
@@ -210,9 +220,13 @@ impl Shell {
                 .truncate()
                 .child(self.project.clone().unwrap_or_else(|| "No project".into()))
         });
+        let (centred, inline) = if fit.labels() { (centre, None) } else { (None, centre) };
+        let centred =
+            centred.map(|c| h_flex().absolute().top_0().left_0().size_full().items_center().justify_center().child(c));
         // GPUI clips to rectangles: the bars round their own corners inside a rounded frame
         TitleBar::new().when(rounded, |t| t.rounded_t(px(WINDOW_RADIUS - 1.0))).child(
             h_flex()
+                .relative()
                 .w_full()
                 .h(px(TITLE_BAR_H))
                 .gap(px(if fit.folded() { theme::XS } else { theme::SM }))
@@ -224,6 +238,7 @@ impl Shell {
                 .child(search)
                 .when(switcher.is_some(), |d| d.child(divider))
                 .children(switcher)
+                .children(inline)
                 .child(div().flex_1())
                 .children(project)
                 .children(person)
@@ -231,7 +246,8 @@ impl Shell {
                 .children(shared)
                 .children(toggles)
                 .children(theme_button)
-                .children(more),
+                .children(more)
+                .children(centred),
         )
     }
 
@@ -582,7 +598,7 @@ impl Render for Shell {
                     cx.stop_propagation();
                 }
             }))
-            .child(self.title_bar(rounded, fit, keys, cx))
+            .child(self.title_bar(rounded, fit, keys, window, cx))
             .child(self.menu_row(fit))
             .child(
                 div()

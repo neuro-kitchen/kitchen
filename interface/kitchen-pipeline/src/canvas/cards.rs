@@ -150,14 +150,20 @@ impl GraphCanvas {
             })
             .collect();
         let h = self.height(item, cx);
+        let refused = matches!(state, Some(NodeState::Refused(_)));
         let status = state.map(|s| {
             let bad = matches!(s, NodeState::Failed(_));
-            let warn = matches!(s, NodeState::Running(_) | NodeState::Queued);
+            let warn = matches!(s, NodeState::Running(_) | NodeState::Queued | NodeState::Refused(_));
+            let live = matches!(s, NodeState::Live(_));
             div()
                 .flex_none()
+                .min_w_0()
+                .truncate()
                 .text_size(px(10.0 * z))
                 .text_color(if bad {
                     color::danger()
+                } else if live {
+                    color::success()
                 } else if warn {
                     color::warning()
                 } else {
@@ -216,7 +222,14 @@ impl GraphCanvas {
             .rounded(px(10.0 * z))
             .when(selected, |d| d.border_2())
             .when(!selected, |d| d.border_1())
-            .border_color(if selected { color::accent_mark() } else { color::border() })
+            .border_color(if selected {
+                color::accent_mark()
+            } else if refused {
+                color::warning()
+            } else {
+                color::border()
+            })
+            .when(refused, |d| d.border_dashed())
             .bg(color::raised())
             .shadow_sm()
             .when(faded, |d| d.opacity(0.35))
