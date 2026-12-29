@@ -8,8 +8,11 @@ The runtime API from a browser page ([standard §6](../../standard/spec/06-runti
     (`web/kitchen-transport.js`, a stream per call, the server's certificate accepted by its hash),
     else Connect over `fetch` where UDP is blocked.
   - It pairs with a code (the page keeps `new_token()` for next time) or comes back with a token.
-  - On the page's main thread, calls are awaited with `call_async`. From a worker of a build with
-    threads, `Runtime::call` waits for the answer.
+  - On the page's main thread, calls are awaited with `call_async` (`call_cancellable_async`: taken
+    back). From a worker of a build with threads, `Runtime::call` waits for the answer.
+  - `subscribe_async` gives the runtime's events, over either transport; the engine worker has none.
+  - A page that closes ends its session when the browser allows it, and `close` does so for a page
+    that stays. A page does not connect again by itself.
 - `page::start_worker`: the page's own engine worker (`web/engine-worker.js?module=…`) for a page no
   server served. The app's module exports an `Engine` whose `answer(bytes)` is `worker::answer`
   over the app's runtime. The worker owns the GPU and takes the files the user picked

@@ -19,7 +19,7 @@ crate-type = ["cdylib", "rlib"]
 
 [features]
 # A self-check a test page runs against a server (`tests/browser/`)
-check = ["dep:kitchen-contract"]
+check = []
 
 [dependencies]
 kitchen-client.workspace = true
@@ -27,7 +27,7 @@ kitchen-wire.workspace = true
 prost = "0.14.6"
 
 [target.'cfg(target_family = "wasm")'.dependencies]
-kitchen-contract = { workspace = true, optional = true }
+kitchen-contract.workspace = true
 kitchen-network.workspace = true
 serde.workspace = true
 serde_json.workspace = true

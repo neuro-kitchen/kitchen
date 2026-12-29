@@ -16,23 +16,29 @@
 //!   control.
 //! - **Events:** a subscription's stream stays open and carries one answer per event, until the
 //!   caller stops it, the runtime ends it, or the session closes.
+//! - **The end:** a client that closes its session is done with the documents it opened, at once; one
+//!   whose connection is lost may come back for them ([`ServerOptions::grace`]).
 //!
 //! The same calls are served on TCP too ([`http`]: Connect, gRPC and gRPC-Web), for networks
 //! that block UDP and for clients that speak gRPC.
 //!
 //! [`Remote`] is the other side, for a program: the [`kitchen_client::Runtime`] trait over a
 //! session, so a desktop app, a test or a notebook calls a server as it calls its own runtime.
+//! [`Reconnecting`] is a [`Remote`] that comes back by itself when its connection is lost.
 
 pub mod admin;
 mod calls;
 mod frames;
 pub mod http;
+mod reconnect;
 mod remote;
 pub mod remotes;
 mod server;
+mod sessions;
 
 pub use http::{CALL_PATH, PAIR_FINISH_PATH, PAIR_START_PATH, WATCH_PATH, WELCOME_PATH};
 pub use kitchen_network::pair::{ServeInfo, WebHello, WebWelcome};
+pub use reconnect::{Link, ReconnectOptions, Reconnecting};
 pub use remote::{Remote, RemoteOptions};
 pub use server::{Http, Server, ServerOptions};
 

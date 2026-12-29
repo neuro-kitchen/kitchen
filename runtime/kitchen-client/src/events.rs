@@ -170,7 +170,8 @@ impl EventSender {
             // What was left out is told before anything later
             let places = if waiting.missed > 0 { 2 } else { 1 };
             if waiting.changes.len() + places > waiting.room {
-                waiting.missed += if let Change::Missed { events } = change { events } else { 1 };
+                // One of none is after a lost connection: that is not lost too
+                waiting.missed += if let Change::Missed { events } = change { events.max(1) } else { 1 };
             } else {
                 if waiting.missed > 0 {
                     let events = std::mem::take(&mut waiting.missed);

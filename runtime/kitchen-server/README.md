@@ -20,6 +20,13 @@ The runtime API served ([standard §6](../../standard/spec/06-runtime-api.md), d
   and a call whose stream is reset, or whose session closes, is cancelled.
 - `Remote`: the same calls from a program (a desktop app, a test, a notebook's bindings), as a
   `Runtime`: pair once with a code, then connect with the token.
+- `Reconnecting`: a `Remote` that comes back by itself, waiting a little longer after each failure,
+  until it is dropped or the server refuses it. It opens again what its callers had open and goes on
+  with their subscriptions (after a `Missed`). A call that changes something is never sent twice.
+  `link()` says where it is. A server that was started again has a new certificate, so a client that
+  knows it by its hash gives `Reconnecting::with` a way to look the new one up.
+- Sessions: a client that closes its session is done with the documents it opened; one whose
+  connection was lost has `ServerOptions::grace` (10 minutes) to come back to them.
 
 Try it: `cargo run -p kitchen-server --example serve` prints the URLs, a token and a pairing code;
 `examples/python/call_grpc.py` runs an op from Python's grpcio.

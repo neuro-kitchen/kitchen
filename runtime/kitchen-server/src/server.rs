@@ -3,11 +3,14 @@
 
 use std::net::SocketAddr;
 use std::sync::Arc;
+use std::time::Duration;
 
 use kitchen_client::Runtime;
 use kitchen_network::auth::{Authority, Peer};
 use kitchen_network::pair::{PairKey, PairReply, PairToken, ServeInfo, WebHello, WebWelcome};
+use wtransport::error::ConnectionError;
 
+use crate::sessions::Sessions;
 use crate::{HELLO_TIMEOUT, ServerError, ServerResult, frames};
 
 /// Where and as what a server serves.
@@ -26,6 +29,12 @@ pub struct ServerOptions {
     /// isolated so a build with threads runs; with or without it, `/kitchen-serve.json` says
     /// where WebTransport is and its certificate's hash.
     pub web_root: Option<std::path::PathBuf>,
+    /// How long the documents of a client whose connection was lost stay open, for it to come back
+    /// to them. One that leaves is done with them at once.
+    pub grace: Duration,
+    /// How long a session may be silent before it is lost (`None`: QUIC's usual 30 seconds). Both
+    /// sides go by it; a client that is there answers in time by itself.
+    pub idle_timeout: Option<Duration>,
 }
 
 /// The fallback on TCP ([`crate::http`]).
@@ -41,6 +50,12 @@ pub enum Http {
     Authority,
 }
 
+/// The usual [`ServerOptions::grace`].
+const GRACE: Duration = Duration::from_secs(600);
+
+/// How often a session shows that it is there.
+const KEEP_ALIVE: Duration = Duration::from_secs(5);
+
 impl ServerOptions {
     /// On this computer only, on any free port.
     pub fn loopback(server_name: impl Into<String>) -> Self {
@@ -50,6 +65,8 @@ impl ServerOptions {
             server_name: server_name.into(),
             http: Http::Plain,
             web_root: None,
+            grace: GRACE,
+            idle_timeout: None,
         }
     }
 }
@@ -57,6 +74,7 @@ impl ServerOptions {
 pub(crate) struct State {
     pub(crate) authority: Arc<Authority>,
     pub(crate) runtime: Arc<dyn Runtime>,
+    sessions: Arc<Sessions>,
     pub(crate) names: Vec<String>,
     server_name: String,
     path: String,
@@ -96,7 +114,7 @@ impl Server {
     /// Binds `options.bind` (UDP) with a new 14-day certificate, answering the callers
     /// `authority` lets in with `runtime`. Call from within a Tokio runtime.
     pub fn bind(options: ServerOptions, authority: Arc<Authority>, runtime: Arc<dyn Runtime>) -> ServerResult<Self> {
-        let ServerOptions { bind, names, server_name, http, web_root } = options;
+        let ServerOptions { bind, names, server_name, http, web_root, grace, idle_timeout } = options;
         let web_root = web_root.map(|r| r.canonicalize()).transpose()?;
         let mut sans = names.clone();
         for loopback in ["localhost", "127.0.0.1", "::1"] {
@@ -163,9 +181,14 @@ impl Server {
         let config = wtransport::ServerConfig::builder()
             .with_bind_address(bind)
             .with_custom_tls(crypto)
-            .keep_alive_interval(Some(std::time::Duration::from_secs(5)))
-            .build();
-        let endpoint = wtransport::Endpoint::server(config)?;
+            .keep_alive_interval(Some(idle_timeout.map_or(KEEP_ALIVE, |idle| KEEP_ALIVE.min(idle / 3))));
+        let config = match idle_timeout {
+            Some(idle) => config
+                .max_idle_timeout(idle_timeout)
+                .map_err(|_| ServerError::Protocol(format!("not a time a session can be silent: {idle:?}")))?,
+            None => config,
+        };
+        let endpoint = wtransport::Endpoint::server(config.build())?;
         let port = endpoint.local_addr()?.port();
         let info = ServeInfo { server: Some(server_name.clone()), webtransport_port: Some(port), certificate_sha256 };
         let path = kitchen_network::service().webtransport_path();
@@ -174,6 +197,7 @@ impl Server {
             endpoint,
             info: info.clone(),
             state: Arc::new(State {
+                sessions: Sessions::new(runtime.clone(), grace),
                 authority,
                 runtime,
                 names,
@@ -325,23 +349,40 @@ async fn session(incoming: wtransport::endpoint::IncomingSession, state: Arc<Sta
             return Err(e);
         }
         Err(_) => {
-            connection.close(wtransport::VarInt::from_u32(1), b"too slow");
+            // Another code than a refusal: whoever is only slow may try again
+            connection.close(wtransport::VarInt::from_u32(2), b"too slow");
             return Err(ServerError::Protocol("the caller did not say who it is".into()));
         }
     };
     frames::send_json(&mut send, &welcome(&state, &peer)).await?;
     let _ = send.finish().await;
     tracing::info!("runtime server: {} connected ({})", peer.name, peer.permission);
-    let peer = Arc::new(peer);
+    let (session, peer) = (state.sessions.begin(&peer.name), Arc::new(peer));
     // One stream per call, answered concurrently. A call ends with its stream, so with the session
-    loop {
-        let Ok((mut send, mut recv)) = connection.accept_bi().await else { break };
-        let (state, peer) = (state.clone(), peer.clone());
+    let ended = loop {
+        let (mut send, mut recv) = match connection.accept_bi().await {
+            Ok(stream) => stream,
+            Err(ended) => break ended,
+        };
+        let (state, peer, session) = (state.clone(), peer.clone(), session.clone());
         tokio::spawn(async move {
-            crate::calls::serve(&state, &peer, &mut send, &mut recv).await;
+            crate::calls::serve(&state, &peer, &session, &mut send, &mut recv).await;
         });
+    };
+    drop(connection);
+    tracing::info!("runtime server: {}'s session ended: {ended}", peer.name);
+    if said_goodbye(&ended) {
+        let _ = tokio::task::spawn_blocking(move || session.left()).await;
+    } else {
+        session.lost().await;
     }
     Ok(())
+}
+
+/// Whether a session ended because its client closed it, as [`crate::Remote`] and a page do (code
+/// 0). A connection that only broke (silence, a reset, a protocol error) says nothing of the kind.
+fn said_goodbye(ended: &ConnectionError) -> bool {
+    matches!(ended, ConnectionError::ApplicationClosed(close) if close.code() == wtransport::VarInt::from_u32(0))
 }
 
 /// What a caller let in is told: the server, and who it takes the caller for.

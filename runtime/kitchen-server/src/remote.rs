@@ -2,6 +2,7 @@
 
 use std::future::Future;
 use std::sync::Arc;
+use std::time::Duration;
 
 use kitchen_client::{
     Answer, Caller, Cancel, EVENTS_WAITING, EventSender, Events, Reply, Request, Runtime, RuntimeError, Watched,
@@ -32,18 +33,28 @@ pub struct Remote {
     /// Kept to say goodbye with, when the session is dropped.
     endpoint: Option<ClientEndpoint>,
     welcome: WebWelcome,
+    /// This client's own key ([`crate::sessions`]).
+    key: String,
 }
 
 type ClientEndpoint = wtransport::Endpoint<wtransport::endpoint::endpoint_side::Client>;
 
 /// How long a dropped session's threads stay to tell the server that it ended.
-const GOODBYE: std::time::Duration = std::time::Duration::from_secs(2);
+const GOODBYE: Duration = Duration::from_secs(2);
+
+/// How long after a stream ended without its answer a session may still turn out to be gone.
+const SETTLES: Duration = Duration::from_millis(500);
 
 impl Remote {
     /// Connects with a token from an earlier pairing.
     pub fn connect(options: &RemoteOptions, token: &str) -> ServerResult<Self> {
+        Self::connect_within(options, token, None)
+    }
+
+    /// [`Self::connect`], giving up when the server does not answer within `limit`.
+    pub(crate) fn connect_within(options: &RemoteOptions, token: &str, limit: Option<Duration>) -> ServerResult<Self> {
         let hello = WebHello::Token { token: token.into() };
-        Self::open(options, None, move |send, recv| Box::pin(async move { say_hello(send, recv, hello).await }))
+        Self::open(options, None, limit, move |send, recv| Box::pin(async move { say_hello(send, recv, hello).await }))
             .map(|(remote, ())| remote)
     }
 
@@ -51,7 +62,7 @@ impl Remote {
     /// session, and the token to connect with next time.
     pub fn pair(options: &RemoteOptions, code: &str, name: &str) -> ServerResult<(Self, PairedToken)> {
         let (pairing, hello) = ClientPairing::start(code, name).map_err(|e| ServerError::Refused(e.to_string()))?;
-        let (remote, paired) = Self::open(options, None, move |send, recv| {
+        let (remote, paired) = Self::open(options, None, None, move |send, recv| {
             Box::pin(async move {
                 say_hello(send, recv, WebHello::Pair { pair: hello }).await?;
                 let first: PairReply = frames::next_json(recv).await.map_err(refused)?;
@@ -76,7 +87,7 @@ impl Remote {
         name: &str,
     ) -> ServerResult<(Self, kitchen_network::pairing::Paired)> {
         let (pairing, hello) = ClientPairing::start(code, name).map_err(|e| ServerError::Refused(e.to_string()))?;
-        Self::open(options, None, move |send, recv| {
+        Self::open(options, None, None, move |send, recv| {
             Box::pin(async move {
                 say_hello(send, recv, WebHello::PairCertificate { pair: hello }).await?;
                 let first: PairReply = frames::next_json(recv).await.map_err(refused)?;
@@ -91,7 +102,16 @@ impl Remote {
     /// Connects as the computer `identity` names: a client certificate the server's authority
     /// issued (enrolled, or paired over QUIC), checked in the handshake (mutual TLS).
     pub fn connect_with_certificate(options: &RemoteOptions, identity: &ClientIdentity) -> ServerResult<Self> {
-        Self::open(options, Some(identity), move |send, recv| {
+        Self::connect_with_certificate_within(options, identity, None)
+    }
+
+    /// [`Self::connect_with_certificate`], giving up when the server does not answer within `limit`.
+    pub(crate) fn connect_with_certificate_within(
+        options: &RemoteOptions,
+        identity: &ClientIdentity,
+        limit: Option<Duration>,
+    ) -> ServerResult<Self> {
+        Self::open(options, Some(identity), limit, move |send, recv| {
             Box::pin(async move { say_hello(send, recv, WebHello::Certificate {}).await })
         })
         .map(|(remote, ())| remote)
@@ -103,7 +123,12 @@ impl Remote {
         &self.welcome
     }
 
-    fn open<H, T>(options: &RemoteOptions, identity: Option<&ClientIdentity>, hello: H) -> ServerResult<(Self, T)>
+    fn open<H, T>(
+        options: &RemoteOptions,
+        identity: Option<&ClientIdentity>,
+        limit: Option<Duration>,
+        hello: H,
+    ) -> ServerResult<(Self, T)>
     where
         T: Send + 'static,
         H: for<'a> FnOnce(
@@ -137,7 +162,7 @@ impl Remote {
             } else {
                 builder.with_bind_default()
             };
-            let keep_alive = Some(std::time::Duration::from_secs(5));
+            let keep_alive = Some(Duration::from_secs(5));
             let config = match tls {
                 Some(tls) => builder.with_custom_tls(tls).keep_alive_interval(keep_alive).build(),
                 None => builder
@@ -146,16 +171,33 @@ impl Remote {
                     .build(),
             };
             let endpoint = wtransport::Endpoint::client(config)?;
-            let connection = endpoint.connect(url).await.map_err(ServerError::protocol)?;
+            let connecting = endpoint.connect(url);
+            let connection = match limit {
+                Some(limit) => tokio::time::timeout(limit, connecting)
+                    .await
+                    .map_err(|_| ServerError::Protocol("the server does not answer".into()))?,
+                None => connecting.await,
+            }
+            .map_err(ServerError::protocol)?;
             let (mut send, mut recv) =
                 connection.open_bi().await.map_err(ServerError::protocol)?.await.map_err(ServerError::protocol)?;
-            let paired = hello(&mut send, &mut recv).await?;
-            let welcome: WebWelcome = frames::next_json(&mut recv).await.map_err(refused)?;
+            let let_in = async {
+                let paired = hello(&mut send, &mut recv).await?;
+                let welcome: WebWelcome = frames::next_json(&mut recv).await.map_err(refused)?;
+                Ok::<_, ServerError>((paired, welcome))
+            };
+            let said = let_in.await;
+            let refused = matches!(said, Err(ServerError::Refused(_)));
+            if refused && lost(&connection).await {
+                return Err(ServerError::Protocol("the connection was lost while saying hello".into()));
+            }
+            let (paired, welcome) = said?;
             Ok::<_, ServerError>((endpoint, connection, welcome, paired))
         })?;
         let (endpoint, connection, welcome, paired) = opened?;
         let connection = Arc::new(connection);
-        Ok((Self { rt: Some(rt), connection, endpoint: Some(endpoint), welcome }, paired))
+        let key = new_key()?;
+        Ok((Self { rt: Some(rt), connection, endpoint: Some(endpoint), welcome, key }, paired))
     }
 }
 
@@ -186,6 +228,24 @@ fn refused(e: ServerError) -> ServerError {
     }
 }
 
+/// Whether a session that did not begin ended by itself: the server refuses with code 1.
+async fn lost(connection: &wtransport::Connection) -> bool {
+    use wtransport::error::ConnectionError;
+    match tokio::time::timeout(SETTLES, connection.closed()).await {
+        Ok(ConnectionError::ApplicationClosed(close)) => close.code() != wtransport::VarInt::from_u32(1),
+        Ok(_) => true,
+        // Still there: the server answered, and lets nobody in
+        Err(_) => false,
+    }
+}
+
+/// A client's own key: nobody else guesses it.
+pub(crate) fn new_key() -> ServerResult<String> {
+    let mut key = [0u8; 16];
+    getrandom::fill(&mut key).map_err(|e| ServerError::Protocol(format!("no randomness: {e}")))?;
+    Ok(key.iter().map(|b| format!("{b:02x}")).collect())
+}
+
 async fn say_hello(
     send: &mut wtransport::SendStream,
     _recv: &mut wtransport::RecvStream,
@@ -211,28 +271,58 @@ fn io(e: ServerError) -> RuntimeError {
     RuntimeError::Io(e.to_string())
 }
 
-/// Sends `request` on a stream of its own; what it answers comes on the second.
+/// How a call ended.
+pub(crate) enum Outcome {
+    /// The runtime answered.
+    Answered(Reply<Answer>),
+    /// Its caller took it back.
+    Cancelled,
+    /// No answer came: the connection was lost, or the server let the call go. `sent`: the request
+    /// went out, so what it asks for may have been done.
+    Unanswered {
+        /// Whether the request went out, whole or in part.
+        sent: bool,
+        /// What went wrong.
+        why: String,
+    },
+}
+
+/// Why nothing was read: see [`Outcome::Unanswered`].
+struct Unanswered {
+    sent: bool,
+    why: String,
+}
+
+/// What a call its caller took back gives.
+pub(crate) fn cancelled() -> RuntimeError {
+    RuntimeError::Io("the call was cancelled".into())
+}
+
+/// Sends `request` on a stream of its own; what it answers comes on the second. `key`: this
+/// client's own, said with the calls the server reads it from.
 async fn ask(
     connection: &wtransport::Connection,
     caller: &Caller,
     request: &Request,
-) -> Reply<(wtransport::SendStream, wtransport::RecvStream)> {
-    let (mut send, recv) = connection
-        .open_bi()
-        .await
-        .map_err(|e| io(ServerError::protocol(e)))?
-        .await
-        .map_err(|e| io(ServerError::protocol(e)))?;
-    let message = kitchen_wire::encode_request(caller, request);
-    frames::write(&mut send, &message.encode_to_vec()).await.map_err(io)?;
+    key: &str,
+) -> Result<(wtransport::SendStream, wtransport::RecvStream), Unanswered> {
+    let unsent = |why: String| Unanswered { sent: false, why };
+    let opening = connection.open_bi().await.map_err(|e| unsent(e.to_string()))?;
+    let (mut send, recv) = opening.await.map_err(|e| unsent(e.to_string()))?;
+    let mut message = kitchen_wire::encode_request(caller, request);
+    if matches!(request, Request::DocOpen { .. } | Request::DocClose { .. }) {
+        message.session = key.into();
+    }
+    let sent = |e: ServerError| Unanswered { sent: true, why: e.to_string() };
+    frames::write(&mut send, &message.encode_to_vec()).await.map_err(sent)?;
     let _ = send.finish().await;
     Ok((send, recv))
 }
 
-/// The next answer on a stream.
-async fn read(recv: &mut wtransport::RecvStream) -> Reply<Answer> {
-    let bytes = frames::read(recv, kitchen_wire::MAX_FRAME).await.map_err(io)?;
-    kitchen_wire::parse_answer(&bytes).map_err(|e| RuntimeError::Io(format!("not an answer: {e}")))?
+/// The next answer on a stream, or why there is none.
+async fn read(recv: &mut wtransport::RecvStream) -> Result<Reply<Answer>, String> {
+    let bytes = frames::read(recv, kitchen_wire::MAX_FRAME).await.map_err(|e| e.to_string())?;
+    kitchen_wire::parse_answer(&bytes).map_err(|e| format!("not an answer: {e}"))
 }
 
 /// One call: its answer, or none once `cancel` says so, which stops the stream and so the server's
@@ -242,20 +332,27 @@ async fn call(
     caller: Caller,
     request: Request,
     cancel: Cancel,
-) -> Reply<Answer> {
-    let cancelled = || RuntimeError::Io("the call was cancelled".into());
+    key: String,
+) -> Outcome {
     if cancel.is_cancelled() {
-        return Err(cancelled());
+        return Outcome::Cancelled;
     }
-    let (_send, mut recv) = ask(&connection, &caller, &request).await?;
+    let (_send, mut recv) = match ask(&connection, &caller, &request, &key).await {
+        Ok(streams) => streams,
+        Err(Unanswered { sent, why }) => return Outcome::Unanswered { sent, why },
+    };
     let answer = tokio::select! {
         answer = read(&mut recv) => Some(answer),
         () = cancel.cancelled() => None,
     };
-    answer.unwrap_or_else(|| {
-        recv.stop(unwanted_code());
-        Err(cancelled())
-    })
+    match answer {
+        Some(Ok(answer)) => Outcome::Answered(answer),
+        Some(Err(why)) => Outcome::Unanswered { sent: true, why },
+        None => {
+            recv.stop(unwanted_code());
+            Outcome::Cancelled
+        }
+    }
 }
 
 /// Hands a subscription's events on as they come, until either side ends it.
@@ -270,13 +367,19 @@ async fn follow(first: Option<Answer>, mut recv: wtransport::RecvStream, events:
         }
         answer = tokio::select! {
             next = read(&mut recv) => match next {
-                Ok(next) => Some(next),
-                Err(_) => break,
+                Ok(Ok(next)) => Some(next),
+                _ => break,
             },
             () = events.unwatched() => break,
         };
     }
     recv.stop(unwanted_code());
+}
+
+/// Whether a session is gone, asked when a stream ended without its answer. A server that stops
+/// ends its streams a moment before the session.
+pub(crate) async fn is_gone(connection: &wtransport::Connection) -> bool {
+    tokio::time::timeout(SETTLES, connection.closed()).await.is_ok()
 }
 
 impl Remote {
@@ -286,8 +389,53 @@ impl Remote {
         T: Send + 'static,
         F: Future<Output = Reply<T>> + Send + 'static,
     {
-        let rt = self.rt.as_ref().expect("the session's threads live as long as the session");
-        block(rt, future).map_err(io)?
+        self.waited(future).map_err(io)?
+    }
+
+    fn waited<F>(&self, future: F) -> ServerResult<F::Output>
+    where
+        F: Future + Send + 'static,
+        F::Output: Send + 'static,
+    {
+        block(self.rt.as_ref().expect("the session's threads live as long as the session"), future)
+    }
+
+    /// Runs `future` on the session's threads, waiting for nothing.
+    pub(crate) fn spawn(&self, future: impl Future<Output = ()> + Send + 'static) {
+        self.rt.as_ref().expect("the session's threads live as long as the session").spawn(future);
+    }
+
+    pub(crate) fn connection(&self) -> &Arc<wtransport::Connection> {
+        &self.connection
+    }
+
+    /// With `key` as this client's own: the one it had in the session it lost.
+    pub(crate) fn with_key(mut self, key: &str) -> Self {
+        self.key = key.into();
+        self
+    }
+
+    /// Makes one call, once.
+    pub(crate) fn attempt(&self, caller: &Caller, request: Request, cancel: &Cancel) -> Outcome {
+        let call = call(self.connection.clone(), caller.clone(), request, cancel.clone(), self.key.clone());
+        self.waited(call).unwrap_or_else(|e| Outcome::Unanswered { sent: true, why: e.to_string() })
+    }
+
+    /// Whether the session is gone, asked after a call that got no answer.
+    pub(crate) fn is_gone(&self) -> bool {
+        let connection = self.connection.clone();
+        self.waited(async move { is_gone(&connection).await }).unwrap_or(true)
+    }
+
+    /// Waits until the session is gone; why it is.
+    pub(crate) fn ended(&self) -> String {
+        let connection = self.connection.clone();
+        self.waited(async move { connection.closed().await.to_string() }).unwrap_or_else(|e| e.to_string())
+    }
+
+    /// Ends the session: the server hears that this client left.
+    pub(crate) fn leave(&self) {
+        self.connection.close(wtransport::VarInt::from_u32(0), b"done");
     }
 }
 
@@ -300,7 +448,11 @@ impl Runtime for Remote {
         if matches!(request, Request::Subscribe { .. }) {
             return Err(RuntimeError::Unsupported("a subscription has many answers: Runtime::subscribe".into()));
         }
-        self.finished(call(self.connection.clone(), caller.clone(), request, cancel.clone()))
+        match self.attempt(caller, request, cancel) {
+            Outcome::Answered(answer) => answer,
+            Outcome::Cancelled => Err(cancelled()),
+            Outcome::Unanswered { why, .. } => Err(RuntimeError::Io(why)),
+        }
     }
 
     /// The events come on a stream of their own, read by the session's threads. A caller too slow
@@ -315,8 +467,9 @@ impl Runtime for Remote {
         let (connection, caller) = (self.connection.clone(), caller.clone());
         let at_once = named || !watch.all_docs;
         self.finished(async move {
-            let (_send, mut recv) = ask(&connection, &caller, &Request::Subscribe { watch }).await?;
-            let first = if at_once { Some(read(&mut recv).await?) } else { None };
+            let asked = ask(&connection, &caller, &Request::Subscribe { watch }, "").await;
+            let (_send, mut recv) = asked.map_err(|e| RuntimeError::Io(e.why))?;
+            let first = if at_once { Some(read(&mut recv).await.map_err(RuntimeError::Io)??) } else { None };
             let (sender, events) = Events::channel(EVENTS_WAITING);
             tokio::spawn(follow(first, recv, sender));
             Ok(events)
@@ -326,7 +479,7 @@ impl Runtime for Remote {
 
 impl Drop for Remote {
     fn drop(&mut self) {
-        self.connection.close(wtransport::VarInt::from_u32(0), b"done");
+        self.leave();
         let (Some(rt), Some(endpoint)) = (self.rt.take(), self.endpoint.take()) else { return };
         // The session's own threads send the close: stopped now, the server would hear of it only
         // when the session times out, and go on with its calls until then. Waited for on another

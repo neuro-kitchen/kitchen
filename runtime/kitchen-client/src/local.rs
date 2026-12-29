@@ -819,6 +819,7 @@ impl Local {
             }
             Request::DocUndo { doc, redo } => Ok(Answer::Doc { state: self.documents.undo(caller, &doc, redo)? }),
             Request::DocSave { doc } => Ok(Answer::Doc { state: self.documents.save(caller, &doc)? }),
+            Request::DocDiscard { doc } => Ok(Answer::Doc { state: self.documents.discard(caller, &doc)? }),
             Request::DocClose { doc } => self.documents.close(caller, &doc).map(|_| Answer::Done),
             Request::Subscribe { .. } => Err(RuntimeError::Unsupported(
                 "a subscription is answered more than once: Runtime::subscribe, not call".into(),

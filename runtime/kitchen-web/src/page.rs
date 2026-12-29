@@ -4,26 +4,39 @@
 //!
 //! - **WebTransport** goes through `web/kitchen-transport.js` (`globalThis.kitchenTransport`):
 //!   `open(url, hash)` gives a session with a control stream (who the page is, JSON) and
-//!   `request(bytes)`, a stream per call. That keeps this crate off web-sys's unstable
+//!   `ask(bytes)`, a stream per call. That keeps this crate off web-sys's unstable
 //!   WebTransport bindings, as lucem does.
 //! - **Connect** is the fallback where UDP does not get through: each call a `fetch` to
 //!   `POST /kitchen.runtime.v1.Runtime/Call` with the page's token; pairing is two requests.
 //! - **Threads.** The link belongs to the page's main thread, which never waits: calls made there
 //!   are awaited ([`PageLink::call_async`]). A worker of a build with threads (a tile being read
 //!   for the canvas) waits for its answer through [`Runtime::call`].
+//! - **Events** ([`PageLink::subscribe_async`]) come over WebTransport on the subscription's
+//!   stream, over Connect as a streamed answer. A call is taken back with a [`Cancel`].
+//! - **The end.** A page that closes says so when the browser lets it, and [`PageLink::close`] says
+//!   it for a page that stays: the documents it opened are closed. A page does not connect again
+//!   by itself: after a lost connection it calls [`connect`] and opens them again within the
+//!   server's grace time.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 
+use std::time::Duration;
+
 use futures_util::StreamExt as _;
-use kitchen_client::{Answer, Caller, Reply, Request, Runtime, RuntimeError};
+use futures_util::future::{Either, select};
+use kitchen_client::{
+    Answer, Caller, Cancel, EVENTS_WAITING, EventSender, Events, Reply, Request, Runtime, RuntimeError, Watched,
+};
+use kitchen_contract::CONTRACT_VERSION;
 use kitchen_network::pair::{ClientPairing, PairReply, Permission, ServeInfo, WebHello, WebWelcome};
 use prost::Message as _;
 use wasm_bindgen::closure::Closure;
 use wasm_bindgen::{JsCast as _, JsValue};
 
 const CLOSED: &str = "the connection to the runtime closed";
+const CANCELLED: &str = "the call was cancelled";
 
 /// How the page says who it is.
 #[derive(Clone, Debug)]
@@ -70,6 +83,26 @@ struct Slot {
     arrived: Condvar,
 }
 
+impl Slot {
+    /// Waits for the answer; `None` once `cancel` says so. The answer is decoded by the asking
+    /// worker, with the slot's lock let go (it can be tens of MB; as dsp-kitchen's web client,
+    /// f801c20f).
+    fn wait(&self, cancel: &Cancel) -> Option<Raw> {
+        let mut answer = self.answer.lock().unwrap_or_else(|e| e.into_inner());
+        loop {
+            if let Some(arrived) = answer.take() {
+                return Some(arrived);
+            }
+            if cancel.is_cancelled() {
+                return None;
+            }
+            // In turns, to see `cancel`
+            let turn = Duration::from_millis(50);
+            answer = self.arrived.wait_timeout(answer, turn).unwrap_or_else(|e| e.into_inner()).0;
+        }
+    }
+}
+
 enum Waiter {
     Task(futures_channel::oneshot::Sender<Raw>),
     Thread(Arc<Slot>),
@@ -101,12 +134,24 @@ struct OnMain<T>(T);
 // SAFETY: made on the page's main thread and consumed there; the channel only carries them.
 unsafe impl<T> Send for OnMain<T> {}
 
+/// A call for the main thread to send.
+struct Ask {
+    id: u32,
+    /// The encoded request.
+    bytes: Vec<u8>,
+    /// Takes the call back.
+    cancel: Cancel,
+    /// A subscription: who its events go to.
+    events: Option<EventSender>,
+}
+
 /// The page's link, once it is let in.
 pub struct PageLink {
-    /// Calls for the main thread to send: an id and the encoded request.
-    out: futures_channel::mpsc::UnboundedSender<(u32, Vec<u8>)>,
+    out: futures_channel::mpsc::UnboundedSender<Ask>,
     pending: Mutex<HashMap<u32, Waiter>>,
     next: AtomicU32,
+    /// Ends the subscriptions: the page is done with the runtime.
+    left: Cancel,
     welcome: WebWelcome,
     transport: Transport,
     /// The token the page got by pairing now, to keep for next time.
@@ -119,13 +164,14 @@ impl PageLink {
         welcome: WebWelcome,
         transport: Transport,
         new_token: Option<String>,
-    ) -> (Arc<Self>, futures_channel::mpsc::UnboundedReceiver<(u32, Vec<u8>)>) {
+    ) -> (Arc<Self>, futures_channel::mpsc::UnboundedReceiver<Ask>) {
         let (out, requests) = futures_channel::mpsc::unbounded();
         (
             Arc::new(Self {
                 out,
                 pending: Mutex::default(),
                 next: AtomicU32::new(1),
+                left: Cancel::default(),
                 welcome,
                 transport,
                 new_token,
@@ -150,15 +196,30 @@ impl PageLink {
         self.new_token.as_deref()
     }
 
-    fn send(&self, caller: &Caller, request: &Request, waiter: Waiter) -> Result<(), RuntimeError> {
-        if matches!(request, Request::Subscribe { .. }) {
+    /// Hands a call to the main thread; its number. `waiter`: who its (first) answer goes to.
+    fn send(
+        &self,
+        caller: &Caller,
+        request: &Request,
+        waiter: Option<Waiter>,
+        cancel: &Cancel,
+        events: Option<EventSender>,
+    ) -> Reply<u32> {
+        if matches!(request, Request::Subscribe { .. }) && events.is_none() {
             // Its stream stays open: waiting for its one answer would never end
-            return Err(RuntimeError::Unsupported("a page cannot subscribe yet: ask again instead".into()));
+            return Err(RuntimeError::Unsupported("a subscription has many answers: subscribe_async".into()));
         }
         let bytes = kitchen_wire::encode_request(caller, request).encode_to_vec();
         let id = self.next.fetch_add(1, Ordering::Relaxed);
-        lock(&self.pending).insert(id, waiter);
-        self.out.unbounded_send((id, bytes)).map_err(|_| RuntimeError::Io(CLOSED.into()))
+        if let Some(waiter) = waiter {
+            lock(&self.pending).insert(id, waiter);
+        }
+        let ask = Ask { id, bytes, cancel: cancel.clone(), events };
+        if self.out.unbounded_send(ask).is_err() {
+            lock(&self.pending).remove(&id);
+            return Err(RuntimeError::Io(CLOSED.into()));
+        }
+        Ok(id)
     }
 
     fn deliver(&self, id: u32, answer: Raw) {
@@ -178,9 +239,54 @@ impl PageLink {
 
     /// Makes a call without waiting (on the page's main thread, or any task).
     pub async fn call_async(&self, caller: &Caller, request: Request) -> Reply<Answer> {
+        self.call_cancellable_async(caller, request, &Cancel::default()).await
+    }
+
+    /// [`Self::call_async`], taken back when `cancel` says so: a server stops working on it. The
+    /// page's own engine worker does not, and its answer is then left unread.
+    pub async fn call_cancellable_async(&self, caller: &Caller, request: Request, cancel: &Cancel) -> Reply<Answer> {
         let (tx, rx) = futures_channel::oneshot::channel();
-        self.send(caller, &request, Waiter::Task(tx))?;
-        decode(rx.await.map_err(|_| RuntimeError::Io(CLOSED.into()))?)
+        let id = self.send(caller, &request, Some(Waiter::Task(tx)), cancel, None)?;
+        match select(rx, cancel.cancelled()).await {
+            Either::Left((answer, _)) => decode(answer.map_err(|_| RuntimeError::Io(CLOSED.into()))?),
+            Either::Right(_) => {
+                lock(&self.pending).remove(&id);
+                Err(RuntimeError::Io(CANCELLED.into()))
+            }
+        }
+    }
+
+    /// Hears of changes to what `watch` names, without waiting for them on the page's main thread:
+    /// read them with [`Events::next`]. The page's own engine worker tells of none.
+    pub async fn subscribe_async(&self, caller: &Caller, watch: Watched) -> Reply<Events> {
+        if self.transport == Transport::Worker {
+            return Err(no_events());
+        }
+        if only_all(&watch) {
+            // The first event may be long in coming: whether any come is asked first
+            let hello = Request::Hello { contract: CONTRACT_VERSION.into(), capabilities: Vec::new() };
+            return match self.call_async(caller, hello).await? {
+                Answer::Welcome { capabilities, .. } if tells(&capabilities) => self.begin(caller, watch, None),
+                _ => Err(no_events()),
+            };
+        }
+        let (tx, rx) = futures_channel::oneshot::channel();
+        let events = self.begin(caller, watch, Some(Waiter::Task(tx)))?;
+        decode(rx.await.map_err(|_| RuntimeError::Io(CLOSED.into()))?)?;
+        Ok(events)
+    }
+
+    /// The page is done with the runtime: what it opened is closed, its subscriptions and the calls
+    /// it still waits for end. A page that is closed itself needs no call: the browser says it.
+    pub fn close(&self) {
+        self.left.cancel();
+        self.closed();
+    }
+
+    fn begin(&self, caller: &Caller, watch: Watched, waiter: Option<Waiter>) -> Reply<Events> {
+        let (sender, events) = Events::channel(EVENTS_WAITING);
+        self.send(caller, &Request::Subscribe { watch }, waiter, &Cancel::default(), Some(sender))?;
+        Ok(events)
     }
 
     /// Hands the engine worker the files the user picked (`File`s, or `[{path, file}]`).
@@ -202,6 +308,30 @@ impl PageLink {
     }
 }
 
+fn no_events() -> RuntimeError {
+    RuntimeError::Unsupported("this runtime does not tell a page of changes: ask again instead".into())
+}
+
+/// Whether a runtime that can do `capabilities` tells of changes.
+fn tells(capabilities: &[String]) -> bool {
+    capabilities.iter().any(|c| c == "events")
+}
+
+/// Whether `watch` names nothing but every document: there may be none to begin with.
+fn only_all(watch: &Watched) -> bool {
+    watch.all_docs && watch.docs.is_empty() && watch.runs.is_empty()
+}
+
+/// Whether this thread may wait for an answer.
+fn may_wait() -> Reply<()> {
+    if cfg!(target_feature = "atomics") {
+        return Ok(());
+    }
+    Err(RuntimeError::Unsupported(
+        "a page waits for answers only in a worker of a build with threads: await call_async".into(),
+    ))
+}
+
 fn decode(raw: Raw) -> Reply<Answer> {
     let bytes = raw.map_err(RuntimeError::Io)?;
     kitchen_wire::parse_answer(&bytes).map_err(|e| RuntimeError::Io(format!("the answer could not be read: {e}")))?
@@ -211,23 +341,36 @@ impl Runtime for PageLink {
     /// Waits for the answer: from a worker of a build with threads only (the page's main thread
     /// may not wait, and a build without threads has no workers to wait in).
     fn call(&self, caller: &Caller, request: Request) -> Reply<Answer> {
-        if cfg!(not(target_feature = "atomics")) {
-            return Err(RuntimeError::Unsupported(
-                "a page waits for answers only in a worker of a build with threads: await call_async".into(),
-            ));
+        self.call_cancellable(caller, request, &Cancel::default())
+    }
+
+    fn call_cancellable(&self, caller: &Caller, request: Request, cancel: &Cancel) -> Reply<Answer> {
+        may_wait()?;
+        let slot = Arc::new(Slot::default());
+        let id = self.send(caller, &request, Some(Waiter::Thread(slot.clone())), cancel, None)?;
+        match slot.wait(cancel) {
+            Some(arrived) => decode(arrived),
+            None => {
+                lock(&self.pending).remove(&id);
+                Err(RuntimeError::Io(CANCELLED.into()))
+            }
+        }
+    }
+
+    /// As [`Self::call`], from a worker of a build with threads only: elsewhere
+    /// [`PageLink::subscribe_async`].
+    fn subscribe(&self, caller: &Caller, watch: Watched) -> Reply<Events> {
+        may_wait()?;
+        if self.transport == Transport::Worker || (only_all(&watch) && !tells(&self.capabilities(caller)?)) {
+            return Err(no_events());
+        }
+        if only_all(&watch) {
+            return self.begin(caller, watch, None);
         }
         let slot = Arc::new(Slot::default());
-        self.send(caller, &request, Waiter::Thread(slot.clone()))?;
-        let mut answer = slot.answer.lock().unwrap_or_else(|e| e.into_inner());
-        loop {
-            if let Some(arrived) = answer.take() {
-                // Decoded here, on the asking worker, with the slot's lock let go (an answer can be
-                // tens of MB; as dsp-kitchen's web client, f801c20f)
-                drop(answer);
-                return decode(arrived);
-            }
-            answer = slot.arrived.wait(answer).unwrap_or_else(|e| e.into_inner());
-        }
+        let events = self.begin(caller, watch, Some(Waiter::Thread(slot.clone())))?;
+        decode(slot.wait(&Cancel::default()).unwrap_or_else(|| Err(CANCELLED.into())))?;
+        Ok(events)
     }
 }
 
@@ -269,12 +412,30 @@ pub fn log(text: &str) {
     }
 }
 
+fn header_object(headers: &[(&str, &str)]) -> js_sys::Object {
+    let object = js_sys::Object::new();
+    for (k, v) in headers {
+        let _ = js_sys::Reflect::set(&object, &(*k).into(), &(*v).into());
+    }
+    object
+}
+
 /// `fetch(url, {method: "POST", headers, body})`: the status and the body's bytes.
 async fn post(url: &str, headers: &[(&str, &str)], body: &[u8]) -> Result<(u16, Vec<u8>), String> {
+    post_until(url, headers, body, &JsValue::UNDEFINED).await
+}
+
+/// [`post`], given up when `signal` (an `AbortSignal`) says so.
+async fn post_until(
+    url: &str,
+    headers: &[(&str, &str)],
+    body: &[u8],
+    signal: &JsValue,
+) -> Result<(u16, Vec<u8>), String> {
     let init = js_sys::Object::new();
-    let h = js_sys::Object::new();
-    for (k, v) in headers {
-        let _ = js_sys::Reflect::set(&h, &(*k).into(), &(*v).into());
+    let h = header_object(headers);
+    if !signal.is_undefined() {
+        let _ = js_sys::Reflect::set(&init, &"signal".into(), signal);
     }
     let _ = js_sys::Reflect::set(&init, &"method".into(), &"POST".into());
     let _ = js_sys::Reflect::set(&init, &"headers".into(), &h);
@@ -283,6 +444,62 @@ async fn post(url: &str, headers: &[(&str, &str)], body: &[u8]) -> Result<(u16, 
     let status = get(&response, "status").as_f64().unwrap_or(0.0) as u16;
     let buffer = call(&response, "arrayBuffer", &[]).await?;
     Ok((status, js_sys::Uint8Array::new(&buffer).to_vec()))
+}
+
+/// Calls `object.name()`, for its effect.
+fn tell(object: &JsValue, name: &str) {
+    if let Ok(f) = get(object, name).dyn_into::<js_sys::Function>() {
+        let _ = f.call0(object);
+    }
+}
+
+/// The next answer to an `ask` (or a `kitchenWatch`) of `kitchen-transport.js`.
+async fn next_answer(asked: &JsValue) -> Raw {
+    let answer = call(asked, "next", &[]).await?;
+    Ok(js_sys::Uint8Array::new(&answer).to_vec())
+}
+
+/// The one answer to `asked`, or none once `cancel` says so: the server then stops working on it.
+async fn one_answer(asked: Result<JsValue, String>, cancel: &Cancel) -> Raw {
+    let asked = asked?;
+    let answer = std::pin::pin!(next_answer(&asked));
+    match select(answer, cancel.cancelled()).await {
+        Either::Left((answer, _)) => answer,
+        Either::Right(_) => {
+            tell(&asked, "stop");
+            Err(CANCELLED.into())
+        }
+    }
+}
+
+/// Hands the events of `asked` to `events` until either side ends it, the first answer (an event,
+/// or a refusal) also to whoever waits for call `id`.
+async fn follow(asked: Result<JsValue, String>, link: Arc<PageLink>, id: u32, events: EventSender) {
+    let asked = match asked {
+        Ok(asked) => asked,
+        Err(e) => return link.deliver(id, Err(e)),
+    };
+    let mut first = true;
+    loop {
+        let next = {
+            let answer = std::pin::pin!(next_answer(&asked));
+            let unwatched = std::pin::pin!(events.unwatched());
+            let over = select(unwatched, link.left.cancelled());
+            match select(answer, over).await {
+                Either::Left((answer, _)) => Some(answer),
+                Either::Right(_) => None,
+            }
+        };
+        let Some(answer) = next else { break };
+        if std::mem::take(&mut first) {
+            link.deliver(id, answer.clone());
+        }
+        let Ok(Answer::Event { event }) = decode(answer) else { break };
+        if !events.send(event.change) {
+            break;
+        }
+    }
+    tell(&asked, "stop");
 }
 
 /// The page's origin (`https://host:port`) and host name.
@@ -359,15 +576,21 @@ async fn over_webtransport(session: JsValue, hello: Hello) -> Result<Arc<PageLin
     // Each call on a stream of its own, answered as soon as it is (any order)
     let sender = link.clone();
     wasm_bindgen_futures::spawn_local(async move {
-        while let Some((id, bytes)) = requests.next().await {
+        while let Some(Ask { id, bytes, cancel, events }) = requests.next().await {
             let (link, session) = (sender.clone(), session.clone());
             wasm_bindgen_futures::spawn_local(async move {
-                let answer = call(&session, "request", &[copy(&bytes).into()])
-                    .await
-                    .map(|reply| js_sys::Uint8Array::new(&reply).to_vec());
-                link.deliver(id, answer);
+                let asked = call(&session, "ask", &[copy(&bytes).into()]).await;
+                match events {
+                    Some(events) => follow(asked, link, id, events).await,
+                    None => {
+                        let answer = one_answer(asked, &cancel).await;
+                        link.deliver(id, answer);
+                    }
+                }
             });
         }
+        // The page closed the link: the server hears that it left
+        tell(&session, "close");
         sender.closed();
     });
     Ok(link)
@@ -377,6 +600,14 @@ async fn over_webtransport(session: JsValue, hello: Hello) -> Result<Arc<PageLin
 struct Started {
     pairing: String,
     reply: PairReply,
+}
+
+/// `new AbortController()`; undefined where there is none.
+fn abort_controller() -> JsValue {
+    let made = get(&js_sys::global(), "AbortController")
+        .dyn_into::<js_sys::Function>()
+        .and_then(|controller| js_sys::Reflect::construct(&controller, &js_sys::Array::new()));
+    made.unwrap_or(JsValue::UNDEFINED)
 }
 
 async fn over_connect(info: &ServeInfo, hello: Hello) -> Result<Arc<PageLink>, String> {
@@ -419,18 +650,34 @@ async fn over_connect(info: &ServeInfo, hello: Hello) -> Result<Arc<PageLink>, S
     }
     let (link, mut requests) = PageLink::new(welcome, Transport::Connect, new.then(|| token.clone()));
     let sender = link.clone();
-    let url = format!("{origin}{}", "/kitchen.runtime.v1.Runtime/Call");
+    let url = format!("{origin}/kitchen.runtime.v1.Runtime/Call");
+    let watch_url = format!("{origin}/kitchen.runtime.v1.Runtime/Watch");
     wasm_bindgen_futures::spawn_local(async move {
-        while let Some((id, bytes)) = requests.next().await {
-            let (link, url, bearer) = (sender.clone(), url.clone(), bearer.clone());
+        while let Some(Ask { id, bytes, cancel, events }) = requests.next().await {
+            let (link, bearer) = (sender.clone(), bearer.clone());
+            if let Some(events) = events {
+                let headers = header_object(&[("authorization", bearer.as_str())]);
+                let args: [JsValue; 3] = [watch_url.as_str().into(), headers.into(), copy(&bytes).into()];
+                wasm_bindgen_futures::spawn_local(async move {
+                    let asked = call(&js_sys::global(), "kitchenWatch", &args).await;
+                    follow(asked, link, id, events).await;
+                });
+                continue;
+            }
+            let url = url.clone();
             wasm_bindgen_futures::spawn_local(async move {
-                let answer = match post(
-                    &url,
-                    &[("content-type", "application/proto"), ("authorization", bearer.as_str())],
-                    &bytes,
-                )
-                .await
-                {
+                let abort = abort_controller();
+                let headers = [("content-type", "application/proto"), ("authorization", bearer.as_str())];
+                let signal = get(&abort, "signal");
+                let answer = std::pin::pin!(post_until(&url, &headers, &bytes, &signal));
+                let answered = match select(answer, cancel.cancelled()).await {
+                    Either::Left((answer, _)) => answer,
+                    Either::Right(_) => {
+                        tell(&abort, "abort");
+                        Err(CANCELLED.into())
+                    }
+                };
+                let answer = match answered {
                     Ok((200, body)) => Ok(body),
                     Ok((status, body)) => Err(format!("{status}: {}", String::from_utf8_lossy(&body))),
                     Err(e) => Err(e),
@@ -485,6 +732,7 @@ pub async fn start_worker(script: &str) -> Result<(Arc<PageLink>, String), Strin
         out,
         pending: Mutex::default(),
         next: AtomicU32::new(1),
+        left: Cancel::default(),
         welcome,
         transport: Transport::Worker,
         new_token: None,
@@ -496,7 +744,8 @@ pub async fn start_worker(script: &str) -> Result<(Arc<PageLink>, String), Strin
         loop {
             futures_util::select! {
                 r = requests.next() => {
-                    let Some((id, bytes)) = r else { break };
+                    // None: the page closed the link, and its engine stops with it
+                    let Some(Ask { id, bytes, .. }) = r else { break worker.terminate() };
                     let bytes = copy(&bytes);
                     let message = js_sys::Object::new();
                     let _ = js_sys::Reflect::set(&message, &"id".into(), &JsValue::from(id));
@@ -504,7 +753,7 @@ pub async fn start_worker(script: &str) -> Result<(Arc<PageLink>, String), Strin
                     let _ = worker.post_message_with_transfer(&message, &js_sys::Array::of1(&bytes.buffer()));
                 }
                 h = handed.next() => {
-                    let Some(OnMain(message)) = h else { break };
+                    let Some(OnMain(message)) = h else { break worker.terminate() };
                     let out = js_sys::Object::new();
                     match message {
                         ToWorker::Files(files) => {

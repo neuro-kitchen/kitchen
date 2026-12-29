@@ -44,6 +44,20 @@ pub use runtime::{Reply, Runtime};
 pub use tables::{TableColumn, TableInfo, TableRows};
 
 /// Locks `mutex`, also after a thread that held it panicked.
+#[cfg(not(all(target_family = "wasm", target_feature = "atomics")))]
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Locks `mutex`, also after a thread that held it panicked, without waiting: a page's main thread
+/// may not wait, and tells events that a worker reads.
+#[cfg(all(target_family = "wasm", target_feature = "atomics"))]
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    loop {
+        match mutex.try_lock() {
+            Ok(guard) => return guard,
+            Err(std::sync::TryLockError::Poisoned(e)) => return e.into_inner(),
+            Err(std::sync::TryLockError::WouldBlock) => std::hint::spin_loop(),
+        }
+    }
 }

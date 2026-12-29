@@ -38,7 +38,7 @@ stdio (tools, tests).*
 | `doc.get` | a document's id | where it is and what it holds |
 | `doc.apply` | a document's id, edits, optionally the revision they were made for | where it is now, and what each edit made |
 | `doc.undo` | a document's id, undo or redo | the document |
-| `doc.save` / `doc.close` | a document's id | the document / done |
+| `doc.save` / `doc.discard` / `doc.close` | a document's id | the document / the document as its file holds it / done |
 | `subscribe` | documents (some or all), runs | an event for each change, until either side ends it (§6.6) |
 | `source.view` | a source, rows, a range of samples, a width in columns, optionally ops applied first | the samples when they are few, else the least and greatest per column |
 | `offers` / `pin` | a screen | what it offers; pin an op there as a command |
@@ -106,6 +106,31 @@ not a screen**: a screen may close, crash or be replaced, and the work is still 
 - A document closed by everyone is let go, unless it has unsaved edits.
 - Saving checks that the file is the one that was read; when something else wrote it, the save is
   refused with `conflict` and nothing is lost.
+- `doc.discard` throws the unsaved edits away, everybody's: the document is what its file holds now,
+  with nothing to undo. It is one revision more, told to subscribers without edits. **It cannot be
+  undone**, so an interface asks before it. With nothing unsaved it changes nothing; a kind that
+  cannot do it says `unsupported`.
+- An id names one document for as long as it is open, and is never given again, also not by a runtime
+  that was started again. An id the runtime does not know is `not_found`, never another document: open
+  the document again.
+
+**A lost connection is not a goodbye.** A client says goodbye by closing its session (HTTP/3: code 0;
+a page does it when the browser lets it). What that session still has open is then closed at once; a
+document with unsaved edits stays, as it does when everyone closes it. When the connection is lost
+instead (silence, a reset), the documents stay open with their undo history for a grace time, 10
+minutes unless the server says otherwise, and are then closed the same way.
+
+- A client that comes back opens its documents again, under a random key it made for itself and says
+  with `doc.open` and `doc.close` (`Request.session`). An open under the key takes the place of the one
+  the lost session had, so a document is never counted twice. A key counts only for the person who
+  used it. A client without one leaves its opens to the grace time.
+- Each session closes only what it opened: a second session of the same person keeps its documents
+  when the first ends.
+- Over Connect, gRPC and gRPC-Web there is no session to lose: what is opened there stays open until
+  it is closed.
+- A call that only reads may be made again after a lost connection. **One that changes something is
+  never sent twice**: when its answer did not come, the caller is told that it may or may not have been
+  made, and looks before it asks again.
 
 ## 6.6 Events
 
@@ -113,6 +138,13 @@ A subscription starts with one event per thing it watches, saying where it is no
 missed between reading and watching. Events carry the edits just applied and what each made; a
 subscriber that follows them needs no other read. One that is too slow is told how many events were left out and reads
 again: the runtime never waits for a subscriber.
+
+A client that comes back after a lost connection subscribes again to what it watched. Its subscriber
+is told that events were left out, with a count of 0 (nobody counted them), and then where each thing
+is now. A document that is not told of again is no longer open. When something it named is gone, the
+subscription ends after that word.
+
+Pages subscribe too: over WebTransport on a stream, over Connect with `Watch`.
 
 ## 6.7 Views and cancelling
 

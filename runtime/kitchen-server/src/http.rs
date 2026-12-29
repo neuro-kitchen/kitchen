@@ -364,7 +364,7 @@ pub(crate) async fn handle(
         Err(failure) => return Ok(respond(protocol, Err(failure))),
     };
     if path == CALL_PATH {
-        let answer = answer(&state, &peer, &message).await.encode_to_vec();
+        let answer = answer(&state, &peer, None, &message).await.encode_to_vec();
         return Ok(respond(protocol, written(protocol, answer)));
     }
     if !is_subscribe(&message) {

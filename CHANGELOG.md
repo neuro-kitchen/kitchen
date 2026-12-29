@@ -18,6 +18,12 @@ All notable changes to kitchen are written here. The format follows
   screen shows; `methods` describes an app's own calls with JSON Schemas. In process (`Local`), over
   WebTransport (`Remote`), and over gRPC, gRPC-Web and Connect (`Watch`).
 - **kitchen-client: `conformance`** (feature): the standard's rules as tests, for any runtime.
+- **A lost connection is not a goodbye** (standard §6.5). The server keeps a lost client's documents
+  open for `ServerOptions::grace` (10 minutes), undo included; one that leaves is done at once.
+  `Reconnecting`: a `Remote` that comes back by itself, to the same documents and subscriptions. A
+  call that changes something is never sent twice.
+- **`doc.discard`** throws a document's unsaved edits away (`Documents::discard`).
+- **kitchen-web**: pages subscribe to changes and cancel calls.
 - A call no longer wanted is cancelled (`call_cancellable`, a reset stream, a lost session), and the
   runtime stops working on it.
 

@@ -70,6 +70,8 @@ macro_rules! conformance_tests {
             a_closed_document_is_kept_while_unsaved
             nobody_closes_a_document_for_somebody_else
             a_save_over_somebody_elses_file_conflicts
+            a_discard_goes_back_to_what_is_saved
+            a_discard_lets_a_closed_document_go
             a_subscription_starts_with_where_things_are
             callers_hear_of_each_others_edits_in_order
             an_event_says_what_the_edits_made
@@ -339,6 +341,47 @@ pub fn a_save_over_somebody_elses_file_conflicts(way: &Way) {
     assert_eq!((texts(&now).len(), now.info.unsaved), (3, true));
 }
 
+/// A discard throws away everybody's unsaved edits: the file's own text, nothing to undo, one
+/// revision more, told without edits. Without unsaved edits nothing happens.
+pub fn a_discard_goes_back_to_what_is_saved(way: &Way) {
+    let desk = Desk::new(way);
+    let (ana_at, ben_at) = (&desk.reached.ana, &desk.reached.ben);
+    let doc = desk.fruit().info;
+    ana_at.apply_edits(&ana(), &doc.doc, vec![add("fig")], None).unwrap();
+    ana_at.save_doc(&ana(), &doc.doc).unwrap();
+    ana_at.apply_edits(&ana(), &doc.doc, vec![add("plum")], None).unwrap();
+    ben_at.apply_edits(&ben(), &doc.doc, vec![remove(1)], None).unwrap();
+    let events = ana_at.subscribe(&ana(), watch_docs(&[&doc])).unwrap();
+    next(&events);
+
+    let now = ben_at.discard_doc(&ben(), &doc.doc).unwrap();
+    assert_eq!(texts(&now), ["apple", "pear", "fig"]);
+    assert_eq!(now.info.revision, 4);
+    assert_eq!((now.info.unsaved, now.info.can_undo, now.info.can_redo), (false, false, false));
+    let Change::Doc { info, by, edits, made, closed } = next(&events).change else { panic!("not a document's") };
+    assert_eq!((info, by.by.as_str(), edits.len(), made.len(), closed), (now.info.clone(), "ben", 0, 0, false));
+    assert!(matches!(ana_at.undo_doc(&ana(), &doc.doc), Err(RuntimeError::Invalid(_))));
+
+    assert_eq!(ana_at.discard_doc(&ana(), &doc.doc).unwrap(), now, "nothing to throw away");
+    assert!(matches!(ana_at.discard_doc(&ana(), "doc-999"), Err(RuntimeError::NotFound(_))));
+}
+
+/// A document that waited for its unsaved edits, closed by everyone, is let go once they are
+/// thrown away.
+pub fn a_discard_lets_a_closed_document_go(way: &Way) {
+    let desk = Desk::new(way);
+    let (ana_at, ben_at) = (&desk.reached.ana, &desk.reached.ben);
+    let doc = desk.fruit().info.doc;
+    ana_at.apply_edits(&ana(), &doc, vec![add("fig")], None).unwrap();
+    ana_at.close_doc(&ana(), &doc).unwrap();
+    assert_eq!(ben_at.docs(&ben()).unwrap().len(), 1);
+    ben_at.discard_doc(&ben(), &doc).unwrap();
+    assert!(matches!(ben_at.get_doc(&ben(), &doc), Err(RuntimeError::NotFound(_))));
+    let again = ben_at.open_doc(&ben(), "list", "fruit.list").unwrap();
+    assert_eq!(texts(&again), ["apple", "pear"]);
+    assert_ne!(again.info.doc, doc, "an id is never given again");
+}
+
 // ---- §6.6 Events ----
 
 /// One event per thing watched, saying where it is now; what is not there is refused.
@@ -572,6 +615,7 @@ pub fn a_reader_changes_nothing(way: &Way) {
         Request::DocApply { doc: doc.doc.clone(), edits: vec![add("fig")], if_revision: None },
         Request::DocUndo { doc: doc.doc.clone(), redo: false },
         Request::DocSave { doc: doc.doc.clone() },
+        Request::DocDiscard { doc: doc.doc.clone() },
     ];
     for request in changing {
         assert!(request.changes(), "{request:?}");

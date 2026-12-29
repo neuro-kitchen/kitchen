@@ -25,6 +25,9 @@ for (const [name, transport, peer] of [["webtransport", "WebTransport", "page-wt
   expect(JSON.stringify(s.status).includes("succeeded"), `${name}: run ${JSON.stringify(s.status)}`);
   expect(JSON.stringify(s.region) === "[1430,1431,1432,1530,1531,1532]", `${name}: region ${s.region}`);
   expect(s.token_again === true, `${name}: the token did not work again`);
+  expect(s.no_such_run_refused === true, `${name}: a run that is not there was watched`);
+  expect(s.cancelled === true, `${name}: a call taken back was answered`);
+  expect(s.closed === true, `${name}: a closed link still answered`);
   expect(s.stranger_refused === true, `${name}: a stranger's token was let in`);
 }
 const w = r.worker || {};

@@ -4,25 +4,15 @@
 
 use std::collections::BTreeMap;
 
-use kitchen_client::{Answer, Caller, Reply, Request, RunState, Runtime, RuntimeError, Source, Target};
+use kitchen_client::{
+    Answer, Caller, Cancel, Change, Reply, Request, RunState, Runtime, RuntimeError, Source, Target, Watched,
+};
 use wasm_bindgen::prelude::*;
 
 use crate::page::{Hello, PageLink, connect, serve_info, start_worker};
 
 fn fail(e: impl std::fmt::Display) -> JsValue {
     JsValue::from_str(&e.to_string())
-}
-
-async fn sleep(ms: i32) {
-    let promise = js_sys::Promise::new(&mut |resolve, _| {
-        let global = js_sys::global();
-        if let Ok(f) =
-            js_sys::Reflect::get(&global, &"setTimeout".into()).and_then(|f| f.dyn_into::<js_sys::Function>())
-        {
-            let _ = f.call2(&global, &resolve, &ms.into());
-        }
-    });
-    let _ = wasm_bindgen_futures::JsFuture::from(promise).await;
 }
 
 #[derive(serde::Deserialize)]
@@ -36,8 +26,8 @@ struct Options {
     name: String,
 }
 
-/// Pairs with `options.code`, lists, runs `options.op` on `options.signal`, reads a region of its
-/// output, then comes back with the token: a JSON report.
+/// Pairs with `options.code`, lists, runs `options.op` on `options.signal`, follows the run by its
+/// events, reads a region of its output, then comes back with the token: a JSON report.
 #[wasm_bindgen]
 pub async fn check_server(options: String) -> Result<String, JsValue> {
     let options: Options = serde_json::from_str(&options).map_err(fail)?;
@@ -72,12 +62,22 @@ pub async fn check_server(options: String) -> Result<String, JsValue> {
     let Answer::Started { runs, .. } = link.call_async(&me, run).await.map_err(fail)? else {
         return Err(fail("not started"));
     };
+    let watch = Watched { runs: vec![runs[0].clone()], ..Default::default() };
+    let mut events = link.subscribe_async(&me, watch).await.map_err(fail)?;
     let record = loop {
-        match link.call_async(&me, Request::RunWatch { run: runs[0].clone() }).await.map_err(fail)? {
-            Answer::Run { state: RunState::Ended { record } } => break record,
-            _ => sleep(20).await,
+        match events.next().await.ok_or_else(|| fail("the events ended before the run"))?.change {
+            Change::Run { state: RunState::Ended { record }, .. } => break record,
+            Change::Run { .. } => {}
+            other => return Err(fail(format!("{other:?}"))),
         }
     };
+    drop(events);
+    let nothing = Watched { runs: vec!["no such run".into()], ..Default::default() };
+    let refused = matches!(link.subscribe_async(&me, nothing).await, Err(RuntimeError::NotFound(_)));
+    let cancel = Cancel::default();
+    cancel.cancel();
+    let cancelled = link.call_cancellable_async(&me, Request::Types, &cancel).await;
+    let cancelled = matches!(cancelled, Err(RuntimeError::Io(_)));
     let (output, id) = record.outputs.iter().next().ok_or_else(|| fail("no output"))?;
     let region = Request::ResultRange {
         id: id.clone(),
@@ -94,6 +94,8 @@ pub async fn check_server(options: String) -> Result<String, JsValue> {
     let token = link.new_token().ok_or_else(|| fail("paired without a token"))?.to_string();
     let again = connect(&info, Hello::Token(token), options.webtransport).await.map_err(fail)?;
     let again_types = matches!(again.call_async(&me, Request::Types).await, Ok(Answer::Types { .. }));
+    again.close();
+    let closed = again.call_async(&me, Request::Types).await.is_err();
     // A token nobody issued is not let in
     let stranger = connect(&info, Hello::Token("0".repeat(64)), options.webtransport).await.is_err();
     let report = serde_json::json!({
@@ -109,6 +111,9 @@ pub async fn check_server(options: String) -> Result<String, JsValue> {
         "dtype": dtype,
         "region": values,
         "token_again": again_types,
+        "no_such_run_refused": refused,
+        "cancelled": cancelled,
+        "closed": closed,
         "stranger_refused": stranger,
     });
     Ok(report.to_string())

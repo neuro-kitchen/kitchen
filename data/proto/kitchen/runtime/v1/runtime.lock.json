@@ -75,6 +75,9 @@
   "kitchen.runtime.v1.DocClose": {
     "doc": "1 string optional"
   },
+  "kitchen.runtime.v1.DocDiscard": {
+    "doc": "1 string optional"
+  },
   "kitchen.runtime.v1.DocGet": {
     "doc": "1 string optional"
   },
@@ -193,6 +196,7 @@
     "caller": "1 kitchen.runtime.v1.Caller optional",
     "doc_apply": "27 kitchen.runtime.v1.DocApply optional oneof:call",
     "doc_close": "30 kitchen.runtime.v1.DocClose optional oneof:call",
+    "doc_discard": "33 kitchen.runtime.v1.DocDiscard optional oneof:call",
     "doc_get": "26 kitchen.runtime.v1.DocGet optional oneof:call",
     "doc_open": "24 kitchen.runtime.v1.DocOpen optional oneof:call",
     "doc_save": "29 kitchen.runtime.v1.DocSave optional oneof:call",
@@ -212,6 +216,7 @@
     "run": "6 kitchen.runtime.v1.Run optional oneof:call",
     "run_cancel": "8 kitchen.runtime.v1.RunCancel optional oneof:call",
     "run_watch": "7 kitchen.runtime.v1.RunWatch optional oneof:call",
+    "session": "34 string optional",
     "source_describe": "16 kitchen.runtime.v1.SourceDescribe optional oneof:call",
     "source_range": "17 kitchen.runtime.v1.SourceRange optional oneof:call",
     "source_view": "32 kitchen.runtime.v1.SourceView optional oneof:call",

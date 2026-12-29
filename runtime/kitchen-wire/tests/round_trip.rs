@@ -164,6 +164,7 @@ fn every_call_round_trips() {
         Request::DocUndo { doc: "doc-1".into(), redo: true },
         Request::DocSave { doc: "doc-1".into() },
         Request::DocClose { doc: "doc-1".into() },
+        Request::DocDiscard { doc: "doc-1".into() },
         Request::Subscribe {
             watch: Watched { docs: vec!["doc-1".into()], all_docs: false, runs: vec!["run-1".into()] },
         },
@@ -192,7 +193,8 @@ fn every_call_round_trips() {
         assert_eq!(decode_request(pb::Request::decode(bytes.as_slice()).unwrap()).unwrap().1, call);
     }
     // A call without a caller is refused
-    assert!(decode_request(pb::Request { caller: None, call: Some(pb::request::Call::Types(pb::Types {})) }).is_err());
+    let types = Some(pb::request::Call::Types(pb::Types {}));
+    assert!(decode_request(pb::Request { caller: None, call: types, session: String::new() }).is_err());
 }
 
 #[test]

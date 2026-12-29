@@ -337,6 +337,12 @@ pub enum Request {
         /// The document's id.
         doc: String,
     },
+    /// Throws a document's unsaved edits away, everybody's: it is what its file holds. Nothing
+    /// takes it back.
+    DocDiscard {
+        /// The document's id.
+        doc: String,
+    },
     /// Tells of changes as they happen ([`crate::Runtime::subscribe`]).
     Subscribe {
         /// What is watched.
@@ -362,7 +368,8 @@ impl Request {
             | Self::AppCall { .. }
             | Self::DocApply { .. }
             | Self::DocUndo { .. }
-            | Self::DocSave { .. } => true,
+            | Self::DocSave { .. }
+            | Self::DocDiscard { .. } => true,
             Self::Hello { .. }
             | Self::Types
             | Self::Ops { .. }
@@ -605,7 +612,7 @@ pub enum Answer {
         /// The documents open now.
         docs: Vec<crate::DocInfo>,
     },
-    /// To `doc.open`, `doc.get`, `doc.undo` and `doc.save`.
+    /// To `doc.open`, `doc.get`, `doc.undo`, `doc.save` and `doc.discard`.
     Doc {
         /// The document.
         state: crate::DocState,

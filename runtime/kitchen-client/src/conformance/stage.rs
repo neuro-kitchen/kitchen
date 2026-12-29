@@ -394,4 +394,15 @@ impl Document for List {
         self.read = text;
         Ok(())
     }
+
+    fn discard(&mut self) -> Reply<()> {
+        self.read = std::fs::read_to_string(&self.path).map_err(failed)?;
+        let numbers = self.made + 1..;
+        self.now.items = numbers.zip(self.read.lines().map(String::from)).collect();
+        self.made += self.now.items.len() as u64;
+        self.now.log.clear();
+        self.done.clear();
+        self.undone.clear();
+        Ok(())
+    }
 }

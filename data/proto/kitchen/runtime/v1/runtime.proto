@@ -229,6 +229,12 @@ message DocClose {
   string doc = 1;
 }
 
+// Throws the unsaved edits away, everybody's: the document is what its file holds. Nothing takes
+// it back.
+message DocDiscard {
+  string doc = 1;
+}
+
 // Tells of changes as they happen, starting with one event per thing watched: where it is now.
 message Subscribe {
   repeated string docs = 1;
@@ -296,7 +302,12 @@ message Request {
     DocClose doc_close = 30;
     Subscribe subscribe = 31;
     SourceView source_view = 32;
+    DocDiscard doc_discard = 33;
   }
+  // The client's own key, made at random and the same after it lost its connection and came back:
+  // a document it opens again is then not counted twice. Read with `doc_open` and `doc_close`;
+  // empty: it does not come back.
+  string session = 34;
 }
 
 // ---- Answers ----
@@ -424,7 +435,8 @@ message RunChanged {
   RunState state = 2;
 }
 
-// The subscriber was too slow: this many events were left out; read again what it watches.
+// The subscriber was too slow: this many events were left out; read again what it watches. 0: the
+// connection was lost, and nobody counted; where each thing is now comes next.
 message Missed {
   uint64 events = 1;
 }

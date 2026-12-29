@@ -96,7 +96,8 @@ pub(crate) fn confined(
         | Request::DocApply { doc: id, .. }
         | Request::DocUndo { doc: id, .. }
         | Request::DocSave { doc: id }
-        | Request::DocClose { doc: id } => doc(id)?,
+        | Request::DocClose { doc: id }
+        | Request::DocDiscard { doc: id } => doc(id)?,
         Request::Subscribe { watch } => watch.docs.iter().try_for_each(|id| doc(id))?,
         // These name no file: ids the store or the app gave, and the app's own calls, whose paths
         // the app checks. `Docs` is answered with the documents a client may name

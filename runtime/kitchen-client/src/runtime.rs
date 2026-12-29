@@ -284,6 +284,14 @@ pub trait Runtime: Send + Sync {
         }
     }
 
+    /// Throws document `doc`'s unsaved edits away, everybody's; nothing takes it back.
+    fn discard_doc(&self, caller: &Caller, doc: &str) -> Reply<DocState> {
+        match self.call(caller, Request::DocDiscard { doc: doc.into() })? {
+            Answer::Doc { state } => Ok(state),
+            other => Err(unexpected("doc.discard", &other)),
+        }
+    }
+
     /// `caller` is done with document `doc`.
     fn close_doc(&self, caller: &Caller, doc: &str) -> Reply<()> {
         self.call(caller, Request::DocClose { doc: doc.into() }).map(|_| ())

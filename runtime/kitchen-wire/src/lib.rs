@@ -88,7 +88,7 @@ pub fn read_frame(r: &mut impl Read, max: usize) -> std::io::Result<Option<Vec<u
     Ok(Some(bytes))
 }
 
-/// A call as its wire message.
+/// A call as its wire message, its `session` left empty (a client that comes back fills it in).
 pub fn encode_request(caller: &Caller, request: &Request) -> pb::Request {
     use pb::request::Call;
     let call = match request {
@@ -174,6 +174,7 @@ pub fn encode_request(caller: &Caller, request: &Request) -> pb::Request {
         Request::DocUndo { doc, redo } => Call::DocUndo(pb::DocUndo { doc: doc.clone(), redo: *redo }),
         Request::DocSave { doc } => Call::DocSave(pb::DocSave { doc: doc.clone() }),
         Request::DocClose { doc } => Call::DocClose(pb::DocClose { doc: doc.clone() }),
+        Request::DocDiscard { doc } => Call::DocDiscard(pb::DocDiscard { doc: doc.clone() }),
         Request::Subscribe { watch } => Call::Subscribe(pb::Subscribe {
             docs: watch.docs.clone(),
             all_docs: watch.all_docs,
@@ -181,7 +182,11 @@ pub fn encode_request(caller: &Caller, request: &Request) -> pb::Request {
         }),
         Request::SourceView { view } => Call::SourceView(documents::encode_view(view)),
     };
-    pb::Request { caller: Some(pb::Caller { by: caller.by.clone(), via: caller.via.clone() }), call: Some(call) }
+    pb::Request {
+        caller: Some(pb::Caller { by: caller.by.clone(), via: caller.via.clone() }),
+        call: Some(call),
+        session: String::new(),
+    }
 }
 
 fn source(s: &Source) -> pb::Source {
@@ -299,6 +304,7 @@ pub fn decode_request(message: pb::Request) -> Result<(Caller, Request), WireErr
         Call::DocUndo(d) => Request::DocUndo { doc: d.doc, redo: d.redo },
         Call::DocSave(d) => Request::DocSave { doc: d.doc },
         Call::DocClose(d) => Request::DocClose { doc: d.doc },
+        Call::DocDiscard(d) => Request::DocDiscard { doc: d.doc },
         Call::Subscribe(s) => {
             Request::Subscribe { watch: Watched { docs: s.docs, all_docs: s.all_docs, runs: s.runs } }
         }

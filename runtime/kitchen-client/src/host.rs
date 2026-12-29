@@ -5,6 +5,7 @@
 //! tell. Only the first is held for long, and it holds up nobody but that document's callers.
 
 use std::collections::{BTreeMap, HashSet};
+use std::hash::{BuildHasher, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, RwLock};
 
@@ -29,11 +30,21 @@ pub struct Documents {
     feed: Arc<Feed>,
 }
 
-#[derive(Default)]
 struct Open {
+    /// In every id: the documents of a runtime that was started again have other ids, so one from
+    /// before names nothing, never another document.
+    tag: u32,
     /// Documents opened so far: the last one's number.
     last: u64,
     held: BTreeMap<String, Held>,
+}
+
+impl Default for Open {
+    fn default() -> Self {
+        // The standard library's own randomness, there on every target
+        let random = std::collections::hash_map::RandomState::new().build_hasher().finish();
+        Self { tag: random as u32, last: 0, held: BTreeMap::new() }
+    }
 }
 
 /// An open document, and who has it open (once per open).
@@ -131,7 +142,7 @@ impl Documents {
                 }
             }
             open.last += 1;
-            let id = format!("doc-{}", open.last);
+            let id = format!("doc-{:08x}-{}", open.tag, open.last);
             let info = DocInfo { doc: id.clone(), kind: kind.into(), path: shown.into(), ..Default::default() };
             let entry = Arc::new(Entry {
                 id: id.clone(),
@@ -259,6 +270,25 @@ impl Documents {
         let document = held.as_deref_mut().ok_or_else(|| not_open(id))?;
         document.save()?;
         let info = self.changed(&entry, document, caller, Edited::default(), 0);
+        let body = document.body();
+        drop(held);
+        self.feed.tell();
+        self.let_go(&entry, caller);
+        Ok(DocState { info, body: body? })
+    }
+
+    /// Throws document `id`'s unsaved edits away, everybody's: it is what its file holds. Nothing
+    /// takes it back. Without unsaved edits nothing happens. One that everybody closed is let go
+    /// after it.
+    pub fn discard(&self, caller: &Caller, id: &str) -> Reply<DocState> {
+        let entry = self.entry(id)?;
+        let mut held = lock(&entry.document);
+        let document = held.as_deref_mut().ok_or_else(|| not_open(id))?;
+        if !document.unsaved() {
+            return entry.state(document);
+        }
+        document.discard()?;
+        let info = self.changed(&entry, document, caller, Edited::default(), 1);
         let body = document.body();
         drop(held);
         self.feed.tell();

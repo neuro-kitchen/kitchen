@@ -11,7 +11,7 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::calls::{Caller, RunState};
+use crate::calls::{Caller, RunState, RuntimeError};
 use crate::runtime::Reply;
 
 /// One of the app's own calls, described so that anyone (an agent too) can make it.
@@ -51,7 +51,7 @@ pub struct DocInfo {
     pub kind: String,
     /// Its file or folder, as it was opened.
     pub path: String,
-    /// One more with every change (an apply, an undo, a redo); a save does not change it.
+    /// One more with every change (an apply, an undo, a redo, a discard); a save does not change it.
     pub revision: u64,
     /// Whether a save would write something new.
     pub unsaved: bool,
@@ -90,8 +90,8 @@ pub enum Change {
         info: DocInfo,
         /// Who changed it.
         by: Caller,
-        /// The edits just applied; none for an undo, a save or a subscription's first event: read
-        /// the document.
+        /// The edits just applied; none for an undo, a discard, a save or a subscription's first
+        /// event: read the document.
         #[serde(default)]
         edits: Vec<Value>,
         /// Per edit, what it made (a merge: the new unit's id), as [`crate::Answer::Applied`] has
@@ -109,9 +109,11 @@ pub enum Change {
         /// Where it is.
         state: RunState,
     },
-    /// The subscriber was too slow: events were left out; read again what is watched.
+    /// The subscriber was too slow, or its connection was lost for a while: events were left out;
+    /// read again what is watched.
     Missed {
-        /// How many.
+        /// How many. 0 after a lost connection, when nobody counted: where each thing is now comes
+        /// next, and a document not told of again is no longer open.
         events: u64,
     },
 }
@@ -149,4 +151,10 @@ pub trait Document: Send {
     /// Writes it where it is kept. Refused with `conflict` when the file was changed by something
     /// else since it was read.
     fn save(&mut self) -> Reply<()>;
+
+    /// Throws the unsaved edits away: it holds what its file holds now, with nothing to undo or to
+    /// redo. When it cannot, nothing is changed.
+    fn discard(&mut self) -> Reply<()> {
+        Err(RuntimeError::Unsupported("this kind of document cannot discard its edits: undo them".into()))
+    }
 }

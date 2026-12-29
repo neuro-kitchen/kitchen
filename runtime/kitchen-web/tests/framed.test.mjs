@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 
 const page = readFileSync(new URL("../web/kitchen-transport.js", import.meta.url), "utf8");
-const code = page.slice(page.indexOf("const framed"), page.indexOf("globalThis.kitchenTransport = "));
+const code = page.slice(page.indexOf("const framed"), page.indexOf("  // What a call gives while"));
 const framed = new Function(`${code}; return framed;`)();
 
 const message = (bytes) => {

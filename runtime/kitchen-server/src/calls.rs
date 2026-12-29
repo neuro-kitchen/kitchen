@@ -9,6 +9,7 @@ use kitchen_wire::pb;
 use prost::Message;
 
 use crate::server::State;
+use crate::sessions::Session;
 use crate::{MAX_REQUEST, frames};
 
 /// The code a stream is reset or stopped with when its call is no longer wanted.
@@ -30,6 +31,7 @@ impl Drop for StopOnDrop {
 pub(crate) async fn serve(
     state: &Arc<State>,
     peer: &Arc<Peer>,
+    session: &Arc<Session>,
     send: &mut wtransport::SendStream,
     recv: &mut wtransport::RecvStream,
 ) {
@@ -49,7 +51,7 @@ pub(crate) async fn serve(
         };
     }
     let answer = tokio::select! {
-        answer = answer(state, peer, &bytes) => answer,
+        answer = answer(state, peer, Some(session), &bytes) => answer,
         () = unwanted(send, recv) => {
             let _ = send.reset(unwanted_code());
             return;
@@ -150,29 +152,37 @@ fn allowed(peer: &Peer, request: &Request, harmless: impl Fn(&str) -> bool) -> R
     )))
 }
 
-/// Who makes an encoded call, and the call. The person is the one let in; what they called through
-/// is theirs to say.
-fn parse(peer: &Peer, bytes: &[u8]) -> Reply<(Caller, Request)> {
-    let (caller, request) =
-        kitchen_wire::parse_request(bytes).map_err(|e| RuntimeError::Invalid(format!("not a request: {e}")))?;
+/// Who makes an encoded call, the call, and the client's own key if it says it. The person is the one
+/// let in; what they called through is theirs to say.
+fn parse(peer: &Peer, bytes: &[u8]) -> Reply<(Caller, Request, String)> {
+    let invalid = |e: String| RuntimeError::Invalid(format!("not a request: {e}"));
+    let mut message = pb::Request::decode(bytes).map_err(|e| invalid(e.to_string()))?;
+    let key = std::mem::take(&mut message.session);
+    let (caller, request) = kitchen_wire::decode_request(message).map_err(|e| invalid(e.to_string()))?;
     let via = if caller.via.is_empty() { "remote".to_string() } else { caller.via };
-    Ok((Caller::new(peer.name.clone(), via), request))
+    Ok((Caller::new(peer.name.clone(), via), request, key))
 }
 
 fn call_failed(e: tokio::task::JoinError) -> RuntimeError {
     RuntimeError::Io(format!("the call failed: {e}"))
 }
 
-/// One call's answer, made on the blocking pool. Dropping this stops the work.
-pub(crate) async fn answer(state: &Arc<State>, peer: &Arc<Peer>, bytes: &[u8]) -> pb::Answer {
-    let (caller, request) = match parse(peer, bytes) {
+/// One call's answer, made on the blocking pool; `session`: the one it came on (none over TCP, where
+/// what a client opens is open until it closes it). Dropping this stops the work.
+pub(crate) async fn answer(
+    state: &Arc<State>,
+    peer: &Arc<Peer>,
+    session: Option<&Arc<Session>>,
+    bytes: &[u8],
+) -> pb::Answer {
+    let (caller, request, key) = match parse(peer, bytes) {
         Ok(call) => call,
         Err(e) => return refusal(e),
     };
     if matches!(request, Request::Subscribe { .. }) {
         return refusal(RuntimeError::Unsupported("a subscription has many answers: call Watch".into()));
     }
-    let (runtime, peer) = (state.runtime.clone(), peer.clone());
+    let (runtime, peer, session) = (state.runtime.clone(), peer.clone(), session.cloned());
     let stop = StopOnDrop(Cancel::default());
     let cancel = stop.0.clone();
     let result = tokio::task::spawn_blocking(move || {
@@ -181,7 +191,10 @@ pub(crate) async fn answer(state: &Arc<State>, peer: &Arc<Peer>, bytes: &[u8]) -
             let known = runtime.methods(&caller).map(|(methods, _)| methods).unwrap_or_default();
             known.iter().any(|m| m.name == method && !m.changes)
         })?;
-        runtime.call_from_client_cancellable(&caller, request, &cancel)
+        match session {
+            Some(session) => session.call(&key, &caller, request, &cancel),
+            None => runtime.call_from_client_cancellable(&caller, request, &cancel),
+        }
     })
     .await
     .unwrap_or_else(|e| Err(call_failed(e)));
@@ -190,7 +203,7 @@ pub(crate) async fn answer(state: &Arc<State>, peer: &Arc<Peer>, bytes: &[u8]) -
 
 /// The events an encoded subscription asks for, or why it is refused.
 pub(crate) async fn subscribe(state: &Arc<State>, peer: &Arc<Peer>, bytes: &[u8]) -> Reply<Events> {
-    let (caller, request) = parse(peer, bytes)?;
+    let (caller, request, _) = parse(peer, bytes)?;
     let Request::Subscribe { watch } = request else {
         return Err(RuntimeError::Invalid("not a subscription".into()));
     };
