@@ -8,4 +8,6 @@ mod model;
 mod ticks;
 mod time;
 mod transform;
+#[cfg(feature = "gpui")]
+mod window;
 mod zoom;

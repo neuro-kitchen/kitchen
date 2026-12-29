@@ -107,6 +107,11 @@ impl ChartView {
         cx.notify();
     }
 
+    /// Whether its marks were drawn (they are, in the background, once it has a size).
+    pub fn is_drawn(&self) -> bool {
+        self.image.is_some()
+    }
+
     /// The visible range.
     pub fn range(&self) -> Range2 {
         self.view.unwrap_or_else(|| self.grid.full())
@@ -171,7 +176,11 @@ impl Render for ChartView {
                         let resized = cell.get().size != b.size;
                         cell.set(b);
                         if resized {
-                            let _ = me.update(cx, |_, cx| cx.notify());
+                            // Once this frame is over: a view told to draw again during one is not
+                            let me = me.clone();
+                            cx.defer(move |cx| {
+                                let _ = me.update(cx, |_, cx| cx.notify());
+                            });
                         }
                     },
                     |_, _, _, _| {},

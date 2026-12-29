@@ -42,6 +42,11 @@ All notable changes to kitchen are written here. The format follows
 
 ### Fixed
 
+- **A chart was empty until something else drew it again** (`ChartView`), and a video kept its old place
+  after its view changed size: both asked for another frame during one, which GPUI ignores.
+- The app's keys did nothing once the view that had the keyboard was gone.
+- Connecting to a server failed about once in 500 times ("connection closed by peer: 261"): `Remote` tries
+  again when the handshake was garbled (wtransport's issue 331).
 - **kitchen-client: a pipeline's results were reused after a built-in or tool op changed.** The run
   key now holds the version of every op that leads to an output, and no longer changes when a node is
   moved or renamed.

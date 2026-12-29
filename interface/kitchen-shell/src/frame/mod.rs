@@ -189,6 +189,8 @@ impl Shell {
         subs.extend(panels::Panels::save_at_the_end(cx));
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
+        // The keys go on working once the view that had them is gone
+        subs.push(cx.on_focus_lost(window, |shell, window, cx| window.focus(&shell.focus, cx)));
         let shell = Self {
             app_name: spec.app_name.clone(),
             registry: spec.registry,

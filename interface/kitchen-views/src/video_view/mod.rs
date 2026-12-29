@@ -646,10 +646,11 @@ impl Render for VideoView {
             let cell = self.area.clone();
             canvas(
                 move |bounds, _, _| bounds,
-                move |bounds, _, window, _| {
+                move |bounds, _, window, cx| {
                     if cell.get() != bounds {
                         cell.set(bounds);
-                        window.refresh();
+                        // Once this frame is over: a window told to draw again during one does not
+                        window.defer(cx, |window, _| window.refresh());
                     }
                 },
             )

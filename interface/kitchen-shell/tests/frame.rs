@@ -49,6 +49,18 @@ fn the_frame_switches_workspaces_and_opens_settings(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn keys_work_after_the_focused_view_is_gone(cx: &mut TestAppContext) {
+    let (window, g) = open(cx);
+    frame(cx, window);
+    // A view with the keyboard, taken off the screen
+    cx.update_window(window, |_, window, cx| window.blur(cx)).unwrap();
+    frame(cx, window);
+    cx.update_window(window, |_, window, cx| window.press("ctrl-2", cx)).unwrap();
+    frame(cx, window);
+    assert_eq!(cx.update(|cx| g.shell.read(cx).workspace().id.clone()).as_ref(), "views");
+}
+
+#[gpui_kit::test]
 fn the_status_bar_lists_jobs_and_stops_them(cx: &mut TestAppContext) {
     let (window, _g) = open(cx);
     let job = jobs::start("test", "Exporting tables", false).unwrap();

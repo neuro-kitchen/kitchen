@@ -41,6 +41,8 @@ smallvec = { workspace = true, optional = true }
 web-time.workspace = true
 
 [dev-dependencies]
+# The chart view in a test window (`#[gpui_kit::test]`)
+gpui-kit = { workspace = true, features = ["test-support"] }
 
 [[test]]
 name = "it"
