@@ -1,0 +1,27 @@
+[package]
+name = "kitchen-mcp"
+description = "Any neuro-kitchen runtime as an MCP server, no window needed: documents, sources, runs and the app's own calls as an agent's tools, made from what the runtime says of itself"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository = "https://github.com/neuro-kitchen/kitchen"
+publish.workspace = true
+readme = "README.md"
+
+# `server` is from kitchen-chat `host` (0.0.18: the app's commands as tools), which serves
+# through it now.
+
+[dependencies]
+kitchen-client.workspace = true
+rmcp.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+kitchen-contract.workspace = true
+# An MCP client in the tests
+rmcp = { workspace = true, features = ["client"] }
+tokio = { workspace = true, features = ["time"] }

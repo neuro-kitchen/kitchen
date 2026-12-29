@@ -14,9 +14,11 @@ repository = "https://github.com/neuro-kitchen/kitchen"
 agent-client-protocol = { workspace = true, features = ["process"] }
 async-channel.workspace = true
 gpui-kit.workspace = true
+kitchen-client.workspace = true
+# The MCP protocol: the registered commands are its tools
+kitchen-mcp.workspace = true
 kitchen-shell.workspace = true
 kitchen-ui.workspace = true
-rmcp.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true

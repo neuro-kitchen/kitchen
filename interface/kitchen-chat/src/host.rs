@@ -3,8 +3,8 @@
 //! its schema; every call is recorded ([`HostEvent::Called`]) for the session.
 //!
 //! The commands run on the app's UI thread, in its window; the MCP protocol runs on a tokio
-//! runtime. A call crosses between them over a channel: [`McpServer`] (`Send`, the protocol side)
-//! sends it, [`McpHost`] (a GPUI entity, the app side) runs it and answers.
+//! runtime. A call crosses between them over a channel: the protocol side ([`McpServer`], `Send`,
+//! kitchen-mcp's) sends it, [`McpHost`] (a GPUI entity, the app side) runs it and answers.
 //!
 //! What an agent may run without asking is the [`Policy`]: everything, only the commands marked
 //! read-only, or read-only ones freely and the rest after the person allows each call
@@ -18,13 +18,10 @@ use std::sync::{Arc, RwLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use gpui_kit::{AnyWindowHandle, AppContext as _, AsyncApp, Context, EventEmitter, WeakEntity};
+use kitchen_client::Cancel;
+use kitchen_mcp::{Answering, Failed, Tools};
+pub use kitchen_mcp::{McpServer, ToolInfo, serve_io, serve_stdio, tool_name};
 use kitchen_shell::Registry;
-use rmcp::model::{
-    CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, ErrorData, Implementation, ListToolsResult,
-    PaginatedRequestParams, ServerCapabilities, ServerConfig, Tool, ToolAnnotations,
-};
-use rmcp::service::RequestContext;
-use rmcp::{RoleServer, ServerHandler, ServiceExt as _};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -52,29 +49,8 @@ impl Policy {
     }
 }
 
-/// A command as an MCP tool.
-#[derive(Clone, Debug, PartialEq)]
-pub struct ToolInfo {
-    /// The command id (the tool's name).
-    pub name: String,
-    /// Its title.
-    pub title: String,
-    /// What it does.
-    pub description: String,
-    /// The JSON Schema of its arguments (an empty object schema when it takes none).
-    pub schema: Value,
-    /// Whether it only reads.
-    pub read_only: bool,
-}
-
-/// The tool name of the command `id`: what MCP clients accept (`^[a-zA-Z0-9_-]{1,64}$`, room left
-/// for a client's own prefix such as `mcp_<server>_`): every other character becomes `_`
-/// (`hist.find_cells` → `hist_find_cells`). Calls by either name reach the command.
-pub fn tool_name(id: &str) -> String {
-    id.chars().map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c } else { '_' }).take(48).collect()
-}
-
-/// The tools of every command in `registry` (named by [`tool_name`]).
+/// The tools of every command in `registry`, named by [`tool_name`] (`hist_find_cells` for
+/// `hist.find_cells`). Calls by either name reach the command.
 pub fn tools_of(registry: &Registry) -> Vec<ToolInfo> {
     registry
         .all()
@@ -85,6 +61,7 @@ pub fn tools_of(registry: &Registry) -> Vec<ToolInfo> {
             description: if c.hint.is_empty() { c.title.to_string() } else { format!("{}: {}", c.title, c.hint) },
             schema: c.args.clone().unwrap_or_else(|| json!({"type": "object", "properties": {}})),
             read_only: c.read_only,
+            destructive: None,
         })
         .collect()
 }
@@ -133,96 +110,27 @@ pub struct Pending {
     reply: Option<Reply>,
 }
 
-/// The protocol side: what an MCP transport serves. `Send` and cheap to clone.
-#[derive(Clone)]
-pub struct McpServer {
-    name: String,
-    instructions: String,
-    tools: Arc<RwLock<Vec<ToolInfo>>>,
+/// The commands as an MCP server's tools: a call goes to the app, which answers.
+struct Commands {
+    tools: RwLock<Vec<ToolInfo>>,
     calls: async_channel::Sender<Call>,
 }
 
-impl McpServer {
-    fn tool_list(&self) -> Vec<Tool> {
-        let tools = self.tools.read().unwrap_or_else(|e| e.into_inner());
-        tools
-            .iter()
-            .map(|t| {
-                let schema = match &t.schema {
-                    Value::Object(m) => m.clone(),
-                    _ => serde_json::Map::new(),
-                };
-                let mut tool = Tool::new(t.name.clone(), t.description.clone(), Arc::new(schema));
-                tool.title = Some(t.title.clone());
-                tool.annotations = Some(ToolAnnotations::new().read_only(t.read_only));
-                tool
-            })
-            .collect()
-    }
-}
-
-impl ServerHandler for McpServer {
-    fn get_info(&self) -> ServerConfig {
-        ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
-            .with_server_info(Implementation::new(self.name.clone(), env!("CARGO_PKG_VERSION")))
-            .with_instructions(self.instructions.clone())
+impl Tools for Commands {
+    fn tools(&self) -> Vec<ToolInfo> {
+        self.tools.read().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
-    async fn list_tools(
-        &self,
-        _: Option<PaginatedRequestParams>,
-        _: RequestContext<RoleServer>,
-    ) -> Result<ListToolsResult, ErrorData> {
-        Ok(ListToolsResult::with_all_items(self.tool_list()))
+    fn call(&self, name: String, arguments: Value, _: Cancel) -> Answering {
+        let calls = self.calls.clone();
+        Box::pin(async move {
+            let (reply, answer) = tokio::sync::oneshot::channel();
+            let closed = |_| Failed::Gone("the app is closed".into());
+            calls.send(Call { name, arguments, reply }).await.map_err(closed)?;
+            let dropped = |_| Failed::Refused("the app dropped the call".into());
+            answer.await.map_err(dropped)?.map_err(Failed::Refused)
+        })
     }
-
-    async fn call_tool(
-        &self,
-        request: CallToolRequestParams,
-        _: RequestContext<RoleServer>,
-    ) -> Result<CallToolResponse, ErrorData> {
-        let (reply, answer) = tokio::sync::oneshot::channel();
-        let arguments = request.arguments.map(Value::Object).unwrap_or(Value::Null);
-        let call = Call { name: request.name.to_string(), arguments, reply };
-        self.calls.send(call).await.map_err(|_| ErrorData::internal_error("the app is closed", None))?;
-        let result = match answer.await {
-            Ok(Ok(v)) => {
-                // An image the command returned (`{"image": {"data": base64, "mime_type": …}}`)
-                // goes as image content, the rest as text
-                let mut v = v;
-                let image = v.as_object_mut().and_then(|m| m.remove("image")).and_then(|i| {
-                    let data = i.get("data")?.as_str()?.to_string();
-                    let mime = i.get("mime_type").and_then(Value::as_str).unwrap_or("image/png").to_string();
-                    Some(ContentBlock::image(data, mime))
-                });
-                let text = serde_json::to_string_pretty(&v).unwrap_or_default();
-                let mut content = vec![ContentBlock::text(text)];
-                content.extend(image);
-                let mut r = CallToolResult::success(content);
-                r.structured_content = Some(v);
-                r
-            }
-            Ok(Err(e)) => CallToolResult::error(vec![ContentBlock::text(e)]),
-            Err(_) => CallToolResult::error(vec![ContentBlock::text("the app dropped the call")]),
-        };
-        Ok(result.into())
-    }
-}
-
-/// Serves `server` over a byte stream until the client goes away.
-pub async fn serve_io<R, W>(server: McpServer, read: R, write: W) -> Result<(), String>
-where
-    R: tokio::io::AsyncRead + Send + Unpin + 'static,
-    W: tokio::io::AsyncWrite + Send + Unpin + 'static,
-{
-    let service = server.serve((read, write)).await.map_err(|e| e.to_string())?;
-    service.waiting().await.map_err(|e| e.to_string())?;
-    Ok(())
-}
-
-/// Serves `server` over this program's stdin and stdout (a headless app run by an agent).
-pub async fn serve_stdio(server: McpServer) -> Result<(), String> {
-    serve_io(server, tokio::io::stdin(), tokio::io::stdout()).await
 }
 
 /// The app side: runs the calls in the app's window, as the policy allows.
@@ -230,6 +138,7 @@ pub struct McpHost {
     registry: Registry,
     window: AnyWindowHandle,
     policy: Policy,
+    commands: Arc<Commands>,
     server: McpServer,
     pending: Vec<Pending>,
     log: Vec<CallRecord>,
@@ -252,19 +161,15 @@ impl McpHost {
         cx: &mut Context<Self>,
     ) -> Self {
         let (tx, rx) = async_channel::unbounded::<Call>();
-        let server = McpServer {
-            name: name.into(),
-            instructions: instructions.into(),
-            tools: Arc::new(RwLock::new(tools_of(&registry))),
-            calls: tx,
-        };
+        let commands = Arc::new(Commands { tools: RwLock::new(tools_of(&registry)), calls: tx });
+        let server = McpServer::new(name, env!("CARGO_PKG_VERSION"), instructions, commands.clone());
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             while let Ok(call) = rx.recv().await {
                 let Ok(()) = this.update(cx, |h, cx| h.receive(call, true, cx)) else { break };
             }
         })
         .detach();
-        Self { registry, window, policy, server, pending: Vec::new(), log: Vec::new() }
+        Self { registry, window, policy, commands, server, pending: Vec::new(), log: Vec::new() }
     }
 
     /// The protocol side, for a transport.
@@ -274,12 +179,12 @@ impl McpHost {
 
     /// Reads the registry's commands again (after the app registered or removed some).
     pub fn refresh_tools(&self) {
-        *self.server.tools.write().unwrap_or_else(|e| e.into_inner()) = tools_of(&self.registry);
+        *self.commands.tools.write().unwrap_or_else(|e| e.into_inner()) = tools_of(&self.registry);
     }
 
     /// The tools served.
     pub fn tools(&self) -> Vec<ToolInfo> {
-        self.server.tools.read().unwrap_or_else(|e| e.into_inner()).clone()
+        self.commands.tools()
     }
 
     /// What an agent may run without the person.

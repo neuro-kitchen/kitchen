@@ -32,6 +32,8 @@ members = [
     "runtime/kitchen-wire",
     # The runtime API served: WebTransport over HTTP/3 (pairing, tokens), and a native client
     "runtime/kitchen-server",
+    # Any runtime as an MCP server over stdio: an agent works with an app that has no window open
+    "runtime/kitchen-mcp",
     # The runtime API from a browser page: WebTransport or Connect, the engine worker
     "runtime/kitchen-web",
     # The network layer: a server's certificate authority, pairing with a short code, TLS for QUIC
@@ -62,6 +64,8 @@ members = [
     # The frame every app shares: commands and search, title, menu and status bars, jobs, Settings,
     # the Changes panel, the file picker
     "interface/kitchen-shell",
+    # Panels written as scripts, drawn natively: they reach an app only through its runtime
+    "interface/kitchen-panels",
     # The Code workspace: scripts that become commands and pipeline ops, change marks, an external
     # editor, completions
     "interface/kitchen-editor",
@@ -126,6 +130,11 @@ ureq = { version = "3.6.1", default-features = false, features = ["rustls-no-pro
 flate2 = "1.2.0"
 tar = "0.4.47"
 kitchen-downloads = { path = "runtime/kitchen-downloads", version = "0.0.18" }
+kitchen-panels = { path = "interface/kitchen-panels", version = "0.0.18" }
+# The script engine of kitchen-panels: young, so pinned, and named by no other crate
+gpui-shell = { version = "=1.2.0", default-features = false, features = ["gpui-pre", "quickjs"] }
+# Saved panels are loaded again (gpui-component has it already)
+notify = "9.0.0"
 kitchen-shell = { path = "interface/kitchen-shell", version = "0.0.18" }
 kitchen-contract = { path = "data/kitchen-contract", version = "0.0.18" }
 kitchen-time = { path = "data/kitchen-time", version = "0.0.18" }
@@ -198,6 +207,7 @@ memmap2 = "0.9"
 fs4 = { version = "1.1.1", default-features = false, features = ["sync"] }
 tokio-rustls = { version = "0.26.6", default-features = false, features = ["aws_lc_rs"] }
 prost-reflect = "0.16.5"
+kitchen-mcp = { path = "runtime/kitchen-mcp", version = "0.0.18" }
 kitchen-tools = { path = "runtime/kitchen-tools", version = "0.0.18" }
 # The status bar's CPU and memory meters
 sysinfo = { version = "0.40.5", default-features = false, features = ["system"] }
