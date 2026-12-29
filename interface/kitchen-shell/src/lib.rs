@@ -31,6 +31,7 @@ extern crate gpui_kit as gpui;
 
 pub mod activity;
 pub mod changes;
+pub mod closing;
 pub mod command;
 /// Jobs, environments and people: kitchen-services', drawn by the frame and its Settings.
 pub use kitchen_services::{env, jobs, people, project, python_env};

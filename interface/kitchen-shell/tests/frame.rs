@@ -140,3 +140,55 @@ fn key_chips_show_while_ctrl_is_held(cx: &mut TestAppContext) {
     assert!(shown(cx), "the setting keeps them shown");
     cx.update(|cx| set_show_keys(ShowKeys::WhileHeld, cx));
 }
+
+#[gpui_kit::test]
+fn closing_with_unsaved_work_asks_first(cx: &mut TestAppContext) {
+    use std::cell::Cell;
+    use std::rc::Rc;
+
+    use kitchen_shell::closing::{self, Unsaved};
+
+    let (window, _g) = open(cx);
+    // Two edits, and a save that fails the first time
+    let (edits, fails) = (Rc::new(Cell::new(2)), Rc::new(Cell::new(true)));
+    cx.update(|cx| {
+        let (edits, fails) = (edits.clone(), fails.clone());
+        closing::register(cx, move |_| {
+            let (left, fails) = (edits.clone(), fails.clone());
+            let save = Rc::new(move |_: &mut _, _: &mut _| {
+                if !fails.replace(false) {
+                    left.set(0);
+                }
+            });
+            (edits.get() > 0)
+                .then(|| Unsaved { what: format!("{} edits", edits.get()).into(), save })
+                .into_iter()
+                .collect()
+        });
+    });
+    let ask = |cx: &mut TestAppContext| {
+        cx.update_window(window, |_, window, cx| closing::close_window(window, cx)).unwrap();
+        frame(cx, window);
+        frame(cx, window);
+    };
+    let click = |cx: &mut TestAppContext, id: &'static str| {
+        cx.update_window(window, |_, window, cx| window.click(id, cx)).unwrap();
+        cx.run_until_parked();
+    };
+    let is_open = |cx: &mut TestAppContext| cx.update(|cx| cx.windows().contains(&window));
+
+    ask(cx);
+    click(cx, "closing-cancel");
+    assert!(is_open(cx) && edits.get() == 2, "cancel keeps the window and the edits");
+    frame(cx, window);
+
+    ask(cx);
+    click(cx, "closing-save");
+    assert!(is_open(cx), "a save that failed keeps the window open");
+    frame(cx, window);
+
+    ask(cx);
+    click(cx, "closing-save");
+    assert_eq!(edits.get(), 0);
+    assert!(!is_open(cx), "saved, then closed");
+}

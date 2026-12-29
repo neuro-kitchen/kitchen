@@ -101,6 +101,7 @@ impl Shell {
     /// The frame for `spec`; adds the frame's commands to the registry and focuses the frame.
     /// Bind the keys after ([`Registry::bind_keys`]), once every command is registered.
     pub fn new(spec: ShellSpec, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        crate::closing::guard(window, cx);
         let me = cx.entity().downgrade();
         spec.registry.extend(frame_commands(&me, &spec.workspaces, spec.open.is_some()));
         let people = spec.people.then(|| {

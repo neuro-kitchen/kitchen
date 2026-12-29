@@ -224,31 +224,34 @@ impl Shell {
         let centred =
             centred.map(|c| h_flex().absolute().top_0().left_0().size_full().items_center().justify_center().child(c));
         // GPUI clips to rectangles: the bars round their own corners inside a rounded frame
-        TitleBar::new().when(rounded, |t| t.rounded_t(px(WINDOW_RADIUS - 1.0))).child(
-            h_flex()
-                .relative()
-                .w_full()
-                .h(px(TITLE_BAR_H))
-                .gap(px(if fit.folded() { theme::XS } else { theme::SM }))
-                .pr(px(theme::SM))
-                .items_center()
-                .children(panels)
-                .child(mark)
-                .child(general)
-                .child(search)
-                .when(switcher.is_some(), |d| d.child(divider))
-                .children(switcher)
-                .children(inline)
-                .child(div().flex_1())
-                .children(project)
-                .children(person)
-                .children(remote)
-                .children(shared)
-                .children(toggles)
-                .children(theme_button)
-                .children(more)
-                .children(centred),
-        )
+        TitleBar::new()
+            .on_close_window(|_, window, cx| crate::closing::close_window(window, cx))
+            .when(rounded, |t| t.rounded_t(px(WINDOW_RADIUS - 1.0)))
+            .child(
+                h_flex()
+                    .relative()
+                    .w_full()
+                    .h(px(TITLE_BAR_H))
+                    .gap(px(if fit.folded() { theme::XS } else { theme::SM }))
+                    .pr(px(theme::SM))
+                    .items_center()
+                    .children(panels)
+                    .child(mark)
+                    .child(general)
+                    .child(search)
+                    .when(switcher.is_some(), |d| d.child(divider))
+                    .children(switcher)
+                    .children(inline)
+                    .child(div().flex_1())
+                    .children(project)
+                    .children(person)
+                    .children(remote)
+                    .children(shared)
+                    .children(toggles)
+                    .children(theme_button)
+                    .children(more)
+                    .children(centred),
+            )
     }
 
     fn menu_row(&self, fit: TitleFit) -> impl IntoElement {
@@ -440,7 +443,7 @@ pub(super) fn frame_commands(
         );
     }
     out.push(
-        CommandSpec::new("shell.quit", "Quit", IconName::WindowClose, |_, cx| cx.quit())
+        CommandSpec::new("shell.quit", "Quit", IconName::WindowClose, crate::closing::quit)
             .group("File")
             .hint("Close the app")
             .key("secondary-q")
