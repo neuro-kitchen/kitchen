@@ -23,6 +23,7 @@
 //! [`Pipeline::check`] finds every problem at once and gives a [`Plan`]: the order to run the nodes
 //! in (only those that lead to an output), each input's feed, the parameters with their defaults,
 //! what a disabled node passes on, and the margin the sources must be read with.
+//! [`Pipeline::version_key`] is what versions it for run keys.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -32,8 +33,9 @@ use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::catalog::Catalog;
-use crate::ops::Margin;
+use crate::ops::{Margin, OpSpec};
 use crate::params::{ParamValue, check_params};
+use crate::results::ContentId;
 use crate::types::Type;
 
 /// The pipeline format's version this crate reads and writes.
@@ -515,12 +517,44 @@ impl Pipeline {
         plan.margin = plan.margin_with(|_, op, _| catalog.get(op).map(|s| s.margin).unwrap_or_default());
         Ok(plan)
     }
+
+    /// What versions it for run keys, as [`OpSpec::version_key`] does an op: the hash of what
+    /// decides its numbers, once checked against `catalog` (every problem otherwise). In it: the
+    /// sources and outputs, and each node that leads to an output with its op, the op's own
+    /// version key, its parameters (defaults filled), its feeds and whether it is on. Not in it:
+    /// labels, places on the canvas, the order the edges were drawn in, nodes that lead nowhere.
+    pub fn version_key(&self, catalog: &Catalog) -> Result<String, Vec<Problem>> {
+        let plan = self.check(catalog)?;
+        let sources: BTreeMap<&String, Option<&Type>> =
+            plan.sources.iter().map(|name| (name, self.sources.get(name))).collect();
+        let nodes: BTreeMap<&String, serde_json::Value> = plan
+            .order
+            .iter()
+            .map(|id| {
+                let node = serde_json::json!({
+                    "op": plan.ops[id],
+                    "version": catalog.get(&plan.ops[id]).map(OpSpec::version_key),
+                    "params": plan.params[id],
+                    "inputs": plan.inputs[id],
+                    "enabled": self.nodes[id].enabled,
+                });
+                (id, node)
+            })
+            .collect();
+        let decides = serde_json::json!({
+            "app": self.app,
+            "sources": sources,
+            "nodes": nodes,
+            "outputs": plan.outputs,
+        });
+        Ok(ContentId::of_json(&decides).into())
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ops::{OpSpec, PortSpec};
+    use crate::ops::{Language, OpSource, PortSpec};
     use crate::params::ParamSpec;
 
     fn catalog() -> Catalog {
@@ -642,6 +676,90 @@ mod tests {
         // Otsu cannot pass an image on as a mask
         g.nodes.get_mut("otsu").unwrap().enabled = false;
         assert!(g.check(&catalog()).unwrap_err().iter().any(|p| p.message.contains("cannot be turned off")));
+    }
+
+    fn key(g: &Pipeline) -> String {
+        g.version_key(&catalog()).unwrap()
+    }
+
+    #[test]
+    fn the_version_key_follows_what_changes_the_numbers() {
+        let base = key(&graph());
+        assert!(ContentId::parse(&base).is_ok());
+        assert_eq!(base, key(&graph()));
+        let mut param = graph();
+        param.nodes.get_mut("blur").unwrap().params.insert("sigma".into(), ParamValue::Number(4.0));
+        assert_ne!(key(&param), base, "a parameter");
+        let mut wiring = graph();
+        wiring.connect(e("nuclei"), e("otsu.image"));
+        assert_ne!(key(&wiring), base, "the wiring");
+        let mut off = graph();
+        off.nodes.get_mut("blur").unwrap().enabled = false;
+        assert_ne!(key(&off), base, "a node turned off");
+        let mut output = graph();
+        output.outputs.insert("mask".into(), e("and.mask"));
+        assert_ne!(key(&output), base, "what is written");
+        let mut bad = graph();
+        bad.nodes.get_mut("blur").unwrap().op = "nope".into();
+        assert!(bad.version_key(&catalog()).is_err(), "a pipeline that does not check has none");
+    }
+
+    #[test]
+    fn the_version_key_follows_every_ops_version() {
+        let base = key(&graph());
+        let mut c = catalog();
+        // Built in: its number
+        let otsu = c.get("otsu").unwrap().clone();
+        c.add(otsu.clone().version(2)).unwrap();
+        let bumped = graph().version_key(&c).unwrap();
+        assert_ne!(bumped, base);
+        // A tool's: its number too
+        let tool = |version| {
+            let mut s = otsu.clone().version(version);
+            s.source = OpSource::Tool { tool: "seg".into(), operation: "otsu".into() };
+            s
+        };
+        c.add(tool(1)).unwrap();
+        let first = graph().version_key(&c).unwrap();
+        c.add(tool(2)).unwrap();
+        assert_ne!(graph().version_key(&c).unwrap(), first);
+        // A script: its hash
+        let script = |hash: &str| {
+            let mut s = otsu.clone();
+            s.source = OpSource::Script { path: "otsu.py".into(), language: Language::Python, hash: hash.into() };
+            s
+        };
+        c.add(script("sha256:aa")).unwrap();
+        let before = graph().version_key(&c).unwrap();
+        c.add(script("sha256:bb")).unwrap();
+        assert_ne!(graph().version_key(&c).unwrap(), before, "an edited script");
+    }
+
+    #[test]
+    fn the_version_key_ignores_how_it_is_drawn_and_written() {
+        let base = key(&graph());
+        let mut g = graph();
+        let blur = g.nodes.get_mut("blur").unwrap();
+        blur.at = Some([10.0, 20.0]);
+        blur.label = Some("Smooth".into());
+        g.layout.sources.insert("nuclei".into(), [0.0, 5.0]);
+        g.layout.outputs.insert("mask".into(), [90.0, 5.0]);
+        g.edges.reverse();
+        assert_eq!(key(&g), base);
+        // blur2 leads to no output
+        g.nodes.remove("blur2");
+        g.edges.retain(|x| x.1.node != "blur2");
+        assert_eq!(key(&g), base);
+        // A default left out or written, a whole number given for a number
+        let sigma = |v: Option<ParamValue>| {
+            let mut g = graph();
+            let params = &mut g.nodes.get_mut("blur").unwrap().params;
+            params.clear();
+            params.extend(v.map(|v| ("sigma".to_string(), v)));
+            key(&g)
+        };
+        assert_eq!(sigma(None), sigma(Some(ParamValue::Number(2.0))));
+        assert_eq!(sigma(None), sigma(Some(ParamValue::Integer(2))));
     }
 
     #[test]

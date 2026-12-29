@@ -24,7 +24,7 @@ Every run of an op (or a pipeline) leaves one record:
 | Field | Meaning |
 |---|---|
 | `run` | Its ID |
-| `op` | The op's `id` and `version` (or hash) |
+| `op` | The op's `id` and `version` (a script's, a recipe's or a pipeline's is a hash) |
 | `params` | Every parameter, defaults filled |
 | `inputs` | Port → result IDs (or, for a source the app reads, the source's description and its ID) |
 | `outputs` | Port → result IDs |
@@ -39,7 +39,9 @@ Records are appended and never edited. A correction is a new run.
 
 ## 3.3 Run keys and reuse
 
-`run_key` is a hash of: the op's id and version, the parameters, the input result IDs. Run
+`run_key` is a hash of: the op's id and version, the parameters (defaults filled), the input result
+IDs. A pipeline's version covers the version of every op that leads to an output
+([§4.1](04-pipelines.md)), so an op whose numbers changed runs again wherever it is used. Run
 options and metrics are not in it: they change how fast, not what. Two runs
 with the same key would produce the same results, so the runtime reuses the earlier results instead
 of running again (and records that it did). Never reused:

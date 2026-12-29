@@ -24,7 +24,12 @@
 - **Edges**: `node.port` or a source's name, to `node.port`.
 - **Outputs**: what the run keeps, by name.
 
-A pipeline's content hash is its version. What it holds is processing only: how a result is drawn
+A pipeline's **version** is a hash of what decides its numbers: its sources and outputs, and for each
+node that leads to an output, the op and the op's version ([§2.1](02-ops.md)), its parameters
+(defaults filled), its feeds and whether it is enabled. A node's label, its place on the canvas and
+the order edges are listed in are not in it: moving or renaming a node never causes a new run.
+
+What a pipeline holds is processing only: how a result is drawn
 (a view, its colours) belongs to the screen's view-model, which names a pipeline output; how it
 runs (device, piece size, threads) is an option of each run ([§6.1](06-runtime-api.md)), so the
 same pipeline runs anywhere.

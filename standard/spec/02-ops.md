@@ -15,13 +15,13 @@ sequence across apps ([§4.6](04-pipelines.md)).
 | Field | Meaning |
 |---|---|
 | `id` | Unique within its namespace: `dspk:highpass`, `lucem:watershed`, `script:local_contrast` |
-| `version` | Built-in and tool ops: a whole number every op declares, starting at 1, bumped by its app or tool when the op's behaviour changes (a test of golden outputs per op catches a forgotten bump). Scripts and recipes: their content hash |
+| `version` | Built-in and tool ops: a whole number every op declares, starting at 1, bumped by its app or tool when the op's behaviour changes: when the same input and parameters give other numbers (a test of golden outputs per op catches a forgotten bump). Scripts: their content hash. Recipes: §2.3 |
 | `title`, `family`, `summary` | For people: its name, its group in menus, one line |
 | `inputs` | Ports: name, type(s), optional or not, one or many |
 | `outputs` | Ports: name, type (at least one) |
 | `params` | Name, kind (number with range and unit, whole number, switch, text, choice), default, a hint |
 | `margin` | How far it looks beyond a piece, per axis: pixels around a tile, samples before and after a window. When the reach follows its parameters (a blur's sigma) or the data (a pyramid level's scale), this is the margin at its defaults, and the app's engine asks the op for its margin at the parameters it runs with ([§4.2](04-pipelines.md)) |
-| `source` | Where its code is: built in (app, version), a script (path, language, hash), a tool (name, operation, version), or a recipe (the pipeline's hash) |
+| `source` | Where its code is: built in (app, version), a script (path, language, hash), a tool (name, operation, version), or a recipe (its version, §2.3) |
 | `finish` | Optional: how the outputs of its pieces are joined after the last one (lucem's labels stitched across tiles). Without it, outputs are joined in piece order ([§4.3](04-pipelines.md)) |
 | `effects` | Set when the op acts outside the store (uploads to an archive, drives an instrument, sends a message, deletes a file): it is never reused from an earlier run, never previewed, and asks before each run unless the person allowed it for the session. Unset for nearly every op |
 | `available` | Whether it can run here, and why not ("weights not downloaded", "needs CUDA"); a tool op that can be installed says so ([§6.1](06-runtime-api.md) `op.install`) |
@@ -78,7 +78,8 @@ A pipeline becomes an op when saved as one:
 - its inputs are the pipeline's sources, its outputs the pipeline's outputs;
 - its parameters are the ones the author chooses to expose (`threshold` from the node `detect`),
   the rest fixed;
-- its version is the pipeline's content hash, which includes the hashes of its scripts;
+- its version is the pipeline's ([§4.1](04-pipelines.md)), hashed with the parameters it exposes: it
+  changes when the version of any op inside changes;
 - its margin is computed from the ops inside.
 
 From outside it is an op like any other: it can be in a menu, a pipeline, or a button.
