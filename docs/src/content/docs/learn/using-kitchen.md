@@ -48,7 +48,9 @@ tag it names, as CI does.
 | GPU or CPU ops | kitchen-compute, kitchen-math, kitchen-threads |
 | Ops in pipelines | kitchen-contract, kitchen-engine, kitchen-scripts |
 | A runtime (desktop, server, notebook) | kitchen-client, kitchen-store, kitchen-server, kitchen-network |
+| Agents working with it, no window open | kitchen-mcp |
 | A browser build | kitchen-web, kitchen-wire, kitchen-threads |
+| Panels people write as scripts | kitchen-panels |
 | A desktop app | kitchen-ui, kitchen-shell, kitchen-pipeline, kitchen-editor, kitchen-services |
 | Plots and views (time, a scene) | kitchen-plot, kitchen-views, kitchen-time, kitchen-scene, kitchen-scene-store |
 | Tables | kitchen-dataframe, kitchen-table |

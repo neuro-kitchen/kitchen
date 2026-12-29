@@ -329,6 +329,13 @@ pub struct ShellSpec {
     pub help_links: Vec<HelpLink>,
     /// Its workspaces, in the switcher's order.
     pub workspaces: Vec<WorkspaceSpec>,
+    /// Its panels, around whichever workspace shows ([`super::PanelSpec`]).
+    pub panels: Vec<super::PanelSpec>,
+    /// Where the layout of the panels is kept (none: it lasts as long as the window).
+    pub layout: crate::layout::LayoutFiles,
+    /// Starts with the built-in layout and script panels off, whatever the layout file says; also
+    /// so with `--safe` or `KITCHEN_SAFE=1` ([`crate::layout::safe_start`]).
+    pub safe: bool,
     /// Its Settings sections (after the built-in Appearance).
     pub settings: Vec<SettingsSection>,
     /// Its Programs pages (what it installs beside itself: sorter programs, models); none: no
@@ -437,6 +444,9 @@ impl ShellSpec {
             help_menu: Vec::new(),
             help_links: Vec::new(),
             workspaces,
+            panels: Vec::new(),
+            layout: crate::layout::LayoutFiles::default(),
+            safe: false,
             settings: Vec::new(),
             programs: Vec::new(),
             layout_toggles: Vec::new(),

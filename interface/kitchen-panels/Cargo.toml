@@ -1,0 +1,34 @@
+[package]
+name = "kitchen-panels"
+description = "Panels of a neuro-kitchen app written as scripts, drawn natively: loaded from folders, reloaded when a file is saved, reaching the app only through its runtime"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository = "https://github.com/neuro-kitchen/kitchen"
+publish.workspace = true
+readme = "README.md"
+
+# Nothing for a browser: the script engine does not build there, and a page keeps its own screens
+[target.'cfg(not(target_family = "wasm"))'.dependencies]
+async-channel.workspace = true
+# The script engine. It is young: none of its types are in this crate's API
+gpui-shell.workspace = true
+gpui-kit.workspace = true
+kitchen-client.workspace = true
+kitchen-shell.workspace = true
+kitchen-ui.workspace = true
+# Saved files reload their panel: the system says so (gpui-component watches its themes with it)
+notify.workspace = true
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[target.'cfg(not(target_family = "wasm"))'.dev-dependencies]
+gpui-kit = { workspace = true, features = ["test-support"] }
+kitchen-contract.workspace = true
+
+[[bin]]
+name = "kitchen-panels"
+path = "src/bin/kitchen-panels.rs"

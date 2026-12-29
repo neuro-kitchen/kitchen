@@ -30,6 +30,7 @@ crates = [
     "kitchen-client",
     "kitchen-wire",
     "kitchen-server",
+    "kitchen-mcp",
     "kitchen-web",
     "kitchen-network",
     "kitchen-stream",
@@ -42,7 +43,7 @@ crates = [
 [[layers]]
 name = "interface"
 # interface/: reaches the runtime only through its client (from phase 2, step 4)
-crates = ["kitchen-ui", "kitchen-table", "kitchen-plot", "kitchen-views", "kitchen-shell", "kitchen-editor", "kitchen-pipeline", "kitchen-chat"]
+crates = ["kitchen-ui", "kitchen-table", "kitchen-plot", "kitchen-views", "kitchen-shell", "kitchen-panels", "kitchen-editor", "kitchen-pipeline", "kitchen-chat"]
 
 [[layers]]
 name = "playground"

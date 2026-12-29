@@ -13,7 +13,7 @@ spec, `docs/` this site, `tools/` scripts for the apps (`serve-isolated.ts`). Ea
 | Where | Crates |
 |---|---|
 | crates.io (0.0.16) | kitchen-contract, kitchen-dataframe, kitchen-time, kitchen-scene, kitchen-services, kitchen-downloads, kitchen-tools, kitchen-scene-store, kitchen-ui, kitchen-table, kitchen-plot, kitchen-views, kitchen-shell |
-| git tag `v0.0.16` | kitchen-engine, kitchen-scripts, kitchen-store, kitchen-client, kitchen-wire, kitchen-server, kitchen-web, kitchen-network, kitchen-threads, kitchen-editor, kitchen-pipeline, kitchen-chat |
+| git tag `v0.0.16` | kitchen-engine, kitchen-scripts, kitchen-store, kitchen-client, kitchen-wire, kitchen-server, kitchen-mcp, kitchen-web, kitchen-network, kitchen-threads, kitchen-panels, kitchen-editor, kitchen-pipeline, kitchen-chat |
 
 Take every kitchen crate from one source ([Using kitchen](../../learn/using-kitchen/)).
 
@@ -53,6 +53,7 @@ Take every kitchen crate from one source ([Using kitchen](../../learn/using-kitc
 | `kitchen-client` | The runtime API's calls as data, the `Runtime` trait, the in-process runtime | `Runtime`, `Local`, `Runner`, `Job`, `Request`, `Answer`, `Caller` |
 | `kitchen-wire` | The runtime API in protobuf, the framing, data chunks (raw arrays, Arrow IPC; lz4 or zstd) | `encode_request`, `read_frame` |
 | `kitchen-server` | The runtime API served over WebTransport (HTTP/3), and over Connect, gRPC and gRPC-Web on TCP; `Remote`, the native client | `Server`, `ServerOptions`, `Http`, `Remote`, `admin`, `remotes` |
+| `kitchen-mcp` | Any runtime as an MCP server over stdio, no window needed: documents, sources, runs and the app's own calls as an agent's tools; the protocol kitchen-chat serves its commands with | `RuntimeTools`, `McpServer`, `Tools`, `serve_stdio` |
 | `kitchen-web` | The runtime API from a browser page: the page's link, signing in, the engine worker, the start page and its scripts | `page::PageLink`, `sign_in`, `worker::answer` |
 | `kitchen-network` | Who may connect: the service's names, a certificate authority, pairing with a short code, TLS for QUIC | `Service`, `set_service`, `auth::Authority`, `pair` |
 | `kitchen-threads` | Data work split over rayon, or over web workers in a page built with threads | `run`, `join`, `threads` |
@@ -68,7 +69,8 @@ Take every kitchen crate from one source ([Using kitchen](../../learn/using-kitc
 | `kitchen-table` | The table surface: virtualized rows, column summaries, paged sources, colour rules, row thumbnails | `TableView`, `RowSource`, `DataFrameRows` |
 | `kitchen-plot` | Live charts: layers in the data's units, every statistics, xy, series and spatial builder, CPU drawing off the UI thread, zoom, pan, lasso, picks; the plot catalog every app lists, and a table's rows as any plot drawn live; `ChartView` behind `gpui` | `Chart`, `charts::*`, `catalog::PlotKind`, `table::{resolve, chart}`, `draw`, `gpui::ChartView` |
 | `kitchen-views` | The dock, one clock and one selection per workspace, the time panel, plot views, frame views with overlays, blueprints, video | `container`, `Clock`, `SelectionModel`, `TimePanel`, `PlotView`, `FrameView`, `Blueprint` |
-| `kitchen-shell` | The frame: commands and search, title, menu and status bars, jobs, Settings, Programs, the Changes panel, the file picker, `keybindings.toml`; the start screen every app shares | `ShellSpec`, `Shell`, `command::Registry`, `keys`, `home::Home` |
+| `kitchen-shell` | The frame: commands and search, title, menu and status bars, jobs, Settings, Programs, the Changes panel, the file picker, `keybindings.toml`; the panels around the workspace and their layout file; the start screen every app shares | `ShellSpec`, `Shell`, `command::Registry`, `PanelSpec`, `Layout`, `keys`, `home::Home` |
+| `kitchen-panels` | Panels written as scripts and drawn natively: loaded from folders, loaded again when a file is saved, stopped when they hang; `kitchen-panels new` and `check` | `Panels`, `Host`, `Values`, `check` |
 | `kitchen-editor` | The Code workspace: scripts that become commands and ops, change marks, external editors, completions, language servers, the Console; Code on the table (Python, Rust and SQL steps) | `CodeWorkspace`, `ConsoleView` (`for_table`), `Session`, `TableHost` |
 | `kitchen-pipeline` | The Pipeline workspace: the canvas, the inspector, the toolbar | `PipelineHost`, `PipelineWorkspace` |
 | `kitchen-chat` | The agent workspace and the MCP host serving the registered commands; ACP agents | `host`, `acp`, `workspace` |

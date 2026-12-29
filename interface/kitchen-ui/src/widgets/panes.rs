@@ -162,7 +162,7 @@ impl Render for PaneResize {
 
 /// A pane edge's look: nothing at rest (the gap between the cards is the divider; a hairline
 /// on the card's edge read as a light seam), a pill while hovered or dragged.
-fn edge_look(h: &ResizeHandleContext, _: &mut Window, _: &mut App) -> Option<AnyElement> {
+pub fn pane_edge_look(h: &ResizeHandleContext, _: &mut Window, _: &mut App) -> Option<AnyElement> {
     let (len, alpha) = match h.state() {
         ResizeHandleState::Idle => return None,
         ResizeHandleState::Hovered => (20., 0.35),
@@ -186,7 +186,7 @@ pub fn pane_edge(key: &'static str, side: PaneSide, offset: f32) -> impl IntoEle
     };
     resize_handle::<PaneResize, PaneResize>(SharedString::from(format!("pane-edge-{key}")), axis)
         .inside(edge)
-        .with_appearance(Rc::new(edge_look))
+        .with_appearance(Rc::new(pane_edge_look))
         .on_drag(PaneResize { key, side, offset }, |d, _, _, cx| cx.new(|_| d.clone()))
 }
 

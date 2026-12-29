@@ -570,6 +570,16 @@ impl Render for Shell {
                         .on_click(close),
                 ))
         });
+        // The workspace, a card, with the open panels around it
+        let card = div()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .rounded(px(theme::RADIUS_LG))
+            .overflow_hidden()
+            .bg(color::panel())
+            .child(self.workspace().view.clone());
+        let body = self.with_panels(card.into_any_element(), fit, window, cx);
         let keys = kitchen_ui::widgets::keys_shown(window, cx);
         let shell = v_flex()
             .id("shell")
@@ -604,19 +614,12 @@ impl Render for Shell {
             .child(self.title_bar(rounded, fit, keys, window, cx))
             .child(self.menu_row(fit))
             .child(
-                div()
+                super::panels::resizes(div(), cx)
                     .flex_1()
                     .min_h_0()
                     .relative()
                     .p(px(theme::PANE_GAP))
-                    .child(
-                        div()
-                            .size_full()
-                            .rounded(px(theme::RADIUS_LG))
-                            .overflow_hidden()
-                            .bg(color::panel())
-                            .child(self.workspace().view.clone()),
-                    )
+                    .child(body)
                     .children(drawer),
             )
             .child(self.status_bar(rounded, window, cx))

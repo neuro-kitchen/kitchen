@@ -17,6 +17,7 @@
 //!   agent's proposed change reviewed hunk by hunk.
 //! - [`picker`] and [`picker_view`]: the file picker File → Open… brings up: the folder model
 //!   (tested without a window) and its popup.
+//! - [`layout`]: where the panels around the workspace are, as a readable file; the safe start.
 //! - [`home`]: the start screen every app shows when nothing is open (its name, ways to open
 //!   something, walkthroughs, Recent and Samples), filled by the app.
 //! - [`container`]: the view container: a dock of views, "Add view or container", arrangements,
@@ -40,6 +41,7 @@ pub use kitchen_views::container;
 pub mod frame;
 pub mod home;
 pub mod keys;
+pub mod layout;
 pub mod people_view;
 pub mod picker;
 pub mod picker_view;
@@ -50,9 +52,10 @@ pub use changes::{Baseline, ChangesEvent, ChangesPanel};
 pub use command::{CommandSpec, MenuItem, MenuProvider, MenuSpec, Registry, RunCommand};
 pub use container::{AddViewDialog, Arrangement, DialogEvent, ViewOption};
 pub use frame::{
-    HelpLink, OpenSpec, Placement, ProgramsPage, RemoteSpec, SettingsSection, Shell, ShellEvent, ShellSpec,
+    HelpLink, OpenSpec, PanelSpec, Placement, ProgramsPage, RemoteSpec, SettingsSection, Shell, ShellEvent, ShellSpec,
     StatusItems, TitleFit, WorkspaceSpec, fit, frame_rounded, resize_edge,
 };
+pub use layout::{Layout, LayoutFiles};
 pub use picker::{FileKind, Picker};
 pub use picker_view::{FilePickerView, PickerEvent};
 pub use search::{Search, SearchEvent};

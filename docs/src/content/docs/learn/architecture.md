@@ -10,14 +10,15 @@ is in exactly one layer.
 ```text
 ┌───────────────────────────────────────────────────────────────────────────────┐
 │ interface/   kitchen-ui · kitchen-table · kitchen-plot · kitchen-views        │
-│              kitchen-shell · kitchen-editor · kitchen-pipeline · kitchen-chat │
+│              kitchen-shell · kitchen-panels · kitchen-editor                  │
+│              kitchen-pipeline · kitchen-chat                                  │
 │              reaches the runtime only through kitchen-client                  │
 ├───────────────────────────────────────────────────────────────────────────────┤
 │ runtime/     kitchen-engine · kitchen-scripts · kitchen-store                 │
 │              kitchen-services · kitchen-client · kitchen-wire                 │
-│              kitchen-server · kitchen-web · kitchen-network                   │
-│              kitchen-threads · kitchen-downloads · kitchen-tools              │
-│              kitchen-scene-store                                              │
+│              kitchen-server · kitchen-mcp · kitchen-web                       │
+│              kitchen-network · kitchen-threads · kitchen-downloads            │
+│              kitchen-tools · kitchen-scene-store                              │
 ├───────────────────────────────────────────────────────────────────────────────┤
 │ data/        kitchen-contract · kitchen-dataframe · kitchen-time              │
 │              kitchen-scene                                                    │
@@ -53,11 +54,15 @@ web workers.
 
 The runtime API is one set of calls (`kitchen-client`: `Request`, `Answer`, the `Runtime`
 trait). It is answered in-process by `Local`, over the network by `kitchen-server` (WebTransport,
-or Connect and gRPC on TCP), and in a browser by `kitchen-web`. `kitchen-wire` is its protobuf
+or Connect and gRPC on TCP), and in a browser by `kitchen-web`; `kitchen-mcp` gives any of
+them to an agent as MCP tools, with no window open. `kitchen-wire` is its protobuf
 form, and `kitchen-network` covers who may connect (a certificate authority, pairing with a short
 code, TLS).
 
 ## interface/: one frame
+
+`kitchen-panels` draws panels people write as scripts, which reach the app only through its
+runtime ([Panels](../../apps/panels/)).
 
 `kitchen-shell` is the frame. An app registers its commands, workspaces and Settings, and gets
 the menus, search (Ctrl+K), keys, status bar, jobs and the start screen (`kitchen_shell::home`).

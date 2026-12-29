@@ -11,7 +11,8 @@
 //!   app says what it opens: [`OpenSpec`]), the app's own (Open recent, Save, Export…), Settings
 //!   and Quit.
 //! - **Menu row**: the current workspace's menus, built from the registry.
-//! - **Body**: the current workspace's view, a card on the chrome.
+//! - **Body**: the current workspace's view, a card on the chrome, and around it the open panels
+//!   ([`PanelSpec`]), where the layout says ([`crate::layout`]).
 //! - **Status bar**: a status line, the running jobs ([`crate::jobs`]) with a cancel button each,
 //!   and this computer's load (CPU, memory).
 //! - **Settings** (Ctrl+,): sections on the left (Appearance, built in, then the app's), the
@@ -32,7 +33,8 @@
 //! The frame adds its own commands to the registry (`shell.search`, `shell.settings`,
 //! `shell.theme`, `shell.open`, `shell.quit`, `shell.panels`, `shell.workspace.<id>`), so they are
 //! in the search and an agent's tools too. Keys: Ctrl/⌘+1…9 the views in order, Ctrl/⌘+Alt+P
-//! Pipeline, Ctrl/⌘+Alt+C Code, Ctrl/⌘+O Open…, Ctrl/⌘+\ the Panels drawer.
+//! Pipeline, Ctrl/⌘+Alt+C Code, Ctrl/⌘+O Open…, Ctrl/⌘+\ the Panels drawer, Ctrl/⌘+Alt+0 the built-in
+//! layout again.
 
 use gpui_kit::assets::IconName;
 use gpui_kit::{
@@ -49,11 +51,13 @@ use crate::picker_view::{FilePickerView, PickerEvent};
 use crate::search::{Search, SearchEvent};
 
 mod dialog;
+mod panels;
 mod programs;
 mod render;
 mod settings;
 mod spec;
 
+pub use panels::{PanelSpec, PanelView, RESTORE, RESTORE_KEY};
 use render::{PEOPLE, frame_commands, people_commands};
 pub use render::{frame_rounded, resize_edge};
 pub use spec::*;
@@ -71,6 +75,8 @@ pub struct Shell {
     /// Whether the Panels drawer is open (narrow windows).
     drawer_open: bool,
     workspaces: Vec<WorkspaceSpec>,
+    /// The panels around the workspace, and where they are.
+    panels: panels::Panels,
     sections: Vec<SettingsSection>,
     layout_toggles: Vec<SharedString>,
     remote: Option<RemoteSpec>,
@@ -109,6 +115,9 @@ impl Shell {
             spec.registry.provide("people", |_| crate::people_view::menu_items());
             cx.new(|cx| crate::people_view::PeopleSettings::new(window, cx))
         });
+        let (panels, notice) = panels::Panels::new(spec.panels, spec.layout, spec.safe || crate::layout::safe_start());
+        spec.registry.extend(panels.commands(&me));
+        spec.registry.provide(panels::PANELS_MENU, panels.menu());
         // File: Open…, the app's items, Settings, Quit
         let mut file_items = Vec::new();
         if spec.open.is_some() {
@@ -132,6 +141,8 @@ impl Shell {
         if spec.workspaces.iter().any(|w| w.drawer.is_some()) {
             view_items.push(MenuItem::command("shell.panels"));
         }
+        // The side panels, when there are any
+        view_items.push(MenuItem::provided(panels::PANELS_MENU));
         view_items.push(MenuItem::command("shell.theme"));
         let mut help_items = spec.help_menu;
         // Programs (when the app registered pages): a command, in Help and the title bar
@@ -175,6 +186,7 @@ impl Shell {
             cx.notify();
         })];
         subs.push(cx.observe_window_appearance(window, |_, _, cx| cx.notify()));
+        subs.extend(panels::Panels::save_at_the_end(cx));
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
         let shell = Self {
@@ -188,6 +200,7 @@ impl Shell {
             picker: None,
             drawer_open: false,
             workspaces: spec.workspaces,
+            panels,
             sections: spec.settings,
             layout_toggles: {
                 // Programs beside the layout toggles, when the app has pages
@@ -208,7 +221,7 @@ impl Shell {
             programs_pages: spec.programs,
             programs: None,
             accent,
-            status: "Ready".into(),
+            status: notice.unwrap_or_else(|| "Ready".into()).into(),
             project: None,
             meters: None,
             focus,

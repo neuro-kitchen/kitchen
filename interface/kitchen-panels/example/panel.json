@@ -1,0 +1,8 @@
+{
+  "id": "open-files",
+  "title": "Open files",
+  "icon": "file-text",
+  "hint": "The open documents: who changed each last, undo and save",
+  "sides": ["right", "left", "bottom"],
+  "calls": ["docs", "subscribe", "doc.undo", "doc.save"]
+}

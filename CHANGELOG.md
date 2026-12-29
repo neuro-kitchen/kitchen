@@ -24,6 +24,19 @@ All notable changes to kitchen are written here. The format follows
   call that changes something is never sent twice.
 - **`doc.discard`** throws a document's unsaved edits away (`Documents::discard`).
 - **kitchen-web**: pages subscribe to changes and cancel calls.
+- **kitchen-mcp** (new): the core API as MCP tools, so an agent works on the same documents, runs and
+  views as the open app. kitchen-chat's own MCP server is this one now.
+- **kitchen-panels** (new): side panels written as scripts, reloaded when their file is saved. A script
+  reaches the app through the calls its `panel.json` lists and nothing else; one that fails or never
+  ends is stopped and the app goes on (`--safe` starts without them). `kitchen-panels check` and
+  `types` for whoever writes one. The script engine (gpui-shell) is behind this crate alone.
+- **kitchen-shell: layouts** kept in a file, and places for panels an app does not know beforehand.
+- **kitchen-client: an app's own work as runs** (`Runner::app_start`, `AppRun`): the runtime starts it,
+  tells how far it is, cancels and records it. `Limit` keeps a client to the files it may name.
+- **`Change::Overview`**: a stored overview of a signal, told as it is made.
+- **kitchen-contract: op versions** (`OpSpec.version`, `versions`): what each version changed. A
+  manifest's file has a form version, and a newer one is refused, not guessed at.
+- **kitchen-server: the view asked for last is sent first** (`SourceView.order`).
 - A call no longer wanted is cancelled (`call_cancellable`, a reset stream, a lost session), and the
   runtime stops working on it.
 

@@ -52,7 +52,7 @@ pub use page_bar::{PAGE_BAR_W, PageBar, PageItem, page_bar};
 pub use panel_header::{HEADER_HEIGHT, PanelHeader, hidden_pane};
 pub use panes::{
     MAX_PANE, MIN_PANE, OnRailClick, PaneResize, PaneSide, RAIL_W, RailItem, RailMenu, pane, pane_corners,
-    pane_drag_size, pane_edge, rail, rail_groups,
+    pane_drag_size, pane_edge, pane_edge_look, rail, rail_groups,
 };
 pub use row::row;
 pub use section::Section;
