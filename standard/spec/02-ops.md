@@ -15,7 +15,7 @@ sequence across apps ([§4.6](04-pipelines.md)).
 | Field | Meaning |
 |---|---|
 | `id` | Unique within its namespace: `dspk:highpass`, `lucem:watershed`, `script:local_contrast` |
-| `version` | Built-in and tool ops: a whole number every op declares, starting at 1, bumped by its app or tool when the op's behaviour changes: when the same input and parameters give other numbers (a test of golden outputs per op catches a forgotten bump). Scripts: their content hash. Recipes: §2.3 |
+| `version` | Built-in and tool ops: a whole number every op declares, starting at 1, bumped by its app or tool when the op's behaviour changes: when the same input and parameters give other numbers (a test of golden outputs per op catches a forgotten bump). `versions` lists the older ones whose code the app keeps, each with a sentence on what changed and why: a step made with one runs with it (§4.1), and taking the newest is the user's choice. Scripts: their content hash. Recipes: §2.3 |
 | `title`, `family`, `summary` | For people: its name, its group in menus, one line |
 | `inputs` | Ports: name, type(s), optional or not, one or many |
 | `outputs` | Ports: name, type (at least one) |

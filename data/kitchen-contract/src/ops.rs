@@ -180,6 +180,23 @@ fn is_true(v: &bool) -> bool {
     *v
 }
 
+/// One version of an op whose numbers changed: what a step made with it keeps computing.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct OpVersion {
+    /// Its number, from 1.
+    pub version: u32,
+    /// What changed from the version before and why, in one sentence; empty for the first.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub changed: String,
+}
+
+impl OpVersion {
+    /// Version `version`, which `changed` this.
+    pub fn new(version: u32, changed: impl Into<String>) -> Self {
+        Self { version, changed: changed.into() }
+    }
+}
+
 /// What an op is: everything a menu, an inspector, a pipeline check, an agent and the runtime need
 /// to know, without running it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -190,6 +207,10 @@ pub struct OpSpec {
     /// Scripts and recipes are versioned by their hash ([`OpSpec::version_key`]).
     #[serde(default = "one", skip_serializing_if = "is_one")]
     pub version: u32,
+    /// Built-in ops that keep the code of older versions: every version that can still run, oldest
+    /// first, [`OpSpec::version`] last. Empty: only that one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub versions: Vec<OpVersion>,
     /// Its name for people.
     pub title: String,
     /// Its group in the Operations menu (`Filter`, `Detect`).
@@ -232,6 +253,7 @@ impl OpSpec {
         Self {
             id: id.into(),
             version: 1,
+            versions: Vec::new(),
             title: title.into(),
             family: String::new(),
             summary: String::new(),
@@ -294,6 +316,13 @@ impl OpSpec {
         self
     }
 
+    /// Sets every version that can still run, oldest first; the last is the op's version.
+    pub fn versions(mut self, versions: impl IntoIterator<Item = OpVersion>) -> Self {
+        self.versions = versions.into_iter().collect();
+        self.version = self.versions.last().map_or(self.version, |v| v.version);
+        self
+    }
+
     /// Sets how its pieces are joined.
     pub fn finish(mut self, finish: impl Into<String>) -> Self {
         self.finish = Some(finish.into());
@@ -321,6 +350,42 @@ impl OpSpec {
         }
     }
 
+    /// Whether its code for `version` is here.
+    pub fn computes(&self, version: u32) -> bool {
+        version == self.version || self.versions.iter().any(|v| v.version == version)
+    }
+
+    /// The version a step pinned to `pinned` runs with, or why none can. A step that says none is
+    /// one from before versions were kept: version 1, or the op's only one where 1 is not kept.
+    pub fn runs(&self, pinned: Option<u32>) -> Result<u32, String> {
+        match pinned {
+            None if self.computes(1) => Ok(1),
+            None => Ok(self.version),
+            Some(v) if self.computes(v) => Ok(v),
+            Some(v) if v > self.version => Err(format!(
+                "made with version {v} of {}, newer than the {} this app has: update the app",
+                self.title, self.version
+            )),
+            Some(v) => Err(format!(
+                "made with version {v} of {}, which this app no longer has (it has {})",
+                self.title, self.version
+            )),
+        }
+    }
+
+    /// [`OpSpec::version_key`] of the step that runs with `version`.
+    pub fn version_key_at(&self, version: u32) -> String {
+        match &self.source {
+            OpSource::Script { .. } | OpSource::Recipe { .. } => self.version_key(),
+            OpSource::Builtin | OpSource::Tool { .. } => format!("v{version}"),
+        }
+    }
+
+    /// The versions after `version`, oldest first: what taking the newest changes.
+    pub fn changes_since(&self, version: u32) -> impl Iterator<Item = &OpVersion> {
+        self.versions.iter().filter(move |v| v.version > version)
+    }
+
     /// The input `name`.
     pub fn input_port(&self, name: &str) -> Option<&PortSpec> {
         self.inputs.iter().find(|p| p.name == name)
@@ -343,6 +408,15 @@ impl OpSpec {
         }
         if self.version == 0 {
             return Err(format!("{id}: versions start at 1"));
+        }
+        if let Some(last) = self.versions.last() {
+            let rising = self.versions.windows(2).all(|w| w[0].version < w[1].version);
+            if self.versions[0].version == 0 || !rising || last.version != self.version {
+                return Err(format!("{id}: its versions rise from 1 to {}", self.version));
+            }
+            if let Some(v) = self.versions.iter().find(|v| v.version > 1 && v.changed.trim().is_empty()) {
+                return Err(format!("{id}: version {} does not say what changed", v.version));
+            }
         }
         if !self.available && self.unavailable.is_none() {
             return Err(format!("{id}: unavailable without a reason"));
@@ -423,6 +497,26 @@ mod tests {
         // The name before the standard still reads
         let old: OpSpec = serde_json::from_str(r#"{"id":"x","title":"X","inputs":[],"outputs":[{"name":"o","type":"image"}],"context":{"before":[0,0,3],"after":[0,0,3]},"source":{"from":"builtin"}}"#).unwrap();
         assert_eq!(old.margin, Margin::time(3, 3));
+    }
+
+    #[test]
+    fn a_step_runs_with_the_version_it_was_made_with() {
+        let kept = blur().versions([OpVersion::new(1, ""), OpVersion::new(2, "Wider: it cut the tails")]);
+        kept.check().unwrap();
+        assert_eq!((kept.version, kept.version_key().as_str()), (2, "v2"));
+        assert_eq!((kept.runs(None), kept.runs(Some(1)), kept.runs(Some(2))), (Ok(1), Ok(1), Ok(2)));
+        assert!(kept.runs(Some(3)).unwrap_err().contains("update the app"));
+        assert_eq!(kept.version_key_at(1), "v1");
+        let since: Vec<&str> = kept.changes_since(1).map(|v| v.changed.as_str()).collect();
+        assert_eq!(since, ["Wider: it cut the tails"]);
+        // One that keeps no older code runs what it has, and says so of a pin it cannot keep
+        let only = blur().version(3);
+        assert_eq!(only.runs(None), Ok(3));
+        assert!(only.runs(Some(1)).unwrap_err().contains("no longer has"));
+        assert!(blur().versions([OpVersion::new(1, ""), OpVersion::new(2, " ")]).check().is_err(), "no sentence");
+        assert!(blur().versions([OpVersion::new(2, "a"), OpVersion::new(1, "")]).check().is_err());
+        let json = serde_json::to_string(&blur()).unwrap();
+        assert!(!json.contains("versions"), "{json}");
     }
 
     #[test]

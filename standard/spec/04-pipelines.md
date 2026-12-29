@@ -20,12 +20,15 @@
 - **Sources**: the pipeline's inputs, by name, with their type. What fills them (which recording,
   the current image, at which pyramid level) is decided when it runs; a domain may fill one source
   from several files read as one (dsp-kitchen's merge).
-- **Nodes**: an op and its parameters; optionally disabled (it passes an input of the same type on).
+- **Nodes**: an op, its parameters and the `version` of the op it was made with; optionally disabled (it
+  passes an input of the same type on). A new node takes the op's newest version. A version is changed
+  only by an edit: opening, copying or running a pipeline never changes one. Left out it is 1 (a
+  pipeline from before versions were kept), and one the app does not have is a problem of the node.
 - **Edges**: `node.port` or a source's name, to `node.port`.
 - **Outputs**: what the run keeps, by name.
 
 A pipeline's **version** is a hash of what decides its numbers: its sources and outputs, and for each
-node that leads to an output, the op and the op's version ([§2.1](02-ops.md)), its parameters
+node that leads to an output, the op and the version it runs with ([§2.1](02-ops.md)), its parameters
 (defaults filled), its feeds and whether it is enabled. A node's label, its place on the canvas and
 the order edges are listed in are not in it: moving or renaming a node never causes a new run.
 

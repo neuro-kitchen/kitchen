@@ -33,7 +33,7 @@ use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::catalog::Catalog;
-use crate::ops::{Margin, OpSpec};
+use crate::ops::Margin;
 use crate::params::{ParamValue, check_params};
 use crate::results::ContentId;
 use crate::types::Type;
@@ -127,6 +127,10 @@ pub struct Node {
     /// Its parameters; what is left out takes the default.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub params: BTreeMap<String, ParamValue>,
+    /// The version of the op it was made with: it keeps its numbers when the op gets a newer one.
+    /// Left out: 1 ([`OpSpec::runs`](crate::OpSpec::runs)).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<u32>,
     /// Off: it passes its input on ([`Plan::forwards`]).
     #[serde(default = "yes", skip_serializing_if = "Clone::clone")]
     pub enabled: bool,
@@ -141,12 +145,18 @@ pub struct Node {
 impl Node {
     /// A node running `op` with its defaults.
     pub fn new(op: impl Into<String>) -> Self {
-        Self { op: op.into(), params: BTreeMap::new(), enabled: true, label: None, at: None }
+        Self { op: op.into(), params: BTreeMap::new(), version: None, enabled: true, label: None, at: None }
     }
 
     /// The same node with `name` set to `value`.
     pub fn with(mut self, name: impl Into<String>, value: ParamValue) -> Self {
         self.params.insert(name.into(), value);
+        self
+    }
+
+    /// The same node, made with `version` of its op.
+    pub fn at_version(mut self, version: u32) -> Self {
+        self.version = Some(version);
         self
     }
 }
@@ -235,6 +245,8 @@ pub struct Plan {
     pub order: Vec<String>,
     /// Each node's operation id.
     pub ops: BTreeMap<String, String>,
+    /// The version of its operation each node runs with.
+    pub versions: BTreeMap<String, u32>,
     /// Each node's connected inputs: port → what feeds it.
     pub inputs: BTreeMap<String, BTreeMap<String, Endpoint>>,
     /// Each node's parameters, checked, defaults filled.
@@ -343,6 +355,7 @@ impl Pipeline {
         // Nodes: operation, parameters
         let mut params = BTreeMap::new();
         let mut ops = BTreeMap::new();
+        let mut versions = BTreeMap::new();
         for (id, node) in &self.nodes {
             let Some(spec) = catalog.get(&node.op) else {
                 problems.push(Problem::at(
@@ -355,6 +368,12 @@ impl Pipeline {
                 continue;
             };
             ops.insert(id.clone(), node.op.clone());
+            match spec.runs(node.version) {
+                Ok(v) => {
+                    versions.insert(id.clone(), v);
+                }
+                Err(e) => problems.push(Problem::at(id, e)),
+            }
             match check_params(&spec.params, &node.params) {
                 Ok(p) => {
                     params.insert(id.clone(), p);
@@ -503,9 +522,11 @@ impl Pipeline {
         let inputs = order.iter().map(|id| (id.clone(), inputs.remove(id).unwrap_or_default())).collect();
         let params = order.iter().filter_map(|id| params.remove(id).map(|p| (id.clone(), p))).collect();
         let ops = order.iter().filter_map(|id| ops.remove(id).map(|o| (id.clone(), o))).collect();
+        let versions = order.iter().filter_map(|id| versions.remove(id).map(|v| (id.clone(), v))).collect();
         let mut plan = Plan {
             order,
             ops,
+            versions,
             inputs,
             params,
             forwards,
@@ -518,10 +539,10 @@ impl Pipeline {
         Ok(plan)
     }
 
-    /// What versions it for run keys, as [`OpSpec::version_key`] does an op: the hash of what
+    /// What versions it for run keys, as [`OpSpec::version_key`](crate::OpSpec::version_key) does an op: the hash of what
     /// decides its numbers, once checked against `catalog` (every problem otherwise). In it: the
-    /// sources and outputs, and each node that leads to an output with its op, the op's own
-    /// version key, its parameters (defaults filled), its feeds and whether it is on. Not in it:
+    /// sources and outputs, and each node that leads to an output with its op, the key of the
+    /// version it runs with, its parameters (defaults filled), its feeds and whether it is on. Not in it:
     /// labels, places on the canvas, the order the edges were drawn in, nodes that lead nowhere.
     pub fn version_key(&self, catalog: &Catalog) -> Result<String, Vec<Problem>> {
         let plan = self.check(catalog)?;
@@ -533,7 +554,7 @@ impl Pipeline {
             .map(|id| {
                 let node = serde_json::json!({
                     "op": plan.ops[id],
-                    "version": catalog.get(&plan.ops[id]).map(OpSpec::version_key),
+                    "version": catalog.get(&plan.ops[id]).map(|s| s.version_key_at(plan.versions[id])),
                     "params": plan.params[id],
                     "inputs": plan.inputs[id],
                     "enabled": self.nodes[id].enabled,
@@ -554,7 +575,7 @@ impl Pipeline {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ops::{Language, OpSource, PortSpec};
+    use crate::ops::{Language, OpSource, OpSpec, OpVersion, PortSpec};
     use crate::params::ParamSpec;
 
     fn catalog() -> Catalog {
@@ -733,6 +754,29 @@ mod tests {
         let before = graph().version_key(&c).unwrap();
         c.add(script("sha256:bb")).unwrap();
         assert_ne!(graph().version_key(&c).unwrap(), before, "an edited script");
+    }
+
+    #[test]
+    fn a_pinned_node_keeps_its_version_when_the_op_gets_another() {
+        let mut c = catalog();
+        let base = key(&graph());
+        let blur = c.get("blur").unwrap().clone();
+        c.add(blur.versions([OpVersion::new(1, ""), OpVersion::new(2, "The tails are kept")])).unwrap();
+        assert_eq!(graph().version_key(&c).unwrap(), base, "from before versions: as it was");
+        let pinned = |v: u32| {
+            let mut g = graph();
+            g.nodes.get_mut("blur").unwrap().version = Some(v);
+            g
+        };
+        assert_eq!(pinned(1).version_key(&c).unwrap(), base);
+        assert_ne!(pinned(2).version_key(&c).unwrap(), base);
+        assert_eq!(pinned(2).check(&c).unwrap().versions["blur"], 2);
+        let problems = pinned(3).check(&c).unwrap_err();
+        assert_eq!(problems[0].node.as_deref(), Some("blur"));
+        assert!(problems[0].message.contains("update the app"), "{problems:?}");
+        let back = Pipeline::from_json(&pinned(2).to_json()).unwrap();
+        assert_eq!(back, pinned(2));
+        assert!(!graph().to_json().contains("\"version\": 2"));
     }
 
     #[test]

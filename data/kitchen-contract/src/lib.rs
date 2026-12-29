@@ -24,7 +24,7 @@ pub mod results;
 pub mod types;
 
 pub use catalog::Catalog;
-pub use ops::{Language, Margin, OpSource, OpSpec, PortSpec};
+pub use ops::{Language, Margin, OpSource, OpSpec, OpVersion, PortSpec};
 pub use params::{ParamKind, ParamSpec, ParamValue, check_params};
 pub use pipelines::{Edge, Endpoint, Layout, Node, PIPELINE_VERSION, Pipeline, Plan, Problem};
 pub use results::{ContentId, OpRef, ResultRecord, RunKey, RunRecord, RunStatus, canonical_json};

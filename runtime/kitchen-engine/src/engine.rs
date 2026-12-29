@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 
 use crate::catalog::Catalog;
 use crate::domain::{Domain, Piece};
-use crate::graph::{Endpoint, Graph, Plan};
+use crate::graph::{Endpoint, Graph, Plan, Problem};
 use crate::op::{Call, OpSource, Operation};
 use crate::{PipelineError, Result};
 
@@ -79,13 +79,15 @@ pub struct RunReport {
 /// The operations an app runs, and the run itself.
 pub struct Engine<D: Domain> {
     ops: BTreeMap<String, Box<dyn Operation<D>>>,
+    /// The code of older versions, by operation and version.
+    kept: BTreeMap<(String, u32), Box<dyn Operation<D>>>,
     catalog: Catalog,
 }
 
 impl<D: Domain> Engine<D> {
     /// An engine for `domain`'s types, with no operations yet.
     pub fn new(domain: &D) -> Self {
-        Self { ops: BTreeMap::new(), catalog: Catalog::new(domain.port_types()) }
+        Self { ops: BTreeMap::new(), kept: BTreeMap::new(), catalog: Catalog::new(domain.port_types()) }
     }
 
     /// Adds an operation (replacing one with its id), after checking its description.
@@ -96,9 +98,33 @@ impl<D: Domain> Engine<D> {
         Ok(())
     }
 
+    /// Adds the code of an older version of an operation that was added ([`Engine::add`]) and lists
+    /// it in its [`OpSpec::versions`](crate::op::OpSpec::versions): a node made with it runs with
+    /// this one. Its ports are the operation's.
+    pub fn add_version(&mut self, op: impl Operation<D> + 'static) -> std::result::Result<(), String> {
+        let old = op.spec();
+        let (id, version) = (old.id.clone(), old.version);
+        let spec = self.catalog.get(&id).ok_or_else(|| format!("{id}: add the operation before its older versions"))?;
+        if version >= spec.version || !spec.computes(version) {
+            return Err(format!("{id}: version {version} is not one of the older ones it lists"));
+        }
+        if (&old.inputs, &old.outputs) != (&spec.inputs, &spec.outputs) {
+            return Err(format!("{id}: version {version} has other ports"));
+        }
+        self.kept.insert((id, version), Box::new(op));
+        Ok(())
+    }
+
+    /// The code of `op` at `version`.
+    fn operation(&self, op: &str, version: u32) -> Option<&dyn Operation<D>> {
+        let newest = self.ops.get(op).filter(|o| o.spec().version == version);
+        newest.or_else(|| self.kept.get(&(op.to_string(), version))).map(|o| &**o)
+    }
+
     /// Takes the operation `id` out (a script deleted, or no longer confirmed).
     pub fn remove(&mut self, id: &str) -> bool {
         self.catalog.remove(id);
+        self.kept.retain(|(op, _), _| op != id);
         self.ops.remove(id).is_some()
     }
 
@@ -109,7 +135,17 @@ impl<D: Domain> Engine<D> {
 
     /// Checks `graph`: every problem, or the plan.
     pub fn check(&self, graph: &Graph) -> Result<Plan> {
-        graph.check(&self.catalog).map_err(PipelineError::Invalid)
+        let plan = graph.check(&self.catalog).map_err(PipelineError::Invalid)?;
+        let missing: Vec<Problem> = plan
+            .ops
+            .iter()
+            .filter(|(node, op)| self.operation(op, plan.versions[*node]).is_none())
+            .map(|(node, op)| Problem {
+                node: Some(node.clone()),
+                message: format!("the code of {op} at version {} is not here", plan.versions[node]),
+            })
+            .collect();
+        if missing.is_empty() { Ok(plan) } else { Err(PipelineError::Invalid(missing)) }
     }
 
     /// The margin `graph`'s sources are read with on `domain`: each op's own at its parameters
@@ -121,7 +157,7 @@ impl<D: Domain> Engine<D> {
     }
 
     fn plan_margin(&self, plan: &Plan, domain: &D) -> crate::types::Context {
-        plan.margin_with(|_, op, params| match self.ops.get(op) {
+        plan.margin_with(|node, op, params| match self.operation(op, plan.versions[node]) {
             Some(o) => o.margin(params, domain),
             None => self.catalog.get(op).map(|s| s.margin).unwrap_or_default(),
         })
@@ -219,7 +255,10 @@ impl<D: Domain> Engine<D> {
                 }
                 continue;
             }
-            let op = &self.ops[&plan.ops[id]];
+            let op = self.operation(&plan.ops[id], plan.versions[id]).ok_or_else(|| PipelineError::Op {
+                node: id.clone(),
+                message: format!("the code of {} is not here", plan.ops[id]),
+            })?;
             let mut inputs = BTreeMap::new();
             for (port, from) in &plan.inputs[id] {
                 let v = take(&mut values, &mut left, from)
@@ -285,6 +324,7 @@ mod tests {
     use crate::graph::Node;
     use crate::op::{FnOp, OpSpec};
     use crate::types::{Context, ParamSpec, ParamValue, PortSpec, PortType};
+    use kitchen_contract::OpVersion;
 
     /// A recording of numbers, walked in windows; writes into `out`.
     struct Line {
@@ -389,6 +429,37 @@ mod tests {
         let piece = windows(40, 10, Context::time(3, 0))[2];
         let p = e.preview(&graph(), &line, &piece).unwrap();
         assert_eq!(p["out"], whole(&data, 2.0)[20..30]);
+    }
+
+    #[test]
+    fn a_node_runs_with_the_version_it_was_made_with() {
+        let mut line = Line { data: vec![1.0; 20], window: 10, out: BTreeMap::new(), reads: 0 };
+        let mut e = Engine::new(&line);
+        let spec =
+            || OpSpec::new("twice", "Twice").input(PortSpec::new("x", "signal")).output(PortSpec::new("y", "signal"));
+        let times = |spec: OpSpec, by: f64| {
+            FnOp::new(spec, move |mut call: Call<'_, Line>| {
+                let y = call.take("x")?.into_iter().map(|v| v * by).collect();
+                Ok(BTreeMap::from([("y".to_string(), y)]))
+            })
+        };
+        assert!(e.add_version(times(spec(), 1.5)).unwrap_err().contains("before"));
+        let versions = [OpVersion::new(1, ""), OpVersion::new(2, "Twice is 2 times, not 1.5")];
+        e.add(times(spec().versions(versions), 2.0)).unwrap();
+        let mut g = Graph::new("line");
+        g.sources.insert("raw".into(), PortType::new("signal"));
+        g.nodes.insert("old".into(), Node::new("twice"));
+        g.nodes.insert("new".into(), Node::new("twice").at_version(2));
+        for (node, out) in [("old", "a"), ("new", "b")] {
+            g.connect("raw".parse().unwrap(), format!("{node}.x").parse().unwrap());
+            g.outputs.insert(out.into(), format!("{node}.y").parse().unwrap());
+        }
+        // Listed, but nobody gave its code
+        assert!(matches!(e.check(&g), Err(PipelineError::Invalid(p)) if p[0].node.as_deref() == Some("old")));
+        e.add_version(times(spec(), 1.5)).unwrap();
+        assert!(e.add_version(times(spec().version(3), 1.0)).is_err(), "not one it lists");
+        e.run(&g, &mut line, &Cancel::new(), &mut |_| {}).unwrap();
+        assert_eq!((line.out["a"][0], line.out["b"][0]), (1.5, 2.0));
     }
 
     /// A moving sum whose reach is its parameter `k`.

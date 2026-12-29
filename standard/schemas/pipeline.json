@@ -90,6 +90,15 @@
           },
           "description": "Its parameters; what is left out takes the default.",
           "type": "object"
+        },
+        "version": {
+          "description": "The version of the op it was made with: it keeps its numbers when the op gets a newer one.\nLeft out: 1 ([`OpSpec::runs`](crate::OpSpec::runs)).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
         }
       },
       "required": [

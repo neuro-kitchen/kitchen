@@ -40,6 +40,9 @@ pub struct ResultFile {
     pub created_unix: u64,
 }
 
+/// The form of the file as this kitchen writes it (`kitchen_project`).
+pub const PROJECT_VERSION: u32 = 1;
+
 /// `project.<app>.json`: what the project is.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ProjectFile {
@@ -84,7 +87,7 @@ impl ProjectFile {
     /// A new project file for `layout`'s folder, named after it (`made_by`: `dspk 0.0.17`).
     pub fn named(layout: &ProjectLayout, made_by: &str) -> ProjectFile {
         ProjectFile {
-            kitchen_project: 1,
+            kitchen_project: PROJECT_VERSION,
             name: layout.root.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
             created_unix: unix_now(),
             made_by: made_by.to_string(),
@@ -102,8 +105,16 @@ impl ProjectFile {
         serde_json::from_str(&std::fs::read_to_string(layout.project_file()).ok()?).ok()
     }
 
-    /// Writes it into `layout`'s folder.
+    /// Writes it into `layout`'s folder. One a newer program made, in a form this one does not know,
+    /// is not written over: it is read as far as it is understood, and stays as it is.
     pub fn write(&self, layout: &ProjectLayout) -> std::io::Result<()> {
+        let form =
+            |text: String| serde_json::from_str::<serde_json::Value>(&text).ok()?.get("kitchen_project")?.as_u64();
+        let there = std::fs::read_to_string(layout.project_file()).ok().and_then(form);
+        if there.is_some_and(|form| form > u64::from(PROJECT_VERSION)) {
+            let name = layout.project_file().display().to_string();
+            return Err(std::io::Error::other(format!("{name} was made by a newer app: update this one to change it")));
+        }
         let text = serde_json::to_string_pretty(self).map_err(std::io::Error::other)?;
         std::fs::write(layout.project_file(), text + "\n")
     }

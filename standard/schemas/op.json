@@ -134,6 +134,25 @@
         }
       ]
     },
+    "OpVersion": {
+      "description": "One version of an op whose numbers changed: what a step made with it keeps computing.",
+      "properties": {
+        "changed": {
+          "description": "What changed from the version before and why, in one sentence; empty for the first.",
+          "type": "string"
+        },
+        "version": {
+          "description": "Its number, from 1.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "version"
+      ],
+      "type": "object"
+    },
     "ParamSpec": {
       "description": "A parameter of an op: the Inspector draws a control for it.",
       "oneOf": [
@@ -410,6 +429,13 @@
       "format": "uint32",
       "minimum": 0,
       "type": "integer"
+    },
+    "versions": {
+      "description": "Built-in ops that keep the code of older versions: every version that can still run, oldest\nfirst, [`OpSpec::version`] last. Empty: only that one.",
+      "items": {
+        "$ref": "#/$defs/OpVersion"
+      },
+      "type": "array"
     }
   },
   "required": [

@@ -84,6 +84,22 @@ fn results_are_listed_relative_and_the_apps_keys_are_kept() {
 }
 
 #[test]
+fn a_project_of_a_newer_app_is_read_and_not_written_over() {
+    let root = std::env::temp_dir().join(format!("kitchen-project-newer-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    let p = ProjectLayout::new(&root, "dspk");
+    let newer = r#"{"kitchen_project":2,"name":"x","series":[1]}"#;
+    std::fs::write(p.project_file(), newer).unwrap();
+    assert_eq!(ProjectFile::read(&p).unwrap().name, "x");
+    let d = DataFile { path: root.join("rec.bin"), bytes: 3, quick_sha256: None };
+    let refused = ProjectFile::record_data(&p, d, "dspk 0.0.17").unwrap_err();
+    assert!(refused.to_string().contains("newer app"), "{refused}");
+    assert_eq!(std::fs::read_to_string(p.project_file()).unwrap(), newer);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
 fn a_data_folder_named_results_with_its_own_project_is_its_own() {
     let root = std::env::temp_dir().join(format!("kitchen-project-results-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
