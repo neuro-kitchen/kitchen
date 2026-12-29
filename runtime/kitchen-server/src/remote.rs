@@ -171,16 +171,13 @@ impl Remote {
                     .build(),
             };
             let endpoint = wtransport::Endpoint::client(config)?;
-            let connecting = endpoint.connect(url);
-            let connection = match limit {
+            let connecting = connected(&endpoint, &url);
+            let (connection, mut send, mut recv) = match limit {
                 Some(limit) => tokio::time::timeout(limit, connecting)
                     .await
                     .map_err(|_| ServerError::Protocol("the server does not answer".into()))?,
                 None => connecting.await,
-            }
-            .map_err(ServerError::protocol)?;
-            let (mut send, mut recv) =
-                connection.open_bi().await.map_err(ServerError::protocol)?.await.map_err(ServerError::protocol)?;
+            }?;
             let let_in = async {
                 let paired = hello(&mut send, &mut recv).await?;
                 let welcome: WebWelcome = frames::next_json(&mut recv).await.map_err(refused)?;
@@ -198,6 +195,65 @@ impl Remote {
         let connection = Arc::new(connection);
         let key = new_key()?;
         Ok((Self { rt: Some(rt), connection, endpoint: Some(endpoint), welcome, key }, paired))
+    }
+}
+
+/// How many times a connection is tried when its handshake was garbled.
+const TRIES: usize = 4;
+
+/// How long a try may take while there is another: a handshake is a few round trips.
+const TRY: Duration = Duration::from_secs(2);
+
+/// A connection to `url` and the stream the hello goes on, nothing said yet.
+///
+/// Tried again when the handshake was garbled: wtransport 0.7.2 now and then loses the start of the
+/// other side's settings, about once in 500 connections, and then closes with an HTTP/3 error or
+/// waits for the rest for good (its issue 331, not in a release yet).
+async fn connected(
+    endpoint: &wtransport::Endpoint<wtransport::endpoint::endpoint_side::Client>,
+    url: &str,
+) -> ServerResult<(wtransport::Connection, wtransport::SendStream, wtransport::RecvStream)> {
+    for _ in 1..TRIES {
+        match tokio::time::timeout(TRY, connected_once(endpoint, url)).await {
+            Ok(Ok(connected)) => return Ok(connected),
+            Ok(Err((_, true))) | Err(_) => {}
+            Ok(Err((e, false))) => return Err(e),
+        }
+    }
+    connected_once(endpoint, url).await.map_err(|(e, _)| e)
+}
+
+/// One try of [`connected`]; why not, and whether the handshake was [`garbled`].
+async fn connected_once(
+    endpoint: &wtransport::Endpoint<wtransport::endpoint::endpoint_side::Client>,
+    url: &str,
+) -> Result<(wtransport::Connection, wtransport::SendStream, wtransport::RecvStream), (ServerError, bool)> {
+    use wtransport::error::{ConnectingError, StreamOpeningError};
+    let connection = endpoint.connect(url).await.map_err(|e| {
+        let again = matches!(&e, ConnectingError::ConnectionError(e) if garbled(e));
+        (ServerError::protocol(e), again)
+    })?;
+    let opening = connection.open_bi().await.map_err(|e| {
+        let again = garbled(&e);
+        (ServerError::protocol(e), again)
+    })?;
+    match opening.await {
+        Ok((send, recv)) => Ok((connection, send, recv)),
+        Err(e) => {
+            let again = matches!(e, StreamOpeningError::NotConnected) && garbled(&connection.closed().await);
+            Err((ServerError::protocol(e), again))
+        }
+    }
+}
+
+/// Whether a connection ended over HTTP/3's own rules (its error codes, RFC 9114 section 8.1), found
+/// broken here or by the other side: not a refusal (code 1), a time out or a certificate.
+fn garbled(e: &wtransport::error::ConnectionError) -> bool {
+    use wtransport::error::ConnectionError;
+    match e {
+        ConnectionError::LocalH3Error(_) => true,
+        ConnectionError::ApplicationClosed(close) => (0x101..=0x10a).contains(&close.code().into_inner()),
+        _ => false,
     }
 }
 
